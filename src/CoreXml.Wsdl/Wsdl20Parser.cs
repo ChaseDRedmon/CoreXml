@@ -87,7 +87,7 @@ internal static class Wsdl20Parser
         {
             throw new WsdlException("DTD declarations are prohibited in WSDL documents.", WsdlFailureKind.DtdProhibited, documentUri, ex);
         }
-        catch (XmlProcessingException ex) when (ex.FailureKind is XmlProcessingFailureKind.MaxDepthExceeded or XmlProcessingFailureKind.MaxSizeExceeded)
+        catch (XmlProcessingException ex) when (ex.FailureKind is XmlProcessingFailureKind.MaxDepthExceeded or XmlProcessingFailureKind.MaxSizeExceeded or XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded)
         {
             throw new WsdlException("WSDL 2.0 document exceeded configured XML limits.", WsdlFailureKind.LimitExceeded, documentUri, ex);
         }
@@ -136,7 +136,8 @@ internal static class Wsdl20Parser
         };
 
         using var ns = new Utf8XmlNamespaceResolver();
-        var parser = new Parser(utf8Wsdl, readerOptions, documentUri, importDepth, isRoot, budget, builder, ns);
+        using var startTag = new Utf8XmlStartTag(maxBytes: (int)Math.Min(budget.Options.MaxDocumentBytes, int.MaxValue));
+        var parser = new Parser(utf8Wsdl, readerOptions, documentUri, importDepth, isRoot, budget, builder, ns, startTag);
         parser.ParseRoot();
     }
 
@@ -150,6 +151,7 @@ internal static class Wsdl20Parser
         private readonly WsdlParsingSupport.LoadBudget _budget;
         private readonly GraphBuilder _builder;
         private readonly Utf8XmlNamespaceResolver _ns;
+        private readonly Utf8XmlStartTag _startTag;
         private string _localTargetNs;
 
         internal Parser(
@@ -160,7 +162,8 @@ internal static class Wsdl20Parser
             bool isRoot,
             WsdlParsingSupport.LoadBudget budget,
             GraphBuilder builder,
-            Utf8XmlNamespaceResolver ns)
+            Utf8XmlNamespaceResolver ns,
+            Utf8XmlStartTag startTag)
         {
             _reader = new Utf8XmlReader(utf8Wsdl, isFinalBlock: true, new Utf8XmlReaderState(readerOptions));
             _hasCurrent = false;
@@ -170,6 +173,7 @@ internal static class Wsdl20Parser
             _budget = budget;
             _builder = builder;
             _ns = ns;
+            _startTag = startTag;
             _localTargetNs = string.Empty;
         }
 
@@ -182,99 +186,86 @@ internal static class Wsdl20Parser
             if (!_hasCurrent || _reader.TokenType != XmlTokenType.StartElement)
                 throw new WsdlException("WSDL 2.0 document does not contain a root <description> element.", WsdlFailureKind.SyntaxError, _documentUri);
 
-            ReadOnlySpan<byte> rootPrefix = _reader.PrefixSpan;
-            ReadOnlySpan<byte> rootLocal = _reader.LocalNameSpan;
+            if (!TryReadStartTag())
+                throw new WsdlException("WSDL 2.0 document has an incomplete root <description> element.", WsdlFailureKind.SyntaxError, _documentUri);
 
-            _ns.PushScope();
-            string? targetNs = null;
-            while (MoveNext() && _reader.TokenType == XmlTokenType.Attribute)
+            try
             {
-                ReadOnlySpan<byte> ap = _reader.PrefixSpan;
-                ReadOnlySpan<byte> al = _reader.LocalNameSpan;
-                if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> d))
-                    WsdlParsingSupport.DeclareNamespace(_ns, d, ref _reader, _documentUri);
-                else if (ap.IsEmpty && al.SequenceEqual("targetNamespace"u8))
-                    targetNs = _reader.GetString();
+                if (!_startTag.ElementLocalNameUtf8.SequenceEqual("description"u8) || !IsWsdl20())
+                    throw new WsdlException("Root element must be <description> in namespace 'http://www.w3.org/ns/wsdl'.", WsdlFailureKind.InvalidDocument, _documentUri);
+
+                _ = _startTag.TryGetAttributeString(default, "targetNamespace"u8, out string? targetNs);
+
+                _localTargetNs = targetNs ?? string.Empty;
+                if (_isRoot)
+                    _builder.TargetNamespace = _localTargetNs;
+
+                while (_hasCurrent)
+                {
+                    if (_reader.TokenType == XmlTokenType.EndElement)
+                    {
+                        MoveNext();
+                        break;
+                    }
+
+                    if (_reader.TokenType != XmlTokenType.StartElement)
+                    {
+                        MoveNext();
+                        continue;
+                    }
+
+                    if (!TryReadStartTag())
+                        break;
+
+                    try
+                    {
+                        if (!IsWsdl20())
+                        {
+                            WsdlParsingSupport.SkipBody(ref _reader, ref _hasCurrent, _documentUri);
+                            continue;
+                        }
+
+                        ReadOnlySpan<byte> local = _startTag.ElementLocalNameUtf8;
+                        if (local.SequenceEqual("import"u8) || local.SequenceEqual("include"u8))
+                        {
+                            ParseImportOrInclude();
+                        }
+                        else if (local.SequenceEqual("types"u8))
+                        {
+                            ParseTypes();
+                        }
+                        else if (local.SequenceEqual("interface"u8))
+                        {
+                            ParseInterface();
+                        }
+                        else if (local.SequenceEqual("binding"u8))
+                        {
+                            ParseBinding();
+                        }
+                        else if (local.SequenceEqual("service"u8))
+                        {
+                            ParseService();
+                        }
+                        else
+                        {
+                            WsdlParsingSupport.SkipBody(ref _reader, ref _hasCurrent, _documentUri);
+                        }
+                    }
+                    finally
+                    {
+                        _ns.PopScope();
+                    }
+                }
             }
-
-            if (!rootLocal.SequenceEqual("description"u8) || !IsWsdl20(rootPrefix))
-                throw new WsdlException("Root element must be <description> in namespace 'http://www.w3.org/ns/wsdl'.", WsdlFailureKind.InvalidDocument, _documentUri);
-
-            _localTargetNs = targetNs ?? string.Empty;
-            if (_isRoot)
-                _builder.TargetNamespace = _localTargetNs;
-
-            while (_hasCurrent)
+            finally
             {
-                if (_reader.TokenType == XmlTokenType.EndElement)
-                {
-                    MoveNext();
-                    break;
-                }
-
-                if (_reader.TokenType != XmlTokenType.StartElement)
-                {
-                    MoveNext();
-                    continue;
-                }
-
-                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
-                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
-                _ns.PushScope();
-
-                if (!IsWsdl20(prefix))
-                {
-                    AdvancePastAttributes();
-                    WsdlParsingSupport.SkipBody(ref _reader, ref _hasCurrent, _documentUri);
-                    _ns.PopScope();
-                    continue;
-                }
-
-                if (local.SequenceEqual("import"u8) || local.SequenceEqual("include"u8))
-                {
-                    ParseImportOrInclude();
-                }
-                else if (local.SequenceEqual("types"u8))
-                {
-                    AdvancePastAttributes();
-                    ParseTypes();
-                }
-                else if (local.SequenceEqual("interface"u8))
-                {
-                    ParseInterface();
-                }
-                else if (local.SequenceEqual("binding"u8))
-                {
-                    ParseBinding();
-                }
-                else if (local.SequenceEqual("service"u8))
-                {
-                    ParseService();
-                }
-                else
-                {
-                    AdvancePastAttributes();
-                    WsdlParsingSupport.SkipBody(ref _reader, ref _hasCurrent, _documentUri);
-                }
-
                 _ns.PopScope();
             }
-
-            _ns.PopScope();
         }
 
         private void ParseImportOrInclude()
         {
-            string? location = null;
-            while (MoveNext() && _reader.TokenType == XmlTokenType.Attribute)
-            {
-                ReadOnlySpan<byte> ap = _reader.PrefixSpan;
-                ReadOnlySpan<byte> al = _reader.LocalNameSpan;
-                if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> d))
-                    WsdlParsingSupport.DeclareNamespace(_ns, d, ref _reader, _documentUri);
-                else if (ap.IsEmpty && al.SequenceEqual("location"u8))
-                    location = _reader.GetString();
-            }
+            _ = _startTag.TryGetAttributeString(default, "location"u8, out string? location);
 
             WsdlParsingSupport.SkipBody(ref _reader, ref _hasCurrent, _documentUri);
 
@@ -320,42 +311,44 @@ internal static class Wsdl20Parser
                     continue;
                 }
 
-                if (IsXmlSchema(_reader.PrefixSpan) && _reader.LocalNameSpan.SequenceEqual("schema"u8))
+                if (!TryReadStartTag(stageNamespaceDeclarations: true))
+                    return;
+
+                WsdlSchemaDocument? schemaDoc = null;
+                try
                 {
-                    WsdlSchemaDocument schemaDoc = WsdlParsingSupport.CaptureSchemaSubtree(
-                        ref _reader,
-                        ref _hasCurrent,
-                        _ns,
-                        _documentUri,
-                        _budget.Options);
+                    if (IsXmlSchema() && _startTag.ElementLocalNameUtf8.SequenceEqual("schema"u8))
+                    {
+                        schemaDoc = WsdlParsingSupport.CaptureSchemaSubtree(
+                            _startTag,
+                            ref _reader,
+                            ref _hasCurrent,
+                            _ns,
+                            _documentUri,
+                            _budget.Options);
+                    }
+                    else
+                    {
+                        WsdlParsingSupport.SkipBody(ref _reader, ref _hasCurrent, _documentUri);
+                    }
+                }
+                finally
+                {
+                    _ns.PopScope();
+                }
+
+                if (schemaDoc is not null)
+                {
                     _budget.Schemas.Add(schemaDoc);
                     WsdlParsingSupport.CollectReferencedSchemas(schemaDoc, _importDepth + 1, _budget);
-                }
-                else
-                {
-                    _ns.PushScope();
-                    AdvancePastAttributes();
-                    WsdlParsingSupport.SkipBody(ref _reader, ref _hasCurrent, _documentUri);
-                    _ns.PopScope();
                 }
             }
         }
 
         private void ParseInterface()
         {
-            string? name = null;
-            string? extendsAttr = null;
-            while (MoveNext() && _reader.TokenType == XmlTokenType.Attribute)
-            {
-                ReadOnlySpan<byte> ap = _reader.PrefixSpan;
-                ReadOnlySpan<byte> al = _reader.LocalNameSpan;
-                if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> d))
-                    WsdlParsingSupport.DeclareNamespace(_ns, d, ref _reader, _documentUri);
-                else if (ap.IsEmpty && al.SequenceEqual("name"u8))
-                    name = _reader.GetString();
-                else if (ap.IsEmpty && al.SequenceEqual("extends"u8))
-                    extendsAttr = _reader.GetString();
-            }
+            _ = _startTag.TryGetAttributeString(default, "name"u8, out string? name);
+            _ = _startTag.TryGetAttributeString(default, "extends"u8, out string? extendsAttr);
 
             var extendsList = new List<WsdlQName>();
             if (!string.IsNullOrWhiteSpace(extendsAttr))
@@ -381,41 +374,34 @@ internal static class Wsdl20Parser
                     continue;
                 }
 
-                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
-                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
-                _ns.PushScope();
+                if (!TryReadStartTag())
+                    break;
 
-                if (IsWsdl20(prefix) && local.SequenceEqual("fault"u8))
+                try
                 {
-                    string? fName = null;
-                    string? fElem = null;
-                    while (MoveNext() && _reader.TokenType == XmlTokenType.Attribute)
+                    ReadOnlySpan<byte> local = _startTag.ElementLocalNameUtf8;
+                    if (IsWsdl20() && local.SequenceEqual("fault"u8))
                     {
-                        ReadOnlySpan<byte> ap = _reader.PrefixSpan;
-                        ReadOnlySpan<byte> al = _reader.LocalNameSpan;
-                        if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> d))
-                            WsdlParsingSupport.DeclareNamespace(_ns, d, ref _reader, _documentUri);
-                        else if (ap.IsEmpty && al.SequenceEqual("name"u8))
-                            fName = _reader.GetString();
-                        else if (ap.IsEmpty && al.SequenceEqual("element"u8))
-                            fElem = _reader.GetString();
+                        _ = _startTag.TryGetAttributeString(default, "name"u8, out string? fName);
+                        _ = _startTag.TryGetAttributeString(default, "element"u8, out string? fElem);
+
+                        faults.Add(new Wsdl20Fault(fName ?? string.Empty, fElem is not null ? WsdlParsingSupport.ParseQName(fElem, _ns, _localTargetNs) : default));
+                        WsdlParsingSupport.SkipBody(ref _reader, ref _hasCurrent, _documentUri);
                     }
-
-                    faults.Add(new Wsdl20Fault(fName ?? string.Empty, fElem is not null ? WsdlParsingSupport.ParseQName(fElem, _ns, _localTargetNs) : default));
-                    WsdlParsingSupport.SkipBody(ref _reader, ref _hasCurrent, _documentUri);
+                    else if (IsWsdl20() && local.SequenceEqual("operation"u8))
+                    {
+                        _budget.ChargeOperation(_documentUri);
+                        operations.Add(ParseOperation());
+                    }
+                    else
+                    {
+                        WsdlParsingSupport.SkipBody(ref _reader, ref _hasCurrent, _documentUri);
+                    }
                 }
-                else if (IsWsdl20(prefix) && local.SequenceEqual("operation"u8))
+                finally
                 {
-                    _budget.ChargeOperation(_documentUri);
-                    operations.Add(ParseOperation());
+                    _ns.PopScope();
                 }
-                else
-                {
-                    AdvancePastAttributes();
-                    WsdlParsingSupport.SkipBody(ref _reader, ref _hasCurrent, _documentUri);
-                }
-
-                _ns.PopScope();
             }
 
             if (!string.IsNullOrEmpty(name))
@@ -424,22 +410,9 @@ internal static class Wsdl20Parser
 
         private Wsdl20Operation ParseOperation()
         {
-            string? opName = null;
-            string? pattern = null;
-            string? style = null;
-            while (MoveNext() && _reader.TokenType == XmlTokenType.Attribute)
-            {
-                ReadOnlySpan<byte> ap = _reader.PrefixSpan;
-                ReadOnlySpan<byte> al = _reader.LocalNameSpan;
-                if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> d))
-                    WsdlParsingSupport.DeclareNamespace(_ns, d, ref _reader, _documentUri);
-                else if (ap.IsEmpty && al.SequenceEqual("name"u8))
-                    opName = _reader.GetString();
-                else if (ap.IsEmpty && al.SequenceEqual("pattern"u8))
-                    pattern = _reader.GetString();
-                else if (ap.IsEmpty && al.SequenceEqual("style"u8))
-                    style = _reader.GetString();
-            }
+            _ = _startTag.TryGetAttributeString(default, "name"u8, out string? opName);
+            _ = _startTag.TryGetAttributeString(default, "pattern"u8, out string? pattern);
+            _ = _startTag.TryGetAttributeString(default, "style"u8, out string? style);
 
             if (style is not null &&
                 style.Contains(WsdlNamespaces.Wsdl20RpcStyle, StringComparison.OrdinalIgnoreCase) &&
@@ -467,38 +440,33 @@ internal static class Wsdl20Parser
                     continue;
                 }
 
-                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
-                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
-                _ns.PushScope();
+                if (!TryReadStartTag())
+                    break;
 
-                string? elem = null;
-                string? refAttr = null;
-                while (MoveNext() && _reader.TokenType == XmlTokenType.Attribute)
+                try
                 {
-                    ReadOnlySpan<byte> ap = _reader.PrefixSpan;
-                    ReadOnlySpan<byte> al = _reader.LocalNameSpan;
-                    if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> d))
-                        WsdlParsingSupport.DeclareNamespace(_ns, d, ref _reader, _documentUri);
-                    else if (ap.IsEmpty && al.SequenceEqual("element"u8))
-                        elem = _reader.GetString();
-                    else if (ap.IsEmpty && al.SequenceEqual("ref"u8))
-                        refAttr = _reader.GetString();
-                }
+                    if (IsWsdl20())
+                    {
+                        _ = _startTag.TryGetAttributeString(default, "element"u8, out string? elem);
+                        _ = _startTag.TryGetAttributeString(default, "ref"u8, out string? refAttr);
+                        ReadOnlySpan<byte> local = _startTag.ElementLocalNameUtf8;
 
-                if (IsWsdl20(prefix))
+                        if (local.SequenceEqual("input"u8) && elem is not null)
+                            inputElem = WsdlParsingSupport.ParseQName(elem, _ns, _localTargetNs);
+                        else if (local.SequenceEqual("output"u8) && elem is not null)
+                            outputElem = WsdlParsingSupport.ParseQName(elem, _ns, _localTargetNs);
+                        else if (local.SequenceEqual("infault"u8) && refAttr is not null)
+                            inFaults.Add(WsdlParsingSupport.ParseQName(refAttr, _ns, _localTargetNs));
+                        else if (local.SequenceEqual("outfault"u8) && refAttr is not null)
+                            outFaults.Add(WsdlParsingSupport.ParseQName(refAttr, _ns, _localTargetNs));
+                    }
+
+                    WsdlParsingSupport.SkipBody(ref _reader, ref _hasCurrent, _documentUri);
+                }
+                finally
                 {
-                    if (local.SequenceEqual("input"u8) && elem is not null)
-                        inputElem = WsdlParsingSupport.ParseQName(elem, _ns, _localTargetNs);
-                    else if (local.SequenceEqual("output"u8) && elem is not null)
-                        outputElem = WsdlParsingSupport.ParseQName(elem, _ns, _localTargetNs);
-                    else if (local.SequenceEqual("infault"u8) && refAttr is not null)
-                        inFaults.Add(WsdlParsingSupport.ParseQName(refAttr, _ns, _localTargetNs));
-                    else if (local.SequenceEqual("outfault"u8) && refAttr is not null)
-                        outFaults.Add(WsdlParsingSupport.ParseQName(refAttr, _ns, _localTargetNs));
+                    _ns.PopScope();
                 }
-
-                WsdlParsingSupport.SkipBody(ref _reader, ref _hasCurrent, _documentUri);
-                _ns.PopScope();
             }
 
             return new Wsdl20Operation(opName ?? string.Empty, pattern, style, inputElem, outputElem, [.. inFaults], [.. outFaults]);
@@ -506,31 +474,18 @@ internal static class Wsdl20Parser
 
         private void ParseBinding()
         {
-            string? bName = null;
-            string? iface = null;
-            string? bType = null;
-            WsdlSoapVersion soapVersion = WsdlSoapVersion.Soap12;
-            string? soapProtocol = null;
+            if (HasProhibitedEncodingStyle())
+                throw new WsdlException("WSDL 2.0 binding uses prohibited encodingStyle.", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
 
-            while (MoveNext() && _reader.TokenType == XmlTokenType.Attribute)
-            {
-                ReadOnlySpan<byte> ap = _reader.PrefixSpan;
-                ReadOnlySpan<byte> al = _reader.LocalNameSpan;
-                if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> d))
-                    WsdlParsingSupport.DeclareNamespace(_ns, d, ref _reader, _documentUri);
-                else if (ap.IsEmpty && al.SequenceEqual("name"u8))
-                    bName = _reader.GetString();
-                else if (ap.IsEmpty && al.SequenceEqual("interface"u8))
-                    iface = _reader.GetString();
-                else if (ap.IsEmpty && al.SequenceEqual("type"u8))
-                    bType = _reader.GetString();
-                else if (IsWsdl20Soap(ap) && al.SequenceEqual("version"u8))
-                    soapVersion = string.Equals(_reader.GetString(), "1.1", StringComparison.Ordinal) ? WsdlSoapVersion.Soap11 : WsdlSoapVersion.Soap12;
-                else if (IsWsdl20Soap(ap) && al.SequenceEqual("protocol"u8))
-                    soapProtocol = _reader.GetString();
-                else if (al.SequenceEqual("encodingStyle"u8) && !_budget.Options.AllowRpcEncoded)
-                    throw new WsdlException("WSDL 2.0 binding uses prohibited encodingStyle.", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
-            }
+            _ = _startTag.TryGetAttributeString(default, "name"u8, out string? bName);
+            _ = _startTag.TryGetAttributeString(default, "interface"u8, out string? iface);
+            _ = _startTag.TryGetAttributeString(default, "type"u8, out string? bType);
+            WsdlQName ifaceQName = iface is not null ? WsdlParsingSupport.ParseQName(iface, _ns, _localTargetNs) : default;
+            WsdlSoapVersion soapVersion = _startTag.TryGetAttributeValue(Wsdl20SoapNsUtf8, "version"u8, out ReadOnlySpan<byte> verUtf8) &&
+                                          verUtf8.SequenceEqual("1.1"u8)
+                ? WsdlSoapVersion.Soap11
+                : WsdlSoapVersion.Soap12;
+            _ = _startTag.TryGetAttributeString(Wsdl20SoapNsUtf8, "protocol"u8, out string? soapProtocol);
 
             var ops = new List<Wsdl20BindingOperation>();
             while (_hasCurrent)
@@ -547,44 +502,32 @@ internal static class Wsdl20Parser
                     continue;
                 }
 
-                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
-                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
-                _ns.PushScope();
+                if (!TryReadStartTag())
+                    break;
 
-                if (IsWsdl20(prefix) && local.SequenceEqual("operation"u8))
+                try
                 {
-                    string? opRef = null;
-                    string? soapAction = null;
-                    string? soapMep = null;
-                    while (MoveNext() && _reader.TokenType == XmlTokenType.Attribute)
+                    if (IsWsdl20() && _startTag.ElementLocalNameUtf8.SequenceEqual("operation"u8))
                     {
-                        ReadOnlySpan<byte> ap = _reader.PrefixSpan;
-                        ReadOnlySpan<byte> al = _reader.LocalNameSpan;
-                        if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> d))
-                            WsdlParsingSupport.DeclareNamespace(_ns, d, ref _reader, _documentUri);
-                        else if (ap.IsEmpty && al.SequenceEqual("ref"u8))
-                            opRef = _reader.GetString();
-                        else if (IsWsdl20Soap(ap) && al.SequenceEqual("action"u8))
-                            soapAction = _reader.GetString();
-                        else if (IsWsdl20Soap(ap) && al.SequenceEqual("mep"u8))
-                            soapMep = _reader.GetString();
-                        else if (al.SequenceEqual("encodingStyle"u8) && !_budget.Options.AllowRpcEncoded)
+                        if (HasProhibitedEncodingStyle())
                             throw new WsdlException("WSDL 2.0 binding operation uses prohibited encodingStyle.", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
+
+                        _ = _startTag.TryGetAttributeString(default, "ref"u8, out string? opRef);
+                        _ = _startTag.TryGetAttributeString(Wsdl20SoapNsUtf8, "action"u8, out string? soapAction);
+                        _ = _startTag.TryGetAttributeString(Wsdl20SoapNsUtf8, "mep"u8, out string? soapMep);
+
+                        ops.Add(new Wsdl20BindingOperation(
+                            opRef is not null ? WsdlParsingSupport.ParseQName(opRef, _ns, _localTargetNs) : default,
+                            soapAction,
+                            soapMep));
                     }
 
-                    ops.Add(new Wsdl20BindingOperation(
-                        opRef is not null ? WsdlParsingSupport.ParseQName(opRef, _ns, _localTargetNs) : default,
-                        soapAction,
-                        soapMep));
                     WsdlParsingSupport.SkipBody(ref _reader, ref _hasCurrent, _documentUri);
                 }
-                else
+                finally
                 {
-                    AdvancePastAttributes();
-                    WsdlParsingSupport.SkipBody(ref _reader, ref _hasCurrent, _documentUri);
+                    _ns.PopScope();
                 }
-
-                _ns.PopScope();
             }
 
             if (!string.IsNullOrEmpty(bName))
@@ -592,7 +535,7 @@ internal static class Wsdl20Parser
                 _builder.Bindings.Add(new Wsdl20Binding(
                     bName,
                     _localTargetNs,
-                    iface is not null ? WsdlParsingSupport.ParseQName(iface, _ns, _localTargetNs) : default,
+                    ifaceQName,
                     bType,
                     soapVersion,
                     soapProtocol,
@@ -602,19 +545,9 @@ internal static class Wsdl20Parser
 
         private void ParseService()
         {
-            string? sName = null;
-            string? iface = null;
-            while (MoveNext() && _reader.TokenType == XmlTokenType.Attribute)
-            {
-                ReadOnlySpan<byte> ap = _reader.PrefixSpan;
-                ReadOnlySpan<byte> al = _reader.LocalNameSpan;
-                if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> d))
-                    WsdlParsingSupport.DeclareNamespace(_ns, d, ref _reader, _documentUri);
-                else if (ap.IsEmpty && al.SequenceEqual("name"u8))
-                    sName = _reader.GetString();
-                else if (ap.IsEmpty && al.SequenceEqual("interface"u8))
-                    iface = _reader.GetString();
-            }
+            _ = _startTag.TryGetAttributeString(default, "name"u8, out string? sName);
+            _ = _startTag.TryGetAttributeString(default, "interface"u8, out string? iface);
+            WsdlQName ifaceQName = iface is not null ? WsdlParsingSupport.ParseQName(iface, _ns, _localTargetNs) : default;
 
             var endpoints = new List<Wsdl20Endpoint>();
             while (_hasCurrent)
@@ -631,41 +564,29 @@ internal static class Wsdl20Parser
                     continue;
                 }
 
-                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
-                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
-                _ns.PushScope();
+                if (!TryReadStartTag())
+                    break;
 
-                if (IsWsdl20(prefix) && local.SequenceEqual("endpoint"u8))
+                try
                 {
-                    string? eName = null;
-                    string? eBind = null;
-                    string? eAddr = null;
-                    while (MoveNext() && _reader.TokenType == XmlTokenType.Attribute)
+                    if (IsWsdl20() && _startTag.ElementLocalNameUtf8.SequenceEqual("endpoint"u8))
                     {
-                        ReadOnlySpan<byte> ap = _reader.PrefixSpan;
-                        ReadOnlySpan<byte> al = _reader.LocalNameSpan;
-                        if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> d))
-                            WsdlParsingSupport.DeclareNamespace(_ns, d, ref _reader, _documentUri);
-                        else if (ap.IsEmpty && al.SequenceEqual("name"u8))
-                            eName = _reader.GetString();
-                        else if (ap.IsEmpty && al.SequenceEqual("binding"u8))
-                            eBind = _reader.GetString();
-                        else if (ap.IsEmpty && al.SequenceEqual("address"u8))
-                            eAddr = _reader.GetString();
+                        _ = _startTag.TryGetAttributeString(default, "name"u8, out string? eName);
+                        _ = _startTag.TryGetAttributeString(default, "binding"u8, out string? eBind);
+                        _ = _startTag.TryGetAttributeString(default, "address"u8, out string? eAddr);
+
+                        endpoints.Add(new Wsdl20Endpoint(
+                            eName ?? string.Empty,
+                            eBind is not null ? WsdlParsingSupport.ParseQName(eBind, _ns, _localTargetNs) : default,
+                            eAddr));
                     }
 
-                    endpoints.Add(new Wsdl20Endpoint(
-                        eName ?? string.Empty,
-                        eBind is not null ? WsdlParsingSupport.ParseQName(eBind, _ns, _localTargetNs) : default,
-                        eAddr));
+                    WsdlParsingSupport.SkipBody(ref _reader, ref _hasCurrent, _documentUri);
                 }
-                else
+                finally
                 {
-                    AdvancePastAttributes();
+                    _ns.PopScope();
                 }
-
-                WsdlParsingSupport.SkipBody(ref _reader, ref _hasCurrent, _documentUri);
-                _ns.PopScope();
             }
 
             if (!string.IsNullOrEmpty(sName))
@@ -673,33 +594,39 @@ internal static class Wsdl20Parser
                 _builder.Services.Add(new Wsdl20Service(
                     sName,
                     _localTargetNs,
-                    iface is not null ? WsdlParsingSupport.ParseQName(iface, _ns, _localTargetNs) : default,
+                    ifaceQName,
                     [.. endpoints]));
             }
         }
 
-        private void AdvancePastAttributes()
+        private readonly bool HasProhibitedEncodingStyle()
         {
-            while (MoveNext() && _reader.TokenType == XmlTokenType.Attribute)
+            if (_budget.Options.AllowRpcEncoded)
+                return false;
+
+            for (int i = 0; i < _startTag.AttributeCount; i++)
             {
-                ReadOnlySpan<byte> ap = _reader.PrefixSpan;
-                ReadOnlySpan<byte> al = _reader.LocalNameSpan;
-                if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> d))
-                    WsdlParsingSupport.DeclareNamespace(_ns, d, ref _reader, _documentUri);
+                if (!_startTag.GetAttributeIsNamespaceDeclaration(i) &&
+                    _startTag.GetAttributeLocalNameUtf8(i).SequenceEqual("encodingStyle"u8))
+                {
+                    return true;
+                }
             }
+
+            return false;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private readonly bool IsWsdl20(scoped ReadOnlySpan<byte> prefix) =>
-            _ns.TryLookupNamespace(prefix, isAttribute: false, out ReadOnlySpan<byte> uri) && uri.SequenceEqual(Wsdl20NsUtf8);
+        private bool TryReadStartTag(bool stageNamespaceDeclarations = false) =>
+            WsdlParsingSupport.TryReadStartTag(_startTag, ref _reader, ref _hasCurrent, _ns, _documentUri, stageNamespaceDeclarations);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private readonly bool IsWsdl20Soap(scoped ReadOnlySpan<byte> prefix) =>
-            _ns.TryLookupNamespace(prefix, isAttribute: false, out ReadOnlySpan<byte> uri) && uri.SequenceEqual(Wsdl20SoapNsUtf8);
+        private readonly bool IsWsdl20() =>
+            _startTag.ElementNamespaceUriUtf8.SequenceEqual(Wsdl20NsUtf8);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private readonly bool IsXmlSchema(scoped ReadOnlySpan<byte> prefix) =>
-            _ns.TryLookupNamespace(prefix, isAttribute: false, out ReadOnlySpan<byte> uri) && uri.SequenceEqual(WsdlParsingSupport.XmlSchemaNsUtf8);
+        private readonly bool IsXmlSchema() =>
+            _startTag.ElementNamespaceUriUtf8.SequenceEqual(WsdlParsingSupport.XmlSchemaNsUtf8);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private bool MoveNext() => WsdlParsingSupport.ReadNext(ref _reader, ref _hasCurrent, _documentUri);

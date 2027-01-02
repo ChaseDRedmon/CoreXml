@@ -336,16 +336,17 @@ public static class WsRmHeaderCodec
         };
 
         using var ns = new Utf8XmlNamespaceResolver();
+        using var startTag = new Utf8XmlStartTag(maxBytes: effective.MaxHeaderBytes);
         try
         {
-            var parser = new Parser(utf8Xml, readerOptions, effective, ns);
+            var parser = new Parser(utf8Xml, readerOptions, effective, ns, startTag);
             return parser.Parse();
         }
         catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
         {
             throw new WsRmException("DTD declarations are prohibited in WS-RM headers.", WsRmFailureKind.DtdProhibited, ex);
         }
-        catch (XmlProcessingException ex) when (ex.FailureKind is XmlProcessingFailureKind.MaxDepthExceeded or XmlProcessingFailureKind.MaxSizeExceeded)
+        catch (XmlProcessingException ex) when (ex.FailureKind is XmlProcessingFailureKind.MaxDepthExceeded or XmlProcessingFailureKind.MaxSizeExceeded or XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded)
         {
             throw new WsRmException("WS-RM header exceeded configured XML limits.", WsRmFailureKind.LimitExceeded, ex);
         }
@@ -739,6 +740,7 @@ public static class WsRmHeaderCodec
         private bool _hasCurrent;
         private readonly WsRmLimits _limits;
         private readonly Utf8XmlNamespaceResolver _ns;
+        private readonly Utf8XmlStartTag _startTag;
 
         private WsRmCreateSequence? _createSequence;
         private WsRmCreateSequenceResponse? _createSequenceResponse;
@@ -750,12 +752,13 @@ public static class WsRmHeaderCodec
         private bool _seenSoapHeader;
         private bool _seenSoapBody;
 
-        internal Parser(ReadOnlySpan<byte> utf8Xml, Utf8XmlReaderOptions readerOptions, WsRmLimits limits, Utf8XmlNamespaceResolver ns)
+        internal Parser(ReadOnlySpan<byte> utf8Xml, Utf8XmlReaderOptions readerOptions, WsRmLimits limits, Utf8XmlNamespaceResolver ns, Utf8XmlStartTag startTag)
         {
             _reader = new Utf8XmlReader(utf8Xml, isFinalBlock: true, new Utf8XmlReaderState(readerOptions));
             _hasCurrent = false;
             _limits = limits;
             _ns = ns;
+            _startTag = startTag;
         }
 
         internal WsRmHeaderSet Parse()
@@ -790,146 +793,151 @@ public static class WsRmHeaderCodec
 
         private void ParseContainerElement(bool isRoot, SoapSection section)
         {
-            ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
-            ReadOnlySpan<byte> local = _reader.LocalNameSpan;
-
-            _ns.PushScope();
-            bool mustUnderstand = false;
-            while (MoveNext() && _reader.TokenType == XmlTokenType.Attribute)
+            ReadStartTag();
+            try
             {
-                ReadOnlySpan<byte> ap = _reader.PrefixSpan;
-                ReadOnlySpan<byte> al = _reader.LocalNameSpan;
-                if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> declared))
-                {
-                    DeclareNamespace(declared);
-                }
-                else if (al.SequenceEqual("mustUnderstand"u8) && IsSoapNamespace(ap))
-                {
-                    mustUnderstand = _reader.ValueTextEquals("true"u8) || _reader.ValueTextEquals("1"u8);
-                }
-            }
+                bool mustUnderstand =
+                    (_startTag.TryGetAttributeValue(Soap12NsUtf8, "mustUnderstand"u8, out ReadOnlySpan<byte> mu12) &&
+                     (mu12.SequenceEqual("true"u8) || mu12.SequenceEqual("1"u8))) ||
+                    (_startTag.TryGetAttributeValue(Soap11NsUtf8, "mustUnderstand"u8, out ReadOnlySpan<byte> mu11) &&
+                     (mu11.SequenceEqual("true"u8) || mu11.SequenceEqual("1"u8)));
 
-            if (IsSoapNamespace(prefix) && local.SequenceEqual("Envelope"u8) && isRoot)
-            {
-                while (_hasCurrent)
+                ReadOnlySpan<byte> local = _startTag.ElementLocalNameUtf8;
+
+                if (IsSoapElement() && local.SequenceEqual("Envelope"u8) && isRoot)
                 {
-                    if (_reader.TokenType == XmlTokenType.EndElement)
+                    while (_hasCurrent)
                     {
-                        MoveNext();
-                        break;
+                        if (_reader.TokenType == XmlTokenType.EndElement)
+                        {
+                            MoveNext();
+                            break;
+                        }
+
+                        if (_reader.TokenType == XmlTokenType.StartElement)
+                            ParseContainerElement(isRoot: false, section: SoapSection.Root);
+                        else
+                            MoveNext();
                     }
-
-                    if (_reader.TokenType == XmlTokenType.StartElement)
-                        ParseContainerElement(isRoot: false, section: SoapSection.Root);
-                    else
-                        MoveNext();
                 }
-            }
-            else if (IsSoapNamespace(prefix) && local.SequenceEqual("Header"u8) && section == SoapSection.Root)
-            {
-                if (_seenSoapHeader)
-                    throw new WsRmException("Duplicate SOAP Header element in WS-RM envelope.", WsRmFailureKind.InvalidMessage);
-
-                _seenSoapHeader = true;
-                while (_hasCurrent)
+                else if (IsSoapElement() && local.SequenceEqual("Header"u8) && section == SoapSection.Root)
                 {
-                    if (_reader.TokenType == XmlTokenType.EndElement)
+                    if (_seenSoapHeader)
+                        throw new WsRmException("Duplicate SOAP Header element in WS-RM envelope.", WsRmFailureKind.InvalidMessage);
+
+                    _seenSoapHeader = true;
+                    while (_hasCurrent)
                     {
-                        MoveNext();
-                        break;
+                        if (_reader.TokenType == XmlTokenType.EndElement)
+                        {
+                            MoveNext();
+                            break;
+                        }
+
+                        if (_reader.TokenType == XmlTokenType.StartElement)
+                            ParseContainerElement(isRoot: false, section: SoapSection.Header);
+                        else
+                            MoveNext();
                     }
-
-                    if (_reader.TokenType == XmlTokenType.StartElement)
-                        ParseContainerElement(isRoot: false, section: SoapSection.Header);
-                    else
-                        MoveNext();
                 }
-            }
-            else if (IsSoapNamespace(prefix) && local.SequenceEqual("Body"u8) && section == SoapSection.Root)
-            {
-                if (_seenSoapBody)
-                    throw new WsRmException("Duplicate SOAP Body element in WS-RM envelope.", WsRmFailureKind.InvalidMessage);
-
-                _seenSoapBody = true;
-                while (_hasCurrent)
+                else if (IsSoapElement() && local.SequenceEqual("Body"u8) && section == SoapSection.Root)
                 {
-                    if (_reader.TokenType == XmlTokenType.EndElement)
+                    if (_seenSoapBody)
+                        throw new WsRmException("Duplicate SOAP Body element in WS-RM envelope.", WsRmFailureKind.InvalidMessage);
+
+                    _seenSoapBody = true;
+                    while (_hasCurrent)
                     {
-                        MoveNext();
-                        break;
+                        if (_reader.TokenType == XmlTokenType.EndElement)
+                        {
+                            MoveNext();
+                            break;
+                        }
+
+                        if (_reader.TokenType == XmlTokenType.StartElement)
+                            ParseContainerElement(isRoot: false, section: SoapSection.Body);
+                        else
+                            MoveNext();
                     }
+                }
+                else if (IsWsRmElement())
+                {
+                    bool allowHeaderBlock = isRoot || section == SoapSection.Header;
+                    bool allowBodyBlock = isRoot || section == SoapSection.Body;
 
-                    if (_reader.TokenType == XmlTokenType.StartElement)
-                        ParseContainerElement(isRoot: false, section: SoapSection.Body);
+                    if (local.SequenceEqual("CreateSequence"u8))
+                    {
+                        if (!allowBodyBlock)
+                            throw new WsRmException("wsrm:CreateSequence is not allowed inside SOAP Header.", WsRmFailureKind.InvalidMessage);
+                        if (_createSequence is not null)
+                            throw new WsRmException("Duplicate wsrm:CreateSequence block.", WsRmFailureKind.InvalidMessage);
+                        _createSequence = ParseCreateSequenceBody();
+                    }
+                    else if (local.SequenceEqual("CreateSequenceResponse"u8))
+                    {
+                        if (!allowBodyBlock)
+                            throw new WsRmException("wsrm:CreateSequenceResponse is not allowed inside SOAP Header.", WsRmFailureKind.InvalidMessage);
+                        if (_createSequenceResponse is not null)
+                            throw new WsRmException("Duplicate wsrm:CreateSequenceResponse block.", WsRmFailureKind.InvalidMessage);
+                        _createSequenceResponse = ParseCreateSequenceResponseBody();
+                    }
+                    else if (local.SequenceEqual("Sequence"u8))
+                    {
+                        if (!allowHeaderBlock)
+                            throw new WsRmException("wsrm:Sequence is not allowed inside SOAP Body.", WsRmFailureKind.InvalidMessage);
+                        if (_sequence is not null)
+                            throw new WsRmException("Duplicate wsrm:Sequence header block.", WsRmFailureKind.InvalidMessage);
+                        _sequence = ParseSequenceBody(mustUnderstand);
+                    }
+                    else if (local.SequenceEqual("SequenceAcknowledgement"u8))
+                    {
+                        if (!allowHeaderBlock)
+                            throw new WsRmException("wsrm:SequenceAcknowledgement is not allowed inside SOAP Body.", WsRmFailureKind.InvalidMessage);
+                        _acks ??= [];
+                        _acks.Add(ParseAcknowledgementBody());
+                    }
+                    else if (local.SequenceEqual("AckRequested"u8))
+                    {
+                        if (!allowHeaderBlock)
+                            throw new WsRmException("wsrm:AckRequested is not allowed inside SOAP Body.", WsRmFailureKind.InvalidMessage);
+                        if (_ackRequested is not null)
+                            throw new WsRmException("Duplicate wsrm:AckRequested header block.", WsRmFailureKind.InvalidMessage);
+                        _ackRequested = ParseAckRequestedBody(mustUnderstand);
+                    }
+                    else if (local.SequenceEqual("CloseSequence"u8))
+                    {
+                        if (!allowBodyBlock)
+                            throw new WsRmException("wsrm:CloseSequence is not allowed inside SOAP Header.", WsRmFailureKind.InvalidMessage);
+                        if (_closeSequence is not null)
+                            throw new WsRmException("Duplicate wsrm:CloseSequence block.", WsRmFailureKind.InvalidMessage);
+                        _closeSequence = ParseCloseBody();
+                    }
+                    else if (local.SequenceEqual("TerminateSequence"u8))
+                    {
+                        if (!allowBodyBlock)
+                            throw new WsRmException("wsrm:TerminateSequence is not allowed inside SOAP Header.", WsRmFailureKind.InvalidMessage);
+                        if (_terminateSequence is not null)
+                            throw new WsRmException("Duplicate wsrm:TerminateSequence block.", WsRmFailureKind.InvalidMessage);
+                        _terminateSequence = ParseTerminateBody();
+                    }
                     else
-                        MoveNext();
+                    {
+                        SkipBody();
+                    }
                 }
-            }
-            else if (IsWsRmNamespace(prefix))
-            {
-                bool allowHeaderBlock = isRoot || section == SoapSection.Header;
-                bool allowBodyBlock = isRoot || section == SoapSection.Body;
-
-                if (local.SequenceEqual("CreateSequence"u8))
+                else if (isRoot)
                 {
-                    if (!allowBodyBlock)
-                        throw new WsRmException("wsrm:CreateSequence is not allowed inside SOAP Header.", WsRmFailureKind.InvalidMessage);
-                    _createSequence = ParseCreateSequenceBody();
-                }
-                else if (local.SequenceEqual("CreateSequenceResponse"u8))
-                {
-                    if (!allowBodyBlock)
-                        throw new WsRmException("wsrm:CreateSequenceResponse is not allowed inside SOAP Header.", WsRmFailureKind.InvalidMessage);
-                    _createSequenceResponse = ParseCreateSequenceResponseBody();
-                }
-                else if (local.SequenceEqual("Sequence"u8))
-                {
-                    if (!allowHeaderBlock)
-                        throw new WsRmException("wsrm:Sequence is not allowed inside SOAP Body.", WsRmFailureKind.InvalidMessage);
-                    if (_sequence is not null)
-                        throw new WsRmException("Duplicate wsrm:Sequence header block.", WsRmFailureKind.InvalidMessage);
-                    _sequence = ParseSequenceBody(mustUnderstand);
-                }
-                else if (local.SequenceEqual("SequenceAcknowledgement"u8))
-                {
-                    if (!allowHeaderBlock)
-                        throw new WsRmException("wsrm:SequenceAcknowledgement is not allowed inside SOAP Body.", WsRmFailureKind.InvalidMessage);
-                    _acks ??= [];
-                    _acks.Add(ParseAcknowledgementBody());
-                }
-                else if (local.SequenceEqual("AckRequested"u8))
-                {
-                    if (!allowHeaderBlock)
-                        throw new WsRmException("wsrm:AckRequested is not allowed inside SOAP Body.", WsRmFailureKind.InvalidMessage);
-                    _ackRequested = ParseAckRequestedBody(mustUnderstand);
-                }
-                else if (local.SequenceEqual("CloseSequence"u8))
-                {
-                    if (!allowBodyBlock)
-                        throw new WsRmException("wsrm:CloseSequence is not allowed inside SOAP Header.", WsRmFailureKind.InvalidMessage);
-                    _closeSequence = ParseCloseBody();
-                }
-                else if (local.SequenceEqual("TerminateSequence"u8))
-                {
-                    if (!allowBodyBlock)
-                        throw new WsRmException("wsrm:TerminateSequence is not allowed inside SOAP Header.", WsRmFailureKind.InvalidMessage);
-                    _terminateSequence = ParseTerminateBody();
+                    throw new WsRmException("Root element is not a WS-RM or SOAP Envelope/Header element.", WsRmFailureKind.InvalidMessage);
                 }
                 else
                 {
                     SkipBody();
                 }
             }
-            else if (isRoot)
+            finally
             {
-                throw new WsRmException("Root element is not a WS-RM or SOAP Envelope/Header element.", WsRmFailureKind.InvalidMessage);
+                _ns.PopScope();
             }
-            else
-            {
-                SkipBody();
-            }
-
-            _ns.PopScope();
         }
 
         private WsRmCreateSequence ParseCreateSequenceBody()
@@ -937,6 +945,8 @@ public static class WsRmHeaderCodec
             string? acksTo = null;
             string? offerId = null;
             TimeSpan? expires = null;
+            bool seenAcksTo = false;
+            bool seenOffer = false;
 
             while (_hasCurrent)
             {
@@ -952,35 +962,46 @@ public static class WsRmHeaderCodec
                     continue;
                 }
 
-                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
-                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
-                _ns.PushScope();
-                AdvancePastAttributes();
-
-                if (IsWsRmNamespace(prefix) && local.SequenceEqual("AcksTo"u8))
+                ReadStartTag();
+                try
                 {
-                    if (acksTo is not null)
-                        throw new WsRmException("Duplicate wsrm:AcksTo in CreateSequence.", WsRmFailureKind.InvalidMessage);
-                    acksTo = ParseEndpointAddress();
+                    if (IsWsRmElement())
+                    {
+                        ReadOnlySpan<byte> local = _startTag.ElementLocalNameUtf8;
+                        if (local.SequenceEqual("AcksTo"u8))
+                        {
+                            if (seenAcksTo)
+                                throw new WsRmException("Duplicate wsrm:AcksTo in CreateSequence.", WsRmFailureKind.InvalidMessage);
+                            seenAcksTo = true;
+                            acksTo = ParseEndpointAddress();
+                        }
+                        else if (local.SequenceEqual("Offer"u8))
+                        {
+                            if (seenOffer)
+                                throw new WsRmException("Duplicate wsrm:Offer in CreateSequence.", WsRmFailureKind.InvalidMessage);
+                            seenOffer = true;
+                            offerId = ParseOfferIdentifier();
+                        }
+                        else if (local.SequenceEqual("Expires"u8))
+                        {
+                            if (expires is not null)
+                                throw new WsRmException("Duplicate wsrm:Expires in CreateSequence.", WsRmFailureKind.InvalidMessage);
+                            expires = ParseIsoDuration(ReadStrictText("Expires"));
+                        }
+                        else
+                        {
+                            SkipBody();
+                        }
+                    }
+                    else
+                    {
+                        SkipBody();
+                    }
                 }
-                else if (IsWsRmNamespace(prefix) && local.SequenceEqual("Offer"u8))
+                finally
                 {
-                    if (offerId is not null)
-                        throw new WsRmException("Duplicate wsrm:Offer in CreateSequence.", WsRmFailureKind.InvalidMessage);
-                    offerId = ParseOfferIdentifier();
+                    _ns.PopScope();
                 }
-                else if (IsWsRmNamespace(prefix) && local.SequenceEqual("Expires"u8))
-                {
-                    if (expires is not null)
-                        throw new WsRmException("Duplicate wsrm:Expires in CreateSequence.", WsRmFailureKind.InvalidMessage);
-                    expires = ParseIsoDuration(ReadStrictText("Expires"));
-                }
-                else
-                {
-                    SkipBody();
-                }
-
-                _ns.PopScope();
             }
 
             ValidateText(acksTo ?? string.Empty, _limits.MaxIdentifierLength, "AcksTo.Address");
@@ -992,6 +1013,7 @@ public static class WsRmHeaderCodec
             string? id = null;
             TimeSpan? expires = null;
             string? acceptAcksTo = null;
+            bool seenAccept = false;
 
             while (_hasCurrent)
             {
@@ -1007,35 +1029,45 @@ public static class WsRmHeaderCodec
                     continue;
                 }
 
-                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
-                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
-                _ns.PushScope();
-                AdvancePastAttributes();
-
-                if (IsWsRmNamespace(prefix) && local.SequenceEqual("Identifier"u8))
+                ReadStartTag();
+                try
                 {
-                    if (id is not null)
-                        throw new WsRmException("Duplicate wsrm:Identifier in CreateSequenceResponse.", WsRmFailureKind.InvalidMessage);
-                    id = ReadStrictText("Identifier");
+                    if (IsWsRmElement())
+                    {
+                        ReadOnlySpan<byte> local = _startTag.ElementLocalNameUtf8;
+                        if (local.SequenceEqual("Identifier"u8))
+                        {
+                            if (id is not null)
+                                throw new WsRmException("Duplicate wsrm:Identifier in CreateSequenceResponse.", WsRmFailureKind.InvalidMessage);
+                            id = ReadStrictText("Identifier");
+                        }
+                        else if (local.SequenceEqual("Expires"u8))
+                        {
+                            if (expires is not null)
+                                throw new WsRmException("Duplicate wsrm:Expires in CreateSequenceResponse.", WsRmFailureKind.InvalidMessage);
+                            expires = ParseIsoDuration(ReadStrictText("Expires"));
+                        }
+                        else if (local.SequenceEqual("Accept"u8))
+                        {
+                            if (seenAccept)
+                                throw new WsRmException("Duplicate wsrm:Accept in CreateSequenceResponse.", WsRmFailureKind.InvalidMessage);
+                            seenAccept = true;
+                            acceptAcksTo = ParseAcceptAcksTo();
+                        }
+                        else
+                        {
+                            SkipBody();
+                        }
+                    }
+                    else
+                    {
+                        SkipBody();
+                    }
                 }
-                else if (IsWsRmNamespace(prefix) && local.SequenceEqual("Expires"u8))
+                finally
                 {
-                    if (expires is not null)
-                        throw new WsRmException("Duplicate wsrm:Expires in CreateSequenceResponse.", WsRmFailureKind.InvalidMessage);
-                    expires = ParseIsoDuration(ReadStrictText("Expires"));
+                    _ns.PopScope();
                 }
-                else if (IsWsRmNamespace(prefix) && local.SequenceEqual("Accept"u8))
-                {
-                    if (acceptAcksTo is not null)
-                        throw new WsRmException("Duplicate wsrm:Accept in CreateSequenceResponse.", WsRmFailureKind.InvalidMessage);
-                    acceptAcksTo = ParseAcceptAcksTo();
-                }
-                else
-                {
-                    SkipBody();
-                }
-
-                _ns.PopScope();
             }
 
             ValidateText(id ?? string.Empty, _limits.MaxIdentifierLength, "Identifier");
@@ -1046,6 +1078,7 @@ public static class WsRmHeaderCodec
         {
             string? id = null;
             ulong msgNo = 0;
+            bool seenMsgNo = false;
 
             while (_hasCurrent)
             {
@@ -1061,29 +1094,40 @@ public static class WsRmHeaderCodec
                     continue;
                 }
 
-                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
-                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
-                _ns.PushScope();
-                AdvancePastAttributes();
-
-                if (IsWsRmNamespace(prefix) && local.SequenceEqual("Identifier"u8))
+                ReadStartTag();
+                try
                 {
-                    if (id is not null)
-                        throw new WsRmException("Duplicate wsrm:Identifier in Sequence header.", WsRmFailureKind.InvalidMessage);
-                    id = ReadStrictText("Identifier");
+                    if (IsWsRmElement())
+                    {
+                        ReadOnlySpan<byte> local = _startTag.ElementLocalNameUtf8;
+                        if (local.SequenceEqual("Identifier"u8))
+                        {
+                            if (id is not null)
+                                throw new WsRmException("Duplicate wsrm:Identifier in Sequence header.", WsRmFailureKind.InvalidMessage);
+                            id = ReadStrictText("Identifier");
+                        }
+                        else if (local.SequenceEqual("MessageNumber"u8))
+                        {
+                            if (seenMsgNo)
+                                throw new WsRmException("Duplicate wsrm:MessageNumber in Sequence header.", WsRmFailureKind.InvalidMessage);
+                            seenMsgNo = true;
+                            msgNo = ParseUInt64Strict(ReadStrictText("MessageNumber"));
+                            ValidateMessageNumber(msgNo, _limits.MaxMessageNumber);
+                        }
+                        else
+                        {
+                            SkipBody();
+                        }
+                    }
+                    else
+                    {
+                        SkipBody();
+                    }
                 }
-                else if (IsWsRmNamespace(prefix) && local.SequenceEqual("MessageNumber"u8))
+                finally
                 {
-                    if (msgNo != 0)
-                        throw new WsRmException("Duplicate wsrm:MessageNumber in Sequence header.", WsRmFailureKind.InvalidMessage);
-                    msgNo = ParseUInt64Strict(ReadStrictText("MessageNumber"));
+                    _ns.PopScope();
                 }
-                else
-                {
-                    SkipBody();
-                }
-
-                _ns.PopScope();
             }
 
             ValidateText(id ?? string.Empty, _limits.MaxIdentifierLength, "Identifier");
@@ -1113,71 +1157,70 @@ public static class WsRmHeaderCodec
                     continue;
                 }
 
-                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
-                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
-                _ns.PushScope();
-
-                if (IsWsRmNamespace(prefix) && local.SequenceEqual("AcknowledgementRange"u8))
+                ReadStartTag();
+                try
                 {
-                    ulong lower = 0;
-                    ulong upper = 0;
-                    while (MoveNext() && _reader.TokenType == XmlTokenType.Attribute)
+                    if (IsWsRmElement())
                     {
-                        ReadOnlySpan<byte> ap = _reader.PrefixSpan;
-                        ReadOnlySpan<byte> al = _reader.LocalNameSpan;
-                        if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> d))
-                            DeclareNamespace(d);
-                        else if (ap.IsEmpty && al.SequenceEqual("Lower"u8))
-                            lower = ParseUInt64Strict(_reader.GetString());
-                        else if (ap.IsEmpty && al.SequenceEqual("Upper"u8))
-                            upper = ParseUInt64Strict(_reader.GetString());
-                    }
+                        ReadOnlySpan<byte> local = _startTag.ElementLocalNameUtf8;
+                        if (local.SequenceEqual("AcknowledgementRange"u8))
+                        {
+                            ulong lower = _startTag.TryGetAttributeString(default, "Lower"u8, out string? lowerStr)
+                                ? ParseUInt64Strict(lowerStr)
+                                : 0;
+                            ulong upper = _startTag.TryGetAttributeString(default, "Upper"u8, out string? upperStr)
+                                ? ParseUInt64Strict(upperStr)
+                                : 0;
 
-                    SkipBody();
-                    ranges ??= [];
-                    if (ranges.Count >= _limits.MaxAcknowledgementRanges)
-                        throw new WsRmException(string.Create(CultureInfo.InvariantCulture, $"AcknowledgementRange count exceeds MaxAcknowledgementRanges ({_limits.MaxAcknowledgementRanges})."), WsRmFailureKind.LimitExceeded);
-                    ranges.Add(new WsRmMessageRange(lower, upper));
-                }
-                else
-                {
-                    AdvancePastAttributes();
-                    if (IsWsRmNamespace(prefix) && local.SequenceEqual("Identifier"u8))
-                    {
-                        if (id is not null)
-                            throw new WsRmException("Duplicate wsrm:Identifier in SequenceAcknowledgement.", WsRmFailureKind.InvalidMessage);
-                        id = ReadStrictText("Identifier");
-                    }
-                    else if (IsWsRmNamespace(prefix) && local.SequenceEqual("Nack"u8))
-                    {
-                        nacks ??= [];
-                        if (nacks.Count >= _limits.MaxNacks)
-                            throw new WsRmException(string.Create(CultureInfo.InvariantCulture, $"Nack count exceeds MaxNacks ({_limits.MaxNacks})."), WsRmFailureKind.LimitExceeded);
-                        ulong nackNo = ParseUInt64Strict(ReadStrictText("Nack"));
-                        ValidateMessageNumber(nackNo, _limits.MaxMessageNumber);
-                        nacks.Add(nackNo);
-                    }
-                    else if (IsWsRmNamespace(prefix) && local.SequenceEqual("Final"u8))
-                    {
-                        if (final)
-                            throw new WsRmException("Duplicate wsrm:Final in SequenceAcknowledgement.", WsRmFailureKind.InvalidMessage);
-                        final = true;
-                        SkipBody();
-                    }
-                    else if (IsWsRmNamespace(prefix) && local.SequenceEqual("None"u8))
-                    {
-                        if (none)
-                            throw new WsRmException("Duplicate wsrm:None in SequenceAcknowledgement.", WsRmFailureKind.InvalidMessage);
-                        none = true;
-                        SkipBody();
+                            SkipBody();
+                            ranges ??= [];
+                            if (ranges.Count >= _limits.MaxAcknowledgementRanges)
+                                throw new WsRmException(string.Create(CultureInfo.InvariantCulture, $"AcknowledgementRange count exceeds MaxAcknowledgementRanges ({_limits.MaxAcknowledgementRanges})."), WsRmFailureKind.LimitExceeded);
+                            ranges.Add(new WsRmMessageRange(lower, upper));
+                        }
+                        else if (local.SequenceEqual("Identifier"u8))
+                        {
+                            if (id is not null)
+                                throw new WsRmException("Duplicate wsrm:Identifier in SequenceAcknowledgement.", WsRmFailureKind.InvalidMessage);
+                            id = ReadStrictText("Identifier");
+                        }
+                        else if (local.SequenceEqual("Nack"u8))
+                        {
+                            nacks ??= [];
+                            if (nacks.Count >= _limits.MaxNacks)
+                                throw new WsRmException(string.Create(CultureInfo.InvariantCulture, $"Nack count exceeds MaxNacks ({_limits.MaxNacks})."), WsRmFailureKind.LimitExceeded);
+                            ulong nackNo = ParseUInt64Strict(ReadStrictText("Nack"));
+                            ValidateMessageNumber(nackNo, _limits.MaxMessageNumber);
+                            nacks.Add(nackNo);
+                        }
+                        else if (local.SequenceEqual("Final"u8))
+                        {
+                            if (final)
+                                throw new WsRmException("Duplicate wsrm:Final in SequenceAcknowledgement.", WsRmFailureKind.InvalidMessage);
+                            final = true;
+                            SkipBody();
+                        }
+                        else if (local.SequenceEqual("None"u8))
+                        {
+                            if (none)
+                                throw new WsRmException("Duplicate wsrm:None in SequenceAcknowledgement.", WsRmFailureKind.InvalidMessage);
+                            none = true;
+                            SkipBody();
+                        }
+                        else
+                        {
+                            SkipBody();
+                        }
                     }
                     else
                     {
                         SkipBody();
                     }
                 }
-
-                _ns.PopScope();
+                finally
+                {
+                    _ns.PopScope();
+                }
             }
 
             ValidateText(id ?? string.Empty, _limits.MaxIdentifierLength, "Identifier");
@@ -1205,21 +1248,24 @@ public static class WsRmHeaderCodec
                     continue;
                 }
 
-                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
-                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
-                _ns.PushScope();
-                AdvancePastAttributes();
-
-                if (IsWsRmNamespace(prefix) && local.SequenceEqual("Identifier"u8))
+                ReadStartTag();
+                try
                 {
-                    if (id is not null)
-                        throw new WsRmException("Duplicate wsrm:Identifier in AckRequested.", WsRmFailureKind.InvalidMessage);
-                    id = ReadStrictText("Identifier");
+                    if (IsWsRmElement() && _startTag.ElementLocalNameUtf8.SequenceEqual("Identifier"u8))
+                    {
+                        if (id is not null)
+                            throw new WsRmException("Duplicate wsrm:Identifier in AckRequested.", WsRmFailureKind.InvalidMessage);
+                        id = ReadStrictText("Identifier");
+                    }
+                    else
+                    {
+                        SkipBody();
+                    }
                 }
-                else
-                    SkipBody();
-
-                _ns.PopScope();
+                finally
+                {
+                    _ns.PopScope();
+                }
             }
 
             ValidateText(id ?? string.Empty, _limits.MaxIdentifierLength, "Identifier");
@@ -1256,31 +1302,40 @@ public static class WsRmHeaderCodec
                     continue;
                 }
 
-                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
-                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
-                _ns.PushScope();
-                AdvancePastAttributes();
-
-                if (IsWsRmNamespace(prefix) && local.SequenceEqual("Identifier"u8))
+                ReadStartTag();
+                try
                 {
-                    if (id is not null)
-                        throw new WsRmException("Duplicate wsrm:Identifier in WS-RM sequence lifecycle message.", WsRmFailureKind.InvalidMessage);
-                    id = ReadStrictText("Identifier");
+                    if (IsWsRmElement())
+                    {
+                        ReadOnlySpan<byte> local = _startTag.ElementLocalNameUtf8;
+                        if (local.SequenceEqual("Identifier"u8))
+                        {
+                            if (id is not null)
+                                throw new WsRmException("Duplicate wsrm:Identifier in WS-RM sequence lifecycle message.", WsRmFailureKind.InvalidMessage);
+                            id = ReadStrictText("Identifier");
+                        }
+                        else if (local.SequenceEqual("LastMsgNumber"u8))
+                        {
+                            if (last is not null)
+                                throw new WsRmException("Duplicate wsrm:LastMsgNumber in WS-RM sequence lifecycle message.", WsRmFailureKind.InvalidMessage);
+                            ulong num = ParseUInt64Strict(ReadStrictText("LastMsgNumber"));
+                            ValidateMessageNumber(num, _limits.MaxMessageNumber);
+                            last = num;
+                        }
+                        else
+                        {
+                            SkipBody();
+                        }
+                    }
+                    else
+                    {
+                        SkipBody();
+                    }
                 }
-                else if (IsWsRmNamespace(prefix) && local.SequenceEqual("LastMsgNumber"u8))
+                finally
                 {
-                    if (last is not null)
-                        throw new WsRmException("Duplicate wsrm:LastMsgNumber in WS-RM sequence lifecycle message.", WsRmFailureKind.InvalidMessage);
-                    ulong num = ParseUInt64Strict(ReadStrictText("LastMsgNumber"));
-                    ValidateMessageNumber(num, _limits.MaxMessageNumber);
-                    last = num;
+                    _ns.PopScope();
                 }
-                else
-                {
-                    SkipBody();
-                }
-
-                _ns.PopScope();
             }
 
             ValidateText(id ?? string.Empty, _limits.MaxIdentifierLength, "Identifier");
@@ -1290,6 +1345,7 @@ public static class WsRmHeaderCodec
         private string? ParseEndpointAddress()
         {
             string? address = null;
+            bool seenAddress = false;
             while (_hasCurrent)
             {
                 if (_reader.TokenType == XmlTokenType.EndElement)
@@ -1304,17 +1360,25 @@ public static class WsRmHeaderCodec
                     continue;
                 }
 
-                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
-                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
-                _ns.PushScope();
-                AdvancePastAttributes();
-
-                if (IsWsaNamespace(prefix) && local.SequenceEqual("Address"u8))
-                    address = ReadStrictText("Address");
-                else
-                    SkipBody();
-
-                _ns.PopScope();
+                ReadStartTag();
+                try
+                {
+                    if (IsWsaElement() && _startTag.ElementLocalNameUtf8.SequenceEqual("Address"u8))
+                    {
+                        if (seenAddress)
+                            throw new WsRmException("Duplicate wsa:Address in endpoint reference.", WsRmFailureKind.InvalidMessage);
+                        seenAddress = true;
+                        address = ReadStrictText("Address");
+                    }
+                    else
+                    {
+                        SkipBody();
+                    }
+                }
+                finally
+                {
+                    _ns.PopScope();
+                }
             }
 
             return address;
@@ -1323,6 +1387,7 @@ public static class WsRmHeaderCodec
         private string? ParseOfferIdentifier()
         {
             string? id = null;
+            bool seenId = false;
             while (_hasCurrent)
             {
                 if (_reader.TokenType == XmlTokenType.EndElement)
@@ -1337,17 +1402,25 @@ public static class WsRmHeaderCodec
                     continue;
                 }
 
-                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
-                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
-                _ns.PushScope();
-                AdvancePastAttributes();
-
-                if (IsWsRmNamespace(prefix) && local.SequenceEqual("Identifier"u8))
-                    id = ReadStrictText("Identifier");
-                else
-                    SkipBody();
-
-                _ns.PopScope();
+                ReadStartTag();
+                try
+                {
+                    if (IsWsRmElement() && _startTag.ElementLocalNameUtf8.SequenceEqual("Identifier"u8))
+                    {
+                        if (seenId)
+                            throw new WsRmException("Duplicate wsrm:Identifier in Offer.", WsRmFailureKind.InvalidMessage);
+                        seenId = true;
+                        id = ReadStrictText("Identifier");
+                    }
+                    else
+                    {
+                        SkipBody();
+                    }
+                }
+                finally
+                {
+                    _ns.PopScope();
+                }
             }
 
             return id;
@@ -1356,6 +1429,7 @@ public static class WsRmHeaderCodec
         private string? ParseAcceptAcksTo()
         {
             string? address = null;
+            bool seenAcksTo = false;
             while (_hasCurrent)
             {
                 if (_reader.TokenType == XmlTokenType.EndElement)
@@ -1370,17 +1444,25 @@ public static class WsRmHeaderCodec
                     continue;
                 }
 
-                ReadOnlySpan<byte> prefix = _reader.PrefixSpan;
-                ReadOnlySpan<byte> local = _reader.LocalNameSpan;
-                _ns.PushScope();
-                AdvancePastAttributes();
-
-                if (IsWsRmNamespace(prefix) && local.SequenceEqual("AcksTo"u8))
-                    address = ParseEndpointAddress();
-                else
-                    SkipBody();
-
-                _ns.PopScope();
+                ReadStartTag();
+                try
+                {
+                    if (IsWsRmElement() && _startTag.ElementLocalNameUtf8.SequenceEqual("AcksTo"u8))
+                    {
+                        if (seenAcksTo)
+                            throw new WsRmException("Duplicate wsrm:AcksTo in Accept.", WsRmFailureKind.InvalidMessage);
+                        seenAcksTo = true;
+                        address = ParseEndpointAddress();
+                    }
+                    else
+                    {
+                        SkipBody();
+                    }
+                }
+                finally
+                {
+                    _ns.PopScope();
+                }
             }
 
             return address;
@@ -1444,26 +1526,30 @@ public static class WsRmHeaderCodec
             return value;
         }
 
-        private void AdvancePastAttributes()
-        {
-            while (MoveNext() && _reader.TokenType == XmlTokenType.Attribute)
-            {
-                ReadOnlySpan<byte> ap = _reader.PrefixSpan;
-                ReadOnlySpan<byte> al = _reader.LocalNameSpan;
-                if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> d))
-                    DeclareNamespace(d);
-            }
-        }
-
-        private void DeclareNamespace(scoped ReadOnlySpan<byte> declaredPrefix)
+        private void ReadStartTag(bool checkDuplicateExpandedAttributes = true)
         {
             try
             {
-                _ = _ns.DeclareAttributeValue(declaredPrefix, ref _reader);
+                bool ok = _startTag.TryReadStartTag(ref _reader, _ns, stageNamespaceDeclarations: false, checkDuplicateExpandedAttributes);
+                _hasCurrent = ok;
+                if (!ok)
+                    throw new WsRmException("Unexpected end of WS-RM XML element.", WsRmFailureKind.InvalidMessage);
+            }
+            catch (WsRmException)
+            {
+                throw;
+            }
+            catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+            {
+                throw new WsRmException("DTD declarations are prohibited in WS-RM headers.", WsRmFailureKind.DtdProhibited, ex);
+            }
+            catch (XmlProcessingException ex) when (ex.FailureKind is XmlProcessingFailureKind.MaxDepthExceeded or XmlProcessingFailureKind.MaxSizeExceeded or XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded)
+            {
+                throw new WsRmException("WS-RM header exceeded configured XML limits.", WsRmFailureKind.LimitExceeded, ex);
             }
             catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
             {
-                throw new WsRmException("Invalid XML namespace declaration in WS-RM header.", WsRmFailureKind.InvalidMessage, ex);
+                throw new WsRmException("Malformed WS-RM XML header.", WsRmFailureKind.InvalidMessage, ex);
             }
         }
 
@@ -1481,17 +1567,19 @@ public static class WsRmHeaderCodec
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private readonly bool IsWsRmNamespace(scoped ReadOnlySpan<byte> prefix) =>
-            _ns.TryLookupNamespace(prefix, isAttribute: false, out ReadOnlySpan<byte> uri) && uri.SequenceEqual(WsRmNsUtf8);
+        private readonly bool IsWsRmElement() =>
+            _startTag.ElementNamespaceUriUtf8.SequenceEqual(WsRmNsUtf8);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private readonly bool IsWsaNamespace(scoped ReadOnlySpan<byte> prefix) =>
-            _ns.TryLookupNamespace(prefix, isAttribute: false, out ReadOnlySpan<byte> uri) && uri.SequenceEqual(WsaNsUtf8);
+        private readonly bool IsWsaElement() =>
+            _startTag.ElementNamespaceUriUtf8.SequenceEqual(WsaNsUtf8);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private readonly bool IsSoapNamespace(scoped ReadOnlySpan<byte> prefix) =>
-            _ns.TryLookupNamespace(prefix, isAttribute: false, out ReadOnlySpan<byte> uri) &&
-            (uri.SequenceEqual(Soap11NsUtf8) || uri.SequenceEqual(Soap12NsUtf8));
+        private readonly bool IsSoapElement()
+        {
+            ReadOnlySpan<byte> uri = _startTag.ElementNamespaceUriUtf8;
+            return uri.SequenceEqual(Soap11NsUtf8) || uri.SequenceEqual(Soap12NsUtf8);
+        }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private bool MoveNext()
@@ -1505,9 +1593,9 @@ public static class WsRmHeaderCodec
             {
                 throw new WsRmException("DTD declarations are prohibited in WS-RM headers.", WsRmFailureKind.DtdProhibited, ex);
             }
-            catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxDepthExceeded)
+            catch (XmlProcessingException ex) when (ex.FailureKind is XmlProcessingFailureKind.MaxDepthExceeded or XmlProcessingFailureKind.MaxSizeExceeded or XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded)
             {
-                throw new WsRmException("WS-RM header exceeded MaxXmlDepth.", WsRmFailureKind.LimitExceeded, ex);
+                throw new WsRmException("WS-RM header exceeded configured XML limits.", WsRmFailureKind.LimitExceeded, ex);
             }
             catch (Exception ex) when (ex is XmlProcessingException or FormatException)
             {

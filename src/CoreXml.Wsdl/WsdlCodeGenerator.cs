@@ -351,8 +351,7 @@ public static class WsdlCodeGenerator
 
             foreach (ClientOp op in ops)
             {
-                if (op.SoapAction.Contains('\r', StringComparison.Ordinal) || op.SoapAction.Contains('\n', StringComparison.Ordinal))
-                    throw new WsdlException($"Operation '{op.RawName}' contains prohibited CR/LF characters in SOAPAction.", WsdlFailureKind.InvalidDocument);
+                ValidateSoapAction(op.RawName, op.SoapAction);
 
                 string methodName = WsdlIdentifierSanitizer.MakeUnique(
                     WsdlIdentifierSanitizer.SanitizePascalCase(op.RawName, "Invoke") + "Async",
@@ -377,11 +376,17 @@ public static class WsdlCodeGenerator
 
             sb.AppendLine(CultureInfo.InvariantCulture, $"public sealed class {clientName} : {ifaceName}");
             sb.AppendLine("{");
+            sb.AppendLine("    public const int DefaultMaxResponseBytes = 16 * 1024 * 1024;");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"    private const string EnvelopeNamespace = {WsdlIdentifierSanitizer.EscapeStringLiteral(envelopeNs)};");
+            sb.AppendLine("    private static readonly byte[] s_envelopeNsUtf8 = Encoding.UTF8.GetBytes(EnvelopeNamespace);");
+            sb.AppendLine("    private static readonly byte[] s_mustUnderstandUtf8 = Encoding.UTF8.GetBytes(\"mustUnderstand\");");
+            sb.AppendLine();
             sb.AppendLine("    private readonly HttpClient _httpClient;");
             sb.AppendLine("    private readonly Uri _endpoint;");
             sb.AppendLine(CultureInfo.InvariantCulture, $"    private readonly {contextName} _context;");
+            sb.AppendLine("    private readonly int _maxResponseBytes;");
             sb.AppendLine();
-            sb.AppendLine(CultureInfo.InvariantCulture, $"    public {clientName}(HttpClient httpClient, Uri? endpoint = null, {contextName}? context = null)");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"    public {clientName}(HttpClient httpClient, Uri? endpoint = null, {contextName}? context = null, int maxResponseBytes = DefaultMaxResponseBytes)");
             sb.AppendLine("    {");
             sb.AppendLine("        _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));");
             string defaultUriExpr = !string.IsNullOrEmpty(defaultEndpoint)
@@ -389,6 +394,9 @@ public static class WsdlCodeGenerator
                 : "throw new ArgumentNullException(nameof(endpoint))";
             sb.AppendLine(CultureInfo.InvariantCulture, $"        _endpoint = endpoint ?? {defaultUriExpr};");
             sb.AppendLine(CultureInfo.InvariantCulture, $"        _context = context ?? {contextName}.Default;");
+            sb.AppendLine("        if (maxResponseBytes <= 0)");
+            sb.AppendLine("            throw new ArgumentOutOfRangeException(nameof(maxResponseBytes), \"Maximum response size must be positive.\");");
+            sb.AppendLine("        _maxResponseBytes = maxResponseBytes;");
             sb.AppendLine("    }");
             sb.AppendLine();
 
@@ -406,11 +414,17 @@ public static class WsdlCodeGenerator
                     sb.AppendLine(CultureInfo.InvariantCulture, $"        message.Headers.TryAddWithoutValidation(\"SOAPAction\", {WsdlIdentifierSanitizer.EscapeStringLiteral("\"" + SoapAction + "\"")});");
                 else if (!string.IsNullOrEmpty(SoapAction))
                     sb.AppendLine(CultureInfo.InvariantCulture, $"        message.Content.Headers.ContentType.Parameters.Add(new NameValueHeaderValue(\"action\", {WsdlIdentifierSanitizer.EscapeStringLiteral("\"" + SoapAction + "\"")}));");
-                sb.AppendLine("        using HttpResponseMessage response = await _httpClient.SendAsync(message, cancellationToken).ConfigureAwait(false);");
+                sb.AppendLine("        using HttpResponseMessage response = await _httpClient.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);");
                 sb.AppendLine("        response.EnsureSuccessStatusCode();");
-                sb.AppendLine("        byte[] responseBytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);");
-                sb.AppendLine("        ReadOnlySpan<byte> payload = ExtractSoapBodyPayload(responseBytes);");
-                sb.AppendLine(CultureInfo.InvariantCulture, $"        return CoreXml.XmlSerializer.Deserialize<{RespType}>(payload, _context) ?? throw new InvalidOperationException(\"Empty SOAP response body.\");");
+                sb.AppendLine("        if (response.Content.Headers.ContentLength is long contentLength && contentLength > _maxResponseBytes)");
+                sb.AppendLine("            throw new InvalidOperationException(\"SOAP response exceeds configured maximum byte limit.\");");
+                sb.AppendLine("        using var responseBuffer = new XmlPooledBufferWriter(Math.Min(4096, _maxResponseBytes), zeroBuffersOnDispose: true, maxBytes: _maxResponseBytes);");
+                sb.AppendLine("        using (var responseStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))");
+                sb.AppendLine("        {");
+                sb.AppendLine("            if (!await responseBuffer.TryReadFromAsync(responseStream, cancellationToken).ConfigureAwait(false))");
+                sb.AppendLine("                throw new InvalidOperationException(\"SOAP response exceeds configured maximum byte limit.\");");
+                sb.AppendLine("        }");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"        return DeserializeSoapResponse<{RespType}>(responseBuffer);");
                 sb.AppendLine("    }");
                 sb.AppendLine();
             }
@@ -420,7 +434,7 @@ public static class WsdlCodeGenerator
             sb.AppendLine("        using var buffer = new XmlPooledBufferWriter(bodyUtf8.Length + 256);");
             sb.AppendLine("        using var writer = new Utf8XmlWriter(buffer, new XmlWriterOptions { NamespaceMode = true });");
             sb.AppendLine("        writer.StartElement(\"s:Envelope\");");
-            sb.AppendLine(CultureInfo.InvariantCulture, $"        writer.Attribute(\"xmlns:s\", {WsdlIdentifierSanitizer.EscapeStringLiteral(envelopeNs)});");
+            sb.AppendLine("        writer.Attribute(\"xmlns:s\", EnvelopeNamespace);");
             sb.AppendLine("        writer.StartElement(\"s:Body\");");
             sb.AppendLine("        writer.WriteRawUtf8(bodyUtf8);");
             sb.AppendLine("        writer.EndElement();");
@@ -430,41 +444,224 @@ public static class WsdlCodeGenerator
             sb.AppendLine("    }");
             sb.AppendLine();
 
-            sb.AppendLine("    private static ReadOnlySpan<byte> ExtractSoapBodyPayload(ReadOnlySpan<byte> envelopeUtf8)");
+            sb.AppendLine("    private T DeserializeSoapResponse<T>(XmlPooledBufferWriter responseBuffer)");
             sb.AppendLine("    {");
-            sb.AppendLine("        var reader = new Utf8XmlReader(envelopeUtf8, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions { SkipWhitespace = true, SkipComments = true }));");
-            sb.AppendLine("        bool inBody = false;");
-            sb.AppendLine("        int bodyStart = -1;");
-            sb.AppendLine("        int bodyEnd = -1;");
-            sb.AppendLine("        int depth = 0;");
-            sb.AppendLine("        while (reader.Read())");
+            sb.AppendLine("        int payloadMaxBytes = _maxResponseBytes <= int.MaxValue - 8192 ? _maxResponseBytes + 8192 : int.MaxValue;");
+            sb.AppendLine("        using var payloadBuffer = new XmlPooledBufferWriter(Math.Min(4096, payloadMaxBytes), zeroBuffersOnDispose: true, maxBytes: payloadMaxBytes);");
+            sb.AppendLine("        ExtractSoapBodyPayload(responseBuffer.WrittenSpan, payloadBuffer, payloadMaxBytes);");
+            sb.AppendLine("        T? value = CoreXml.XmlSerializer.Deserialize<T>(payloadBuffer.WrittenSpan, _context);");
+            sb.AppendLine("        if (value is null)");
+            sb.AppendLine("            throw new InvalidOperationException(\"Empty SOAP response body.\");");
+            sb.AppendLine("        return value;");
+            sb.AppendLine("    }");
+            sb.AppendLine();
+
+            sb.AppendLine("    private void ExtractSoapBodyPayload(ReadOnlySpan<byte> envelopeUtf8, XmlPooledBufferWriter payloadBuffer, int payloadMaxBytes)");
+            sb.AppendLine("    {");
+            sb.AppendLine("        using var ns = new Utf8XmlNamespaceResolver();");
+            sb.AppendLine("        using var startTag = new Utf8XmlStartTag(maxBytes: _maxResponseBytes);");
+            sb.AppendLine("        var reader = new Utf8XmlReader(envelopeUtf8, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions { SkipWhitespace = false, SkipComments = true, SkipProcessingInstructions = true, MaxDepth = 64 }));");
+            sb.AppendLine("        bool hasCurrent = reader.Read();");
+            sb.AppendLine("        while (hasCurrent && reader.TokenType != XmlTokenType.StartElement)");
+            sb.AppendLine("            hasCurrent = reader.Read();");
+            sb.AppendLine("        if (!hasCurrent || !startTag.TryReadStartTag(ref reader, ns, stageNamespaceDeclarations: false, checkDuplicateExpandedAttributes: true))");
+            sb.AppendLine("            throw new InvalidOperationException(\"Response root element is not a valid SOAP Envelope.\");");
+            sb.AppendLine("        bool seenHeader = false;");
+            sb.AppendLine("        bool seenBody = false;");
+            sb.AppendLine("        bool hasPayload = false;");
+            sb.AppendLine("        bool sawEnvelopeEnd = false;");
+            sb.AppendLine("        try");
             sb.AppendLine("        {");
-            sb.AppendLine("            if (reader.TokenType == XmlTokenType.StartElement)");
+            sb.AppendLine("            if (!startTag.ElementNamespaceEquals(EnvelopeNamespace) || !startTag.ElementLocalNameEquals(\"Envelope\"))");
+            sb.AppendLine("                throw new InvalidOperationException(\"Response root element is not a valid SOAP Envelope.\");");
+            sb.AppendLine("            while (hasCurrent)");
             sb.AppendLine("            {");
-            sb.AppendLine("                depth++;");
-            sb.AppendLine("                if (depth == 2 && reader.LocalNameEquals(\"Body\"u8))");
+            sb.AppendLine("                if (reader.TokenType == XmlTokenType.EndElement)");
             sb.AppendLine("                {");
-            sb.AppendLine("                    inBody = true;");
-            sb.AppendLine("                    continue;");
-            sb.AppendLine("                }");
-            sb.AppendLine("                if (inBody && depth == 3 && bodyStart < 0)");
-            sb.AppendLine("                {");
-            sb.AppendLine("                    bodyStart = (int)reader.TokenStartIndex;");
-            sb.AppendLine("                }");
-            sb.AppendLine("            }");
-            sb.AppendLine("            else if (reader.TokenType == XmlTokenType.EndElement)");
-            sb.AppendLine("            {");
-            sb.AppendLine("                if (inBody && depth == 3 && bodyStart >= 0)");
-            sb.AppendLine("                {");
-            sb.AppendLine("                    bodyEnd = (int)reader.BytesConsumed;");
+            sb.AppendLine("                    sawEnvelopeEnd = true;");
+            sb.AppendLine("                    hasCurrent = reader.Read();");
             sb.AppendLine("                    break;");
             sb.AppendLine("                }");
-            sb.AppendLine("                depth--;");
+            sb.AppendLine("                if (reader.TokenType != XmlTokenType.StartElement)");
+            sb.AppendLine("                {");
+            sb.AppendLine("                    hasCurrent = reader.Read();");
+            sb.AppendLine("                    continue;");
+            sb.AppendLine("                }");
+            sb.AppendLine("                if (!startTag.TryReadStartTag(ref reader, ns, stageNamespaceDeclarations: false, checkDuplicateExpandedAttributes: true))");
+            sb.AppendLine("                    throw new InvalidOperationException(\"Malformed SOAP envelope.\");");
+            sb.AppendLine("                try");
+            sb.AppendLine("                {");
+            sb.AppendLine("                    if (startTag.ElementNamespaceEquals(EnvelopeNamespace) && startTag.ElementLocalNameEquals(\"Header\"))");
+            sb.AppendLine("                    {");
+            sb.AppendLine("                        if (seenHeader)");
+            sb.AppendLine("                            throw new InvalidOperationException(\"SOAP envelope contains duplicate Header elements.\");");
+            sb.AppendLine("                        if (seenBody)");
+            sb.AppendLine("                            throw new InvalidOperationException(\"SOAP Header must precede SOAP Body.\");");
+            sb.AppendLine("                        seenHeader = true;");
+            sb.AppendLine("                        while (hasCurrent)");
+            sb.AppendLine("                        {");
+            sb.AppendLine("                            if (reader.TokenType == XmlTokenType.EndElement)");
+            sb.AppendLine("                            {");
+            sb.AppendLine("                                hasCurrent = reader.Read();");
+            sb.AppendLine("                                break;");
+            sb.AppendLine("                            }");
+            sb.AppendLine("                            if (reader.TokenType != XmlTokenType.StartElement)");
+            sb.AppendLine("                            {");
+            sb.AppendLine("                                hasCurrent = reader.Read();");
+            sb.AppendLine("                                continue;");
+            sb.AppendLine("                            }");
+            sb.AppendLine("                            if (!startTag.TryReadStartTag(ref reader, ns, stageNamespaceDeclarations: false, checkDuplicateExpandedAttributes: true))");
+            sb.AppendLine("                                throw new InvalidOperationException(\"Malformed SOAP Header block.\");");
+            sb.AppendLine("                            try");
+            sb.AppendLine("                            {");
+            sb.AppendLine("                                if (startTag.TryGetAttributeValue(s_envelopeNsUtf8, s_mustUnderstandUtf8, out ReadOnlySpan<byte> muVal))");
+            sb.AppendLine("                                {");
+            sb.AppendLine("                                    ReadOnlySpan<byte> trimmed = XmlWhitespace.Trim(muVal);");
+            sb.AppendLine("                                    if (!IsMustUnderstandFalse(trimmed))");
+            sb.AppendLine("                                        throw new InvalidOperationException(\"SOAP response contains an unsupported mustUnderstand header.\");");
+            sb.AppendLine("                                }");
+            sb.AppendLine("                                SkipElementBody(ref reader, ref hasCurrent);");
+            sb.AppendLine("                            }");
+            sb.AppendLine("                            finally");
+            sb.AppendLine("                            {");
+            sb.AppendLine("                                ns.PopScope();");
+            sb.AppendLine("                            }");
+            sb.AppendLine("                        }");
+            sb.AppendLine("                    }");
+            sb.AppendLine("                    else if (startTag.ElementNamespaceEquals(EnvelopeNamespace) && startTag.ElementLocalNameEquals(\"Body\"))");
+            sb.AppendLine("                    {");
+            sb.AppendLine("                        if (seenBody)");
+            sb.AppendLine("                            throw new InvalidOperationException(\"SOAP envelope contains duplicate Body elements.\");");
+            sb.AppendLine("                        seenBody = true;");
+            sb.AppendLine("                        while (hasCurrent)");
+            sb.AppendLine("                        {");
+            sb.AppendLine("                            if (reader.TokenType == XmlTokenType.EndElement)");
+            sb.AppendLine("                            {");
+            sb.AppendLine("                                hasCurrent = reader.Read();");
+            sb.AppendLine("                                break;");
+            sb.AppendLine("                            }");
+            sb.AppendLine("                            if (reader.TokenType != XmlTokenType.StartElement)");
+            sb.AppendLine("                            {");
+            sb.AppendLine("                                hasCurrent = reader.Read();");
+            sb.AppendLine("                                continue;");
+            sb.AppendLine("                            }");
+            sb.AppendLine("                            if (!startTag.TryReadStartTag(ref reader, ns, stageNamespaceDeclarations: true, checkDuplicateExpandedAttributes: true))");
+            sb.AppendLine("                                throw new InvalidOperationException(\"Malformed SOAP Body payload.\");");
+            sb.AppendLine("                            try");
+            sb.AppendLine("                            {");
+            sb.AppendLine("                                if (startTag.ElementNamespaceEquals(EnvelopeNamespace) && startTag.ElementLocalNameEquals(\"Fault\"))");
+            sb.AppendLine("                                    throw new InvalidOperationException(\"SOAP response returned a Fault.\");");
+            sb.AppendLine("                                if (hasPayload)");
+            sb.AppendLine("                                    throw new InvalidOperationException(\"SOAP Body contains multiple payload elements.\");");
+            sb.AppendLine("                                hasPayload = true;");
+            sb.AppendLine("                                CopyPayloadSubtree(startTag, ref reader, ref hasCurrent, ns, payloadBuffer, payloadMaxBytes);");
+            sb.AppendLine("                            }");
+            sb.AppendLine("                            finally");
+            sb.AppendLine("                            {");
+            sb.AppendLine("                                ns.PopScope();");
+            sb.AppendLine("                            }");
+            sb.AppendLine("                        }");
+            sb.AppendLine("                    }");
+            sb.AppendLine("                    else");
+            sb.AppendLine("                    {");
+            sb.AppendLine("                        SkipElementBody(ref reader, ref hasCurrent);");
+            sb.AppendLine("                    }");
+            sb.AppendLine("                }");
+            sb.AppendLine("                finally");
+            sb.AppendLine("                {");
+            sb.AppendLine("                    ns.PopScope();");
+            sb.AppendLine("                }");
             sb.AppendLine("            }");
             sb.AppendLine("        }");
-            sb.AppendLine("        if (bodyStart >= 0 && bodyEnd > bodyStart)");
-            sb.AppendLine("            return envelopeUtf8.Slice(bodyStart, bodyEnd - bodyStart);");
-            sb.AppendLine("        throw new InvalidOperationException(\"SOAP envelope does not contain a Body payload element.\");");
+            sb.AppendLine("        finally");
+            sb.AppendLine("        {");
+            sb.AppendLine("            ns.PopScope();");
+            sb.AppendLine("        }");
+            sb.AppendLine("        while (hasCurrent)");
+            sb.AppendLine("            hasCurrent = reader.Read();");
+            sb.AppendLine("        if (!sawEnvelopeEnd || !seenBody || !hasPayload)");
+            sb.AppendLine("            throw new InvalidOperationException(\"SOAP envelope does not contain a Body payload element.\");");
+            sb.AppendLine("    }");
+            sb.AppendLine();
+
+            if (soapVersion == WsdlSoapVersion.Soap12)
+            {
+                sb.AppendLine("    private static bool IsMustUnderstandFalse(ReadOnlySpan<byte> trimmed) =>");
+                sb.AppendLine("        (trimmed.Length == 1 && trimmed[0] == (byte)'0') ||");
+                sb.AppendLine("        (trimmed.Length == 5 && trimmed[0] == (byte)'f' && trimmed[1] == (byte)'a' && trimmed[2] == (byte)'l' && trimmed[3] == (byte)'s' && trimmed[4] == (byte)'e');");
+            }
+            else
+            {
+                sb.AppendLine("    private static bool IsMustUnderstandFalse(ReadOnlySpan<byte> trimmed) =>");
+                sb.AppendLine("        trimmed.Length == 1 && trimmed[0] == (byte)'0';");
+            }
+            sb.AppendLine();
+
+            sb.AppendLine("    private static void CopyPayloadSubtree(Utf8XmlStartTag startTag, ref Utf8XmlReader reader, ref bool hasCurrent, Utf8XmlNamespaceResolver ns, XmlPooledBufferWriter payloadBuffer, int payloadMaxBytes)");
+            sb.AppendLine("    {");
+            sb.AppendLine("        var declaredOnPayload = new HashSet<string>(StringComparer.Ordinal);");
+            sb.AppendLine("        for (int i = 0; i < startTag.AttributeCount; i++)");
+            sb.AppendLine("        {");
+            sb.AppendLine("            if (!startTag.GetAttributeIsNamespaceDeclaration(i))");
+            sb.AppendLine("                continue;");
+            sb.AppendLine("            ReadOnlySpan<byte> attrPrefix = startTag.GetAttributePrefixUtf8(i);");
+            sb.AppendLine("            string declaredPrefix = attrPrefix.IsEmpty ? string.Empty : Encoding.UTF8.GetString(startTag.GetAttributeLocalNameUtf8(i));");
+            sb.AppendLine("            declaredOnPayload.Add(declaredPrefix);");
+            sb.AppendLine("        }");
+            sb.AppendLine("        using var writer = new Utf8XmlWriter(payloadBuffer, new XmlWriterOptions { NamespaceMode = true, MaxDepth = 64, MaxDocumentBytes = payloadMaxBytes });");
+            sb.AppendLine("        writer.StartElementUtf8(startTag.ElementNameUtf8);");
+            sb.AppendLine("        int payloadDepth = ns.CurrentDepth;");
+            sb.AppendLine("        for (int i = ns.BindingCount - 1; i >= 0; i--)");
+            sb.AppendLine("        {");
+            sb.AppendLine("            ns.GetBinding(i, out int bindingDepth, out ReadOnlySpan<byte> pUtf8, out ReadOnlySpan<byte> uUtf8);");
+            sb.AppendLine("            if (bindingDepth >= payloadDepth)");
+            sb.AppendLine("                continue;");
+            sb.AppendLine("            string prefix = pUtf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(pUtf8);");
+            sb.AppendLine("            if (!declaredOnPayload.Add(prefix))");
+            sb.AppendLine("                continue;");
+            sb.AppendLine("            string declName = prefix.Length == 0 ? \"xmlns\" : \"xmlns:\" + prefix;");
+            sb.AppendLine("            writer.Attribute(declName, Encoding.UTF8.GetString(uUtf8));");
+            sb.AppendLine("        }");
+            sb.AppendLine("        for (int i = 0; i < startTag.AttributeCount; i++)");
+            sb.AppendLine("            writer.AttributeUtf8(startTag.GetAttributeNameUtf8(i), startTag.GetAttributeValueUtf8(i));");
+            sb.AppendLine("        int depth = 1;");
+            sb.AppendLine("        while (depth > 0 && hasCurrent)");
+            sb.AppendLine("        {");
+            sb.AppendLine("            switch (reader.TokenType)");
+            sb.AppendLine("            {");
+            sb.AppendLine("                case XmlTokenType.StartElement:");
+            sb.AppendLine("                    writer.StartElement(reader.GetName());");
+            sb.AppendLine("                    depth++;");
+            sb.AppendLine("                    while ((hasCurrent = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)");
+            sb.AppendLine("                        writer.Attribute(reader.GetName(), reader.GetString());");
+            sb.AppendLine("                    continue;");
+            sb.AppendLine("                case XmlTokenType.EndElement:");
+            sb.AppendLine("                    writer.EndElement();");
+            sb.AppendLine("                    depth--;");
+            sb.AppendLine("                    break;");
+            sb.AppendLine("                case XmlTokenType.Text:");
+            sb.AppendLine("                case XmlTokenType.Whitespace:");
+            sb.AppendLine("                case XmlTokenType.CData:");
+            sb.AppendLine("                    writer.Text(reader.GetString());");
+            sb.AppendLine("                    break;");
+            sb.AppendLine("            }");
+            sb.AppendLine("            hasCurrent = reader.Read();");
+            sb.AppendLine("        }");
+            sb.AppendLine("        writer.Complete();");
+            sb.AppendLine("    }");
+            sb.AppendLine();
+
+            sb.AppendLine("    private static void SkipElementBody(ref Utf8XmlReader reader, ref bool hasCurrent)");
+            sb.AppendLine("    {");
+            sb.AppendLine("        int depth = 1;");
+            sb.AppendLine("        while (depth > 0 && hasCurrent)");
+            sb.AppendLine("        {");
+            sb.AppendLine("            if (reader.TokenType == XmlTokenType.StartElement)");
+            sb.AppendLine("                depth++;");
+            sb.AppendLine("            else if (reader.TokenType == XmlTokenType.EndElement)");
+            sb.AppendLine("                depth--;");
+            sb.AppendLine("            hasCurrent = reader.Read();");
+            sb.AppendLine("        }");
             sb.AppendLine("    }");
             sb.AppendLine("}");
         }
@@ -636,7 +833,7 @@ public static class WsdlCodeGenerator
         {
             throw new WsdlException("DTD declarations are prohibited in WSDL schema documents.", WsdlFailureKind.DtdProhibited, sourceUri, ex);
         }
-        catch (XmlProcessingException ex) when (ex.FailureKind is XmlProcessingFailureKind.MaxDepthExceeded or XmlProcessingFailureKind.MaxSizeExceeded)
+        catch (XmlProcessingException ex) when (ex.FailureKind is XmlProcessingFailureKind.MaxDepthExceeded or XmlProcessingFailureKind.MaxSizeExceeded or XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded)
         {
             throw new WsdlException("WSDL schema document exceeded configured XML limits.", WsdlFailureKind.LimitExceeded, sourceUri, ex);
         }
@@ -646,9 +843,24 @@ public static class WsdlCodeGenerator
         }
     }
 
+    private static void ValidateSoapAction(string rawOpName, string soapAction)
+    {
+        for (int i = 0; i < soapAction.Length; i++)
+        {
+            char ch = soapAction[i];
+            if (ch < 0x20 || ch >= 0x7F || ch == '"' || ch == '\\')
+            {
+                throw new WsdlException(
+                    $"Operation '{rawOpName}' contains prohibited characters in SOAPAction.",
+                    WsdlFailureKind.InvalidDocument);
+            }
+        }
+    }
+
     private static void ExtractSingleSchemaCore(ReadOnlySpan<byte> utf8Xsd, string defaultTargetNs, SchemaModel model)
     {
         using var ns = new Utf8XmlNamespaceResolver();
+        using var startTag = new Utf8XmlStartTag(maxBytes: (int)Math.Min(Math.Max(utf8Xsd.Length * 2L, 65_536L), int.MaxValue));
         var reader = new Utf8XmlReader(utf8Xsd, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions { SkipWhitespace = true, SkipComments = true }));
         bool hasCurrent = reader.Read();
         while (hasCurrent && reader.TokenType != XmlTokenType.StartElement)
@@ -657,337 +869,363 @@ public static class WsdlCodeGenerator
         if (!hasCurrent)
             return;
 
-        string targetNs = defaultTargetNs;
-        bool elemQualified = false;
-        ns.PushScope();
-        while ((hasCurrent = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
+        if (!startTag.TryReadStartTag(ref reader, ns, stageNamespaceDeclarations: false, checkDuplicateExpandedAttributes: true))
+            return;
+
+        try
         {
-            ReadOnlySpan<byte> ap = reader.PrefixSpan;
-            ReadOnlySpan<byte> al = reader.LocalNameSpan;
-            if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> d))
-                _ = ns.DeclareAttributeValue(d, ref reader);
-            else if (ap.IsEmpty && al.SequenceEqual("targetNamespace"u8))
-                targetNs = reader.GetString();
-            else if (ap.IsEmpty && al.SequenceEqual("elementFormDefault"u8))
-                elemQualified = reader.ValueTextEquals("qualified"u8);
-        }
-
-        string memberNs = elemQualified ? targetNs : string.Empty;
-
-        while (hasCurrent)
-        {
-            if (reader.TokenType == XmlTokenType.EndElement)
-                break;
-            if (reader.TokenType != XmlTokenType.StartElement)
+            if (!startTag.ElementNamespaceUriUtf8.SequenceEqual(WsdlParsingSupport.XmlSchemaNsUtf8) ||
+                !startTag.ElementLocalNameUtf8.SequenceEqual("schema"u8))
             {
-                hasCurrent = reader.Read();
-                continue;
+                return;
             }
 
-            ReadOnlySpan<byte> local = reader.LocalNameSpan;
-            ns.PushScope();
-            if (local.SequenceEqual("complexType"u8))
+            string targetNs = startTag.TryGetAttributeString(default, "targetNamespace"u8, out string? tns)
+                ? tns
+                : defaultTargetNs;
+            bool elemQualified = startTag.TryGetAttributeValue(default, "elementFormDefault"u8, out ReadOnlySpan<byte> formVal) &&
+                                 formVal.SequenceEqual("qualified"u8);
+            string memberNs = elemQualified ? targetNs : string.Empty;
+
+            while (hasCurrent)
             {
-                string? name = null;
-                while ((hasCurrent = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
+                if (reader.TokenType == XmlTokenType.EndElement)
+                    break;
+                if (reader.TokenType != XmlTokenType.StartElement)
                 {
-                    if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(reader.PrefixSpan, reader.LocalNameSpan, out ReadOnlySpan<byte> d))
-                        _ = ns.DeclareAttributeValue(d, ref reader);
-                    else if (reader.PrefixSpan.IsEmpty && reader.LocalNameSpan.SequenceEqual("name"u8))
-                        name = reader.GetString();
+                    hasCurrent = reader.Read();
+                    continue;
                 }
 
-                if (!string.IsNullOrEmpty(name))
-                {
-                    var qname = new WsdlQName(targetNs, name);
-                    var ct = new SchemaComplexType { QName = qname };
-                    ParseComplexTypeBody(ref reader, ref hasCurrent, ns, targetNs, memberNs, ct);
-                    model.ComplexTypes[qname] = ct;
-                }
-                else
-                {
-                    SkipBody(ref reader, ref hasCurrent);
-                }
-            }
-            else if (local.SequenceEqual("simpleType"u8))
-            {
-                string? name = null;
-                while ((hasCurrent = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
-                {
-                    if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(reader.PrefixSpan, reader.LocalNameSpan, out ReadOnlySpan<byte> d))
-                        _ = ns.DeclareAttributeValue(d, ref reader);
-                    else if (reader.PrefixSpan.IsEmpty && reader.LocalNameSpan.SequenceEqual("name"u8))
-                        name = reader.GetString();
-                }
+                if (!startTag.TryReadStartTag(ref reader, ns, stageNamespaceDeclarations: false, checkDuplicateExpandedAttributes: true))
+                    break;
 
-                var vals = new List<string>();
-                ParseSimpleTypeEnums(ref reader, ref hasCurrent, ns, vals);
-                if (!string.IsNullOrEmpty(name) && vals.Count > 0)
+                try
                 {
-                    var qname = new WsdlQName(targetNs, name);
-                    var en = new SchemaEnumType { QName = qname };
-                    en.Values.AddRange(vals);
-                    model.EnumTypes[qname] = en;
-                }
-            }
-            else if (local.SequenceEqual("element"u8))
-            {
-                string? name = null;
-                string? typeAttr = null;
-                while ((hasCurrent = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
-                {
-                    if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(reader.PrefixSpan, reader.LocalNameSpan, out ReadOnlySpan<byte> d))
-                        _ = ns.DeclareAttributeValue(d, ref reader);
-                    else if (reader.PrefixSpan.IsEmpty && reader.LocalNameSpan.SequenceEqual("name"u8))
-                        name = reader.GetString();
-                    else if (reader.PrefixSpan.IsEmpty && reader.LocalNameSpan.SequenceEqual("type"u8))
-                        typeAttr = reader.GetString();
-                }
-
-                if (!string.IsNullOrEmpty(name))
-                {
-                    var elemQName = new WsdlQName(targetNs, name);
-                    if (typeAttr is not null)
+                    if (!startTag.ElementNamespaceUriUtf8.SequenceEqual(WsdlParsingSupport.XmlSchemaNsUtf8))
                     {
-                        WsdlQName typeQName = WsdlParsingSupport.ParseQName(typeAttr, ns, targetNs);
-                        model.GlobalElementTypes[elemQName] = typeQName;
-                        if (model.ComplexTypes.TryGetValue(typeQName, out SchemaComplexType? targetCt))
-                        {
-                            targetCt.RootElementName ??= name;
-                            targetCt.RootElementNamespace ??= targetNs;
-                        }
                         SkipBody(ref reader, ref hasCurrent);
+                        continue;
+                    }
+
+                    ReadOnlySpan<byte> local = startTag.ElementLocalNameUtf8;
+                    if (local.SequenceEqual("complexType"u8))
+                    {
+                        _ = startTag.TryGetAttributeString(default, "name"u8, out string? name);
+                        if (!string.IsNullOrEmpty(name))
+                        {
+                            var qname = new WsdlQName(targetNs, name);
+                            var ct = new SchemaComplexType { QName = qname };
+                            ParseComplexTypeBody(ref reader, ref hasCurrent, ns, startTag, targetNs, memberNs, ct);
+                            model.ComplexTypes[qname] = ct;
+                        }
+                        else
+                        {
+                            SkipBody(ref reader, ref hasCurrent);
+                        }
+                    }
+                    else if (local.SequenceEqual("simpleType"u8))
+                    {
+                        _ = startTag.TryGetAttributeString(default, "name"u8, out string? name);
+                        var vals = new List<string>();
+                        ParseSimpleTypeEnums(ref reader, ref hasCurrent, ns, startTag, vals);
+                        if (!string.IsNullOrEmpty(name) && vals.Count > 0)
+                        {
+                            var qname = new WsdlQName(targetNs, name);
+                            var en = new SchemaEnumType { QName = qname };
+                            en.Values.AddRange(vals);
+                            model.EnumTypes[qname] = en;
+                        }
+                    }
+                    else if (local.SequenceEqual("element"u8))
+                    {
+                        _ = startTag.TryGetAttributeString(default, "name"u8, out string? name);
+                        _ = startTag.TryGetAttributeString(default, "type"u8, out string? typeAttr);
+                        if (!string.IsNullOrEmpty(name))
+                        {
+                            var elemQName = new WsdlQName(targetNs, name);
+                            if (typeAttr is not null)
+                            {
+                                WsdlQName typeQName = WsdlParsingSupport.ParseQName(typeAttr, ns, targetNs);
+                                model.GlobalElementTypes[elemQName] = typeQName;
+                                if (model.ComplexTypes.TryGetValue(typeQName, out SchemaComplexType? targetCt))
+                                {
+                                    targetCt.RootElementName ??= name;
+                                    targetCt.RootElementNamespace ??= targetNs;
+                                }
+                                SkipBody(ref reader, ref hasCurrent);
+                            }
+                            else
+                            {
+                                SchemaComplexType? inline = null;
+                                while (hasCurrent)
+                                {
+                                    if (reader.TokenType == XmlTokenType.EndElement)
+                                    {
+                                        hasCurrent = reader.Read();
+                                        break;
+                                    }
+
+                                    if (reader.TokenType != XmlTokenType.StartElement)
+                                    {
+                                        hasCurrent = reader.Read();
+                                        continue;
+                                    }
+
+                                    if (!startTag.TryReadStartTag(ref reader, ns, stageNamespaceDeclarations: false, checkDuplicateExpandedAttributes: true))
+                                    {
+                                        hasCurrent = false;
+                                        break;
+                                    }
+
+                                    try
+                                    {
+                                        if (startTag.ElementNamespaceUriUtf8.SequenceEqual(WsdlParsingSupport.XmlSchemaNsUtf8) &&
+                                            startTag.ElementLocalNameUtf8.SequenceEqual("complexType"u8))
+                                        {
+                                            inline = new SchemaComplexType
+                                            {
+                                                QName = elemQName,
+                                                RootElementName = name,
+                                                RootElementNamespace = targetNs,
+                                            };
+                                            ParseComplexTypeBody(ref reader, ref hasCurrent, ns, startTag, targetNs, memberNs, inline);
+                                        }
+                                        else
+                                        {
+                                            SkipBody(ref reader, ref hasCurrent);
+                                        }
+                                    }
+                                    finally
+                                    {
+                                        ns.PopScope();
+                                    }
+                                }
+
+                                if (inline is not null)
+                                {
+                                    model.ComplexTypes[elemQName] = inline;
+                                    model.GlobalElementInlineTypes[elemQName] = inline;
+                                }
+                            }
+                        }
+                        else
+                        {
+                            SkipBody(ref reader, ref hasCurrent);
+                        }
                     }
                     else
                     {
-                        SchemaComplexType? inline = null;
-                        int depth = 1;
-                        while (depth > 0 && hasCurrent)
-                        {
-                            if (reader.TokenType == XmlTokenType.StartElement)
-                            {
-                                if (reader.LocalNameSpan.SequenceEqual("complexType"u8) && depth == 1)
-                                {
-                                    inline = new SchemaComplexType
-                                    {
-                                        QName = elemQName,
-                                        RootElementName = name,
-                                        RootElementNamespace = targetNs,
-                                    };
-                                    ns.PushScope();
-                                    while ((hasCurrent = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
-                                    {
-                                        if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(reader.PrefixSpan, reader.LocalNameSpan, out ReadOnlySpan<byte> d))
-                                            _ = ns.DeclareAttributeValue(d, ref reader);
-                                    }
-                                    ParseComplexTypeBody(ref reader, ref hasCurrent, ns, targetNs, memberNs, inline);
-                                    ns.PopScope();
-                                    continue;
-                                }
-                                depth++;
-                            }
-                            else if (reader.TokenType == XmlTokenType.EndElement)
-                            {
-                                depth--;
-                            }
-                            hasCurrent = reader.Read();
-                        }
-
-                        if (inline is not null)
-                        {
-                            model.ComplexTypes[elemQName] = inline;
-                            model.GlobalElementInlineTypes[elemQName] = inline;
-                        }
+                        SkipBody(ref reader, ref hasCurrent);
                     }
                 }
-                else
+                finally
                 {
-                    SkipBody(ref reader, ref hasCurrent);
+                    ns.PopScope();
                 }
             }
-            else
-            {
-                while ((hasCurrent = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
-                {
-                }
-                SkipBody(ref reader, ref hasCurrent);
-            }
-
+        }
+        finally
+        {
             ns.PopScope();
         }
-
-        ns.PopScope();
     }
 
     private static void ParseComplexTypeBody(
         ref Utf8XmlReader reader,
         ref bool hasCurrent,
         Utf8XmlNamespaceResolver ns,
+        Utf8XmlStartTag startTag,
         string targetNs,
         string memberNs,
         SchemaComplexType target)
     {
         int depth = 1;
-        while (depth > 0 && hasCurrent)
+        try
         {
-            if (reader.TokenType == XmlTokenType.EndElement)
+            while (depth > 0 && hasCurrent)
             {
+                if (reader.TokenType == XmlTokenType.EndElement)
+                {
+                    depth--;
+                    if (depth > 0)
+                        ns.PopScope();
+                    hasCurrent = reader.Read();
+                    continue;
+                }
+
+                if (reader.TokenType != XmlTokenType.StartElement)
+                {
+                    hasCurrent = reader.Read();
+                    continue;
+                }
+
+                if (!startTag.TryReadStartTag(ref reader, ns, stageNamespaceDeclarations: false, checkDuplicateExpandedAttributes: true))
+                {
+                    hasCurrent = false;
+                    break;
+                }
+
+                depth++;
+                if (!startTag.ElementNamespaceUriUtf8.SequenceEqual(WsdlParsingSupport.XmlSchemaNsUtf8))
+                {
+                    SkipBody(ref reader, ref hasCurrent);
+                    depth--;
+                    ns.PopScope();
+                    continue;
+                }
+
+                ReadOnlySpan<byte> local = startTag.ElementLocalNameUtf8;
+                if (local.SequenceEqual("annotation"u8))
+                {
+                    SkipBody(ref reader, ref hasCurrent);
+                    depth--;
+                    ns.PopScope();
+                }
+                else if (local.SequenceEqual("element"u8))
+                {
+                    _ = startTag.TryGetAttributeString(default, "name"u8, out string? name);
+                    _ = startTag.TryGetAttributeString(default, "type"u8, out string? typeAttr);
+                    _ = startTag.TryGetAttributeString(default, "minOccurs"u8, out string? minOccurs);
+                    _ = startTag.TryGetAttributeString(default, "maxOccurs"u8, out string? maxOccurs);
+                    bool nillable = startTag.TryGetAttributeValue(default, "nillable"u8, out ReadOnlySpan<byte> nilVal) &&
+                                    (nilVal.SequenceEqual("true"u8) || nilVal.SequenceEqual("1"u8));
+
+                    if (!string.IsNullOrEmpty(name))
+                    {
+                        bool isCollection = string.Equals(maxOccurs, "unbounded", StringComparison.OrdinalIgnoreCase) ||
+                            (int.TryParse(maxOccurs, NumberStyles.None, CultureInfo.InvariantCulture, out int maxVal) && maxVal > 1);
+                        bool isOptional = string.Equals(minOccurs, "0", StringComparison.Ordinal);
+                        WsdlQName typeQName = typeAttr is not null
+                            ? WsdlParsingSupport.ParseQName(typeAttr, ns, targetNs)
+                            : new WsdlQName(WsdlNamespaces.XmlSchema, "string");
+                        target.Members.Add(new SchemaMember
+                        {
+                            RawName = name,
+                            TypeName = typeQName,
+                            IsAttribute = false,
+                            IsCollection = isCollection,
+                            IsOptional = isOptional,
+                            IsNullable = nillable,
+                            NamespaceUri = memberNs,
+                        });
+                    }
+
+                    SkipBody(ref reader, ref hasCurrent);
+                    depth--;
+                    ns.PopScope();
+                }
+                else if (local.SequenceEqual("attribute"u8))
+                {
+                    _ = startTag.TryGetAttributeString(default, "name"u8, out string? name);
+                    _ = startTag.TryGetAttributeString(default, "type"u8, out string? typeAttr);
+                    _ = startTag.TryGetAttributeString(default, "use"u8, out string? use);
+
+                    if (!string.IsNullOrEmpty(name))
+                    {
+                        WsdlQName typeQName = typeAttr is not null
+                            ? WsdlParsingSupport.ParseQName(typeAttr, ns, targetNs)
+                            : new WsdlQName(WsdlNamespaces.XmlSchema, "string");
+                        target.Members.Add(new SchemaMember
+                        {
+                            RawName = name,
+                            TypeName = typeQName,
+                            IsAttribute = true,
+                            IsCollection = false,
+                            IsOptional = !string.Equals(use, "required", StringComparison.Ordinal),
+                            IsNullable = false,
+                            NamespaceUri = string.Empty,
+                        });
+                    }
+
+                    SkipBody(ref reader, ref hasCurrent);
+                    depth--;
+                    ns.PopScope();
+                }
+                else if (local.SequenceEqual("extension"u8))
+                {
+                    if (startTag.TryGetAttributeString(default, "base"u8, out string? baseAttr))
+                        target.BaseType = WsdlParsingSupport.ParseQName(baseAttr, ns, targetNs);
+                }
+            }
+        }
+        finally
+        {
+            while (depth > 1)
+            {
+                ns.PopScope();
                 depth--;
-                hasCurrent = reader.Read();
-                continue;
-            }
-
-            if (reader.TokenType != XmlTokenType.StartElement)
-            {
-                hasCurrent = reader.Read();
-                continue;
-            }
-
-            ReadOnlySpan<byte> local = reader.LocalNameSpan;
-            if (local.SequenceEqual("element"u8))
-            {
-                string? name = null;
-                string? typeAttr = null;
-                string? minOccurs = null;
-                string? maxOccurs = null;
-                bool nillable = false;
-                while ((hasCurrent = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
-                {
-                    if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(reader.PrefixSpan, reader.LocalNameSpan, out ReadOnlySpan<byte> d))
-                        _ = ns.DeclareAttributeValue(d, ref reader);
-                    else if (reader.PrefixSpan.IsEmpty && reader.LocalNameSpan.SequenceEqual("name"u8))
-                        name = reader.GetString();
-                    else if (reader.PrefixSpan.IsEmpty && reader.LocalNameSpan.SequenceEqual("type"u8))
-                        typeAttr = reader.GetString();
-                    else if (reader.PrefixSpan.IsEmpty && reader.LocalNameSpan.SequenceEqual("minOccurs"u8))
-                        minOccurs = reader.GetString();
-                    else if (reader.PrefixSpan.IsEmpty && reader.LocalNameSpan.SequenceEqual("maxOccurs"u8))
-                        maxOccurs = reader.GetString();
-                    else if (reader.PrefixSpan.IsEmpty && reader.LocalNameSpan.SequenceEqual("nillable"u8))
-                        nillable = reader.ValueTextEquals("true"u8);
-                }
-
-                if (!string.IsNullOrEmpty(name))
-                {
-                    bool isCollection = string.Equals(maxOccurs, "unbounded", StringComparison.OrdinalIgnoreCase) ||
-                        (int.TryParse(maxOccurs, NumberStyles.None, CultureInfo.InvariantCulture, out int maxVal) && maxVal > 1);
-                    bool isOptional = string.Equals(minOccurs, "0", StringComparison.Ordinal);
-                    WsdlQName typeQName = typeAttr is not null
-                        ? WsdlParsingSupport.ParseQName(typeAttr, ns, targetNs)
-                        : new WsdlQName(WsdlNamespaces.XmlSchema, "string");
-                    target.Members.Add(new SchemaMember
-                    {
-                        RawName = name,
-                        TypeName = typeQName,
-                        IsAttribute = false,
-                        IsCollection = isCollection,
-                        IsOptional = isOptional,
-                        IsNullable = nillable,
-                        NamespaceUri = memberNs,
-                    });
-                }
-
-                SkipBody(ref reader, ref hasCurrent);
-            }
-            else if (local.SequenceEqual("attribute"u8))
-            {
-                string? name = null;
-                string? typeAttr = null;
-                string? use = null;
-                while ((hasCurrent = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
-                {
-                    if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(reader.PrefixSpan, reader.LocalNameSpan, out ReadOnlySpan<byte> d))
-                        _ = ns.DeclareAttributeValue(d, ref reader);
-                    else if (reader.PrefixSpan.IsEmpty && reader.LocalNameSpan.SequenceEqual("name"u8))
-                        name = reader.GetString();
-                    else if (reader.PrefixSpan.IsEmpty && reader.LocalNameSpan.SequenceEqual("type"u8))
-                        typeAttr = reader.GetString();
-                    else if (reader.PrefixSpan.IsEmpty && reader.LocalNameSpan.SequenceEqual("use"u8))
-                        use = reader.GetString();
-                }
-
-                if (!string.IsNullOrEmpty(name))
-                {
-                    WsdlQName typeQName = typeAttr is not null
-                        ? WsdlParsingSupport.ParseQName(typeAttr, ns, targetNs)
-                        : new WsdlQName(WsdlNamespaces.XmlSchema, "string");
-                    target.Members.Add(new SchemaMember
-                    {
-                        RawName = name,
-                        TypeName = typeQName,
-                        IsAttribute = true,
-                        IsCollection = false,
-                        IsOptional = !string.Equals(use, "required", StringComparison.Ordinal),
-                        IsNullable = false,
-                        NamespaceUri = string.Empty,
-                    });
-                }
-
-                SkipBody(ref reader, ref hasCurrent);
-            }
-            else if (local.SequenceEqual("extension"u8))
-            {
-                string? baseAttr = null;
-                while ((hasCurrent = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
-                {
-                    if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(reader.PrefixSpan, reader.LocalNameSpan, out ReadOnlySpan<byte> d))
-                        _ = ns.DeclareAttributeValue(d, ref reader);
-                    else if (reader.PrefixSpan.IsEmpty && reader.LocalNameSpan.SequenceEqual("base"u8))
-                        baseAttr = reader.GetString();
-                }
-
-                if (baseAttr is not null)
-                    target.BaseType = WsdlParsingSupport.ParseQName(baseAttr, ns, targetNs);
-
-                depth++;
-            }
-            else
-            {
-                while ((hasCurrent = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
-                {
-                    if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(reader.PrefixSpan, reader.LocalNameSpan, out ReadOnlySpan<byte> d))
-                        _ = ns.DeclareAttributeValue(d, ref reader);
-                }
-                depth++;
             }
         }
     }
 
-    private static void ParseSimpleTypeEnums(ref Utf8XmlReader reader, ref bool hasCurrent, Utf8XmlNamespaceResolver ns, List<string> values)
+    private static void ParseSimpleTypeEnums(
+        ref Utf8XmlReader reader,
+        ref bool hasCurrent,
+        Utf8XmlNamespaceResolver ns,
+        Utf8XmlStartTag startTag,
+        List<string> values)
     {
         int depth = 1;
-        while (depth > 0 && hasCurrent)
+        try
         {
-            if (reader.TokenType == XmlTokenType.EndElement)
+            while (depth > 0 && hasCurrent)
             {
-                depth--;
-                hasCurrent = reader.Read();
-                continue;
-            }
-
-            if (reader.TokenType == XmlTokenType.StartElement && reader.LocalNameSpan.SequenceEqual("enumeration"u8))
-            {
-                while ((hasCurrent = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
+                if (reader.TokenType == XmlTokenType.EndElement)
                 {
-                    if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(reader.PrefixSpan, reader.LocalNameSpan, out ReadOnlySpan<byte> d))
-                        _ = ns.DeclareAttributeValue(d, ref reader);
-                    else if (reader.PrefixSpan.IsEmpty && reader.LocalNameSpan.SequenceEqual("value"u8))
-                        values.Add(reader.GetString());
+                    depth--;
+                    if (depth > 0)
+                        ns.PopScope();
+                    hasCurrent = reader.Read();
+                    continue;
                 }
-                SkipBody(ref reader, ref hasCurrent);
-                continue;
-            }
 
-            if (reader.TokenType == XmlTokenType.StartElement)
-            {
+                if (reader.TokenType != XmlTokenType.StartElement)
+                {
+                    hasCurrent = reader.Read();
+                    continue;
+                }
+
+                if (!startTag.TryReadStartTag(ref reader, ns, stageNamespaceDeclarations: false, checkDuplicateExpandedAttributes: true))
+                {
+                    hasCurrent = false;
+                    break;
+                }
+
                 depth++;
-                while ((hasCurrent = reader.Read()) && reader.TokenType == XmlTokenType.Attribute)
+                if (!startTag.ElementNamespaceUriUtf8.SequenceEqual(WsdlParsingSupport.XmlSchemaNsUtf8))
                 {
+                    SkipBody(ref reader, ref hasCurrent);
+                    depth--;
+                    ns.PopScope();
+                    continue;
                 }
-                continue;
-            }
 
-            hasCurrent = reader.Read();
+                ReadOnlySpan<byte> local = startTag.ElementLocalNameUtf8;
+                if (local.SequenceEqual("annotation"u8))
+                {
+                    SkipBody(ref reader, ref hasCurrent);
+                    depth--;
+                    ns.PopScope();
+                }
+                else if (local.SequenceEqual("enumeration"u8))
+                {
+                    if (startTag.TryGetAttributeString(default, "value"u8, out string? enumVal))
+                        values.Add(enumVal);
+
+                    SkipBody(ref reader, ref hasCurrent);
+                    depth--;
+                    ns.PopScope();
+                }
+            }
+        }
+        finally
+        {
+            while (depth > 1)
+            {
+                ns.PopScope();
+                depth--;
+            }
         }
     }
 
