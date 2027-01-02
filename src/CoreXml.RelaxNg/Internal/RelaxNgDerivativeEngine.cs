@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.IO.Pipelines;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Unicode;
@@ -62,7 +63,9 @@ internal sealed class RelaxNgDerivativeContext
     internal bool IsNullable(int id)
     {
         PatternNode node = GetNode(id);
-        return node.Kind == PatternNodeKind.Ref ? IsNullable(_grammar.DefPatternIds[node.AuxIndex]) : node.Nullable;
+        while (node.Kind == PatternNodeKind.Ref)
+            node = GetNode(_grammar.DefPatternIds[node.AuxIndex]);
+        return node.Nullable;
     }
 
     internal byte GetTextSensitivity(int p)
@@ -74,6 +77,8 @@ internal sealed class RelaxNgDerivativeContext
         var visited = _textSensitivityVisited ??= [];
         visited.Clear();
         byte result = ComputeTextSensitivity(p, visited);
+        if (_limitExceeded)
+            return TextSensitivityNone;
         long maxCache = _options.MaxActiveDerivativeStates * 16L;
         cache ??= _textSensitivity = [];
         if (cache.Count < maxCache)
@@ -83,6 +88,9 @@ internal sealed class RelaxNgDerivativeContext
 
     private byte ComputeTextSensitivity(int p, HashSet<int> visited)
     {
+        if (_limitExceeded || !CheckExecutionStack())
+            return TextSensitivityNone;
+
         if (!visited.Add(p))
             return TextSensitivityNone;
 
@@ -102,6 +110,8 @@ internal sealed class RelaxNgDerivativeContext
             case PatternNodeKind.Interleave:
             {
                 byte left = ComputeTextSensitivity(node.Child1, visited);
+                if (_limitExceeded)
+                    return TextSensitivityNone;
                 if (left == (TextSensitivityCanMatch | TextSensitivityNeedsExact))
                     return left;
                 return (byte)(left | ComputeTextSensitivity(node.Child2, visited));
@@ -110,6 +120,8 @@ internal sealed class RelaxNgDerivativeContext
             case PatternNodeKind.Group:
             {
                 byte left = ComputeTextSensitivity(node.Child1, visited);
+                if (_limitExceeded)
+                    return TextSensitivityNone;
                 if (left == (TextSensitivityCanMatch | TextSensitivityNeedsExact) || !IsNullable(node.Child1))
                     return left;
                 return (byte)(left | ComputeTextSensitivity(node.Child2, visited));
@@ -129,11 +141,14 @@ internal sealed class RelaxNgDerivativeContext
 
     internal int StartTagOpen(int p, string ns, string local)
     {
+        if (_limitExceeded)
+            return CompiledRelaxNgGrammar.NotAllowedId;
+
         var key = (OpKind.StartTagOpen, p, ns, local);
         if (_memo.TryGetValue(key, out int cached))
             return cached;
 
-        if (!Tick())
+        if (!CheckExecutionStack() || !Tick())
             return CompiledRelaxNgGrammar.NotAllowedId;
 
         PatternNode node = GetNode(p);
@@ -184,7 +199,8 @@ internal sealed class RelaxNgDerivativeContext
                 break;
         }
 
-        StoreMemo(key, result);
+        if (!_limitExceeded)
+            StoreMemo(key, result);
         return result;
     }
 
@@ -201,7 +217,7 @@ internal sealed class RelaxNgDerivativeContext
 
     internal int AttDeriv(int p, string ns, string local, string value, Func<string, string?> prefixLookup)
     {
-        if (_limitExceeded)
+        if (_limitExceeded || !CheckExecutionStack())
             return CompiledRelaxNgGrammar.NotAllowedId;
 
         PatternNode node = GetNode(p);
@@ -252,11 +268,14 @@ internal sealed class RelaxNgDerivativeContext
 
     internal int StartTagClose(int p)
     {
+        if (_limitExceeded)
+            return CompiledRelaxNgGrammar.NotAllowedId;
+
         var key = (OpKind.StartTagClose, p, (string?)null, (string?)null);
         if (_memo.TryGetValue(key, out int cached))
             return cached;
 
-        if (!Tick())
+        if (!CheckExecutionStack() || !Tick())
             return CompiledRelaxNgGrammar.NotAllowedId;
 
         PatternNode node = GetNode(p);
@@ -307,7 +326,8 @@ internal sealed class RelaxNgDerivativeContext
                 break;
         }
 
-        StoreMemo(key, result);
+        if (!_limitExceeded)
+            StoreMemo(key, result);
         return result;
     }
 
@@ -320,7 +340,7 @@ internal sealed class RelaxNgDerivativeContext
 
     internal int TextDeriv(int p, string text, Func<string, string?> prefixLookup)
     {
-        if (_limitExceeded)
+        if (_limitExceeded || !CheckExecutionStack())
             return CompiledRelaxNgGrammar.NotAllowedId;
 
         PatternNode node = GetNode(p);
@@ -392,11 +412,14 @@ internal sealed class RelaxNgDerivativeContext
 
     internal int EndTagDeriv(int p)
     {
+        if (_limitExceeded)
+            return CompiledRelaxNgGrammar.NotAllowedId;
+
         var key = (OpKind.EndTag, p, (string?)null, (string?)null);
         if (_memo.TryGetValue(key, out int cached))
             return cached;
 
-        if (!Tick())
+        if (!CheckExecutionStack() || !Tick())
             return CompiledRelaxNgGrammar.NotAllowedId;
 
         PatternNode node = GetNode(p);
@@ -407,7 +430,8 @@ internal sealed class RelaxNgDerivativeContext
             _ => CompiledRelaxNgGrammar.NotAllowedId,
         };
 
-        StoreMemo(key, result);
+        if (!_limitExceeded)
+            StoreMemo(key, result);
         return result;
     }
 
@@ -419,6 +443,8 @@ internal sealed class RelaxNgDerivativeContext
 
     private bool HasMatchingAttributeCore(int p, string ns, string local, HashSet<int> visited)
     {
+        if (_limitExceeded || !CheckExecutionStack())
+            return false;
         if (!visited.Add(p))
             return false;
         PatternNode node = GetNode(p);
@@ -442,6 +468,8 @@ internal sealed class RelaxNgDerivativeContext
 
     private bool AllowsAnyTextCore(int p, HashSet<int> visited)
     {
+        if (_limitExceeded || !CheckExecutionStack())
+            return false;
         if (!visited.Add(p))
             return false;
         PatternNode node = GetNode(p);
@@ -473,6 +501,8 @@ internal sealed class RelaxNgDerivativeContext
         List<RelaxNgDefaultAttribute> output,
         HashSet<int> visited)
     {
+        if (_limitExceeded || !CheckExecutionStack())
+            return;
         if (!visited.Add(p))
             return;
         PatternNode node = GetNode(p);
@@ -539,7 +569,7 @@ internal sealed class RelaxNgDerivativeContext
 
     private int ApplyAfterGroup(int p, int tail)
     {
-        if (!Tick())
+        if (!CheckExecutionStack() || !Tick())
             return CompiledRelaxNgGrammar.NotAllowedId;
         PatternNode node = GetNode(p);
         return node.Kind switch
@@ -552,7 +582,7 @@ internal sealed class RelaxNgDerivativeContext
 
     private int ApplyAfterNest(int p, int outerTail)
     {
-        if (!Tick())
+        if (!CheckExecutionStack() || !Tick())
             return CompiledRelaxNgGrammar.NotAllowedId;
         PatternNode node = GetNode(p);
         return node.Kind switch
@@ -565,7 +595,7 @@ internal sealed class RelaxNgDerivativeContext
 
     private int ApplyAfterFlipInterleave(int p, int other, bool leftFirst)
     {
-        if (!Tick())
+        if (!CheckExecutionStack() || !Tick())
             return CompiledRelaxNgGrammar.NotAllowedId;
         PatternNode node = GetNode(p);
         return node.Kind switch
@@ -593,7 +623,7 @@ internal sealed class RelaxNgDerivativeContext
             if (_limitExceeded)
                 return CompiledRelaxNgGrammar.NotAllowedId;
             items.Sort();
-            int acc = CompiledRelaxNgGrammar.NotAllowedId;
+            int uniqueCount = 0;
             int prev = -1;
             for (int i = 0; i < items.Count; i++)
             {
@@ -601,14 +631,32 @@ internal sealed class RelaxNgDerivativeContext
                 if (cur == prev || cur == CompiledRelaxNgGrammar.NotAllowedId)
                     continue;
                 prev = cur;
-                acc = acc == CompiledRelaxNgGrammar.NotAllowedId
-                    ? cur
-                    : Intern(PatternNodeKind.Choice, acc, cur, 0, -1, IsNullable(acc) || IsNullable(cur));
+                items[uniqueCount++] = cur;
             }
-            return acc;
+            if (uniqueCount == 0)
+                return CompiledRelaxNgGrammar.NotAllowedId;
+            if (uniqueCount == 1)
+                return items[0];
+            return FoldBalancedChoice(items, 0, uniqueCount);
         }
         if (a > b) (a, b) = (b, a);
         return Intern(PatternNodeKind.Choice, a, b, 0, -1, IsNullable(a) || IsNullable(b));
+    }
+
+    private int FoldBalancedChoice(List<int> items, int start, int count)
+    {
+        if (count == 1)
+            return items[start];
+        if (!CheckExecutionStack())
+            return CompiledRelaxNgGrammar.NotAllowedId;
+        int mid = count >> 1;
+        int left = FoldBalancedChoice(items, start, mid);
+        if (_limitExceeded)
+            return CompiledRelaxNgGrammar.NotAllowedId;
+        int right = FoldBalancedChoice(items, start + mid, count - mid);
+        if (_limitExceeded)
+            return CompiledRelaxNgGrammar.NotAllowedId;
+        return Intern(PatternNodeKind.Choice, left, right, 0, -1, IsNullable(left) || IsNullable(right));
     }
 
     private void CollectChoiceItems(int rootId, List<int> items, HashSet<int> visited)
@@ -688,6 +736,17 @@ internal sealed class RelaxNgDerivativeContext
         _derivedNodes.Add(new PatternNode { Kind = kind, Child1 = c1, Child2 = c2, AuxIndex = aux, DefaultAttrIndex = defaultAttr, Nullable = nullable });
         _intern[key] = id;
         return id;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool CheckExecutionStack()
+    {
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        {
+            _limitExceeded = true;
+            return false;
+        }
+        return true;
     }
 
     private bool Tick()
@@ -1130,6 +1189,11 @@ internal sealed class RelaxNgValidationState : IDisposable
             if (next == CompiledRelaxNgGrammar.NotAllowedId)
             {
                 bool knownAttr = _engine.HasMatchingAttribute(cur, aNs, aLocal);
+                if (_engine.LimitExceeded)
+                {
+                    EmitLimitExceeded(attr.Offset, currentChunk);
+                    return;
+                }
                 EmitDiagnostic(
                     RelaxNgSeverity.Error,
                     knownAttr ? RelaxNgErrorCode.InvalidAttributeValue : RelaxNgErrorCode.UnexpectedAttribute,
@@ -1167,7 +1231,14 @@ internal sealed class RelaxNgValidationState : IDisposable
         }
 
         if (presentAttrs is not null)
+        {
             _engine.CollectDefaultAttributes(cur, presentAttrs, BuildPath(), _defaultAttrs);
+            if (_engine.LimitExceeded)
+            {
+                EmitLimitExceeded(_pendingElemOffset, currentChunk);
+                return;
+            }
+        }
 
         _patternId = closed;
     }
@@ -1203,7 +1274,13 @@ internal sealed class RelaxNgValidationState : IDisposable
             if (!isWhitespaceToken && _textAllWhitespace && !XmlWhitespace.IsAllXmlWhitespace(span))
                 _textAllWhitespace = false;
 
-            if (_engine.GetTextSensitivity(_patternId) != RelaxNgDerivativeContext.TextSensitivityNone)
+            byte sensitivity = _engine.GetTextSensitivity(_patternId);
+            if (_engine.LimitExceeded)
+            {
+                EmitLimitExceeded(_currentTokenOffset, currentChunk);
+                return;
+            }
+            if (sensitivity != RelaxNgDerivativeContext.TextSensitivityNone)
             {
                 int newLen = checked(_textUtf8Len + span.Length);
                 EnsureByteCapacity(ref _textUtf8, newLen, _textUtf8Len, 256);
@@ -1254,7 +1331,13 @@ internal sealed class RelaxNgValidationState : IDisposable
         if (!isWhitespaceToken && _textAllWhitespace && !RelaxNgXmlTextHelpers.IsAllXmlWhitespace(chunk))
             _textAllWhitespace = false;
 
-        if (_engine.GetTextSensitivity(_patternId) != RelaxNgDerivativeContext.TextSensitivityNone)
+        byte slowSensitivity = _engine.GetTextSensitivity(_patternId);
+        if (_engine.LimitExceeded)
+        {
+            EmitLimitExceeded(_currentTokenOffset, currentChunk);
+            return;
+        }
+        if (slowSensitivity != RelaxNgDerivativeContext.TextSensitivityNone)
         {
             int utf8Count = Encoding.UTF8.GetByteCount(chunk);
             int newLen = checked(_textUtf8Len + utf8Count);
@@ -1279,6 +1362,11 @@ internal sealed class RelaxNgValidationState : IDisposable
             return;
 
         byte sensitivity = _engine.GetTextSensitivity(_patternId);
+        if (_engine.LimitExceeded)
+        {
+            EmitLimitExceeded(_currentTokenOffset, currentChunk);
+            return;
+        }
         if (allWs && (sensitivity & RelaxNgDerivativeContext.TextSensitivityNeedsExact) == 0)
         {
             if ((sensitivity & RelaxNgDerivativeContext.TextSensitivityCanMatch) == 0)
@@ -1331,6 +1419,11 @@ internal sealed class RelaxNgValidationState : IDisposable
             if (anyTextNext == CompiledRelaxNgGrammar.NotAllowedId)
             {
                 bool allowsText = _engine.AllowsAnyText(_patternId);
+                if (_engine.LimitExceeded)
+                {
+                    EmitLimitExceeded(_currentTokenOffset, currentChunk);
+                    return;
+                }
                 string badText = allowsText && utf8Len > 0 ? Encoding.UTF8.GetString(_textUtf8!, 0, utf8Len) : string.Empty;
                 EmitDiagnostic(
                     RelaxNgSeverity.Error,
@@ -1359,6 +1452,11 @@ internal sealed class RelaxNgValidationState : IDisposable
         if (next == CompiledRelaxNgGrammar.NotAllowedId)
         {
             bool allowsText = _engine.AllowsAnyText(_patternId);
+            if (_engine.LimitExceeded)
+            {
+                EmitLimitExceeded(_currentTokenOffset, currentChunk);
+                return;
+            }
             EmitDiagnostic(
                 RelaxNgSeverity.Error,
                 allowsText ? RelaxNgErrorCode.InvalidTextContent : RelaxNgErrorCode.ContentNotAllowed,
@@ -1395,6 +1493,11 @@ internal sealed class RelaxNgValidationState : IDisposable
             _textAllWhitespace = true;
 
             byte sensitivity = _engine.GetTextSensitivity(_patternId);
+            if (_engine.LimitExceeded)
+            {
+                EmitLimitExceeded(_currentTokenOffset, currentChunk);
+                return;
+            }
             int afterText;
             string? decodedText = null;
 
@@ -1426,6 +1529,11 @@ internal sealed class RelaxNgValidationState : IDisposable
             if (afterText == CompiledRelaxNgGrammar.NotAllowedId)
             {
                 bool allowsText = _engine.AllowsAnyText(_patternId);
+                if (_engine.LimitExceeded)
+                {
+                    EmitLimitExceeded(_currentTokenOffset, currentChunk);
+                    return;
+                }
                 string badText = allowsText
                     ? (decodedText ?? (utf8Len == 0 ? string.Empty : Encoding.UTF8.GetString(_textUtf8!, 0, utf8Len)))
                     : string.Empty;

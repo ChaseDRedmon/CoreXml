@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using CoreXml.XPath;
@@ -1076,10 +1077,19 @@ internal static class XPath2Functions
 
     private const int MaxQuantifierBound = 10_000;
 
+    [StructLayout(LayoutKind.Auto)]
+    private struct RegexGroupFrame
+    {
+        public long CompletedBranchesSum;
+        public long CurrentBranchSum;
+        public long LastAtom;
+        public bool SavedIgnoreWs;
+    }
+
     private static void ValidatePatternNoBackreferencesOrLookarounds(string pattern, RegexOptions options)
     {
         bool ignoreWs = options.HasFlag(RegexOptions.IgnorePatternWhitespace);
-        List<bool>? optionsStack = null;
+        var groupStack = new List<RegexGroupFrame>(4) { default };
         int pos = 0;
         while (pos < pattern.Length)
         {
@@ -1106,28 +1116,59 @@ internal static class XPath2Functions
                     int closeBrace = pattern.AsSpan(pos + 1).IndexOf('}');
                     pos = closeBrace >= 0 ? pos + 1 + closeBrace + 1 : pattern.Length;
                 }
+                else if (next == 'x')
+                {
+                    for (int h = 0; h < 2 && pos < pattern.Length && char.IsAsciiHexDigit(pattern[pos]); h++)
+                        pos++;
+                }
+                else if (next == 'u')
+                {
+                    for (int h = 0; h < 4 && pos < pattern.Length && char.IsAsciiHexDigit(pattern[pos]); h++)
+                        pos++;
+                }
+                RecordRegexAtom(groupStack, 1L);
                 continue;
             }
 
-            if (c == '#' && ignoreWs)
+            if (ignoreWs)
             {
-                int nl = pattern.AsSpan(pos).IndexOf('\n');
-                pos = nl >= 0 ? pos + nl + 1 : pattern.Length;
-                continue;
+                if (c == '#')
+                {
+                    int nl = pattern.AsSpan(pos).IndexOf('\n');
+                    pos = nl >= 0 ? pos + nl + 1 : pattern.Length;
+                    continue;
+                }
+
+                if (c is ' ' or '\t' or '\n' or '\r' or '\f' or '\v')
+                    continue;
             }
 
             if (c == '[')
             {
                 SkipCharClass(pattern, ref pos);
+                RecordRegexAtom(groupStack, 1L);
+                continue;
+            }
+
+            if (c == '|')
+            {
+                RegexGroupFrame frame = groupStack[^1];
+                frame.CompletedBranchesSum = SaturatingAdd(frame.CompletedBranchesSum, frame.CurrentBranchSum);
+                frame.CurrentBranchSum = 0;
+                frame.LastAtom = 0;
+                groupStack[^1] = frame;
                 continue;
             }
 
             if (c == ')')
             {
-                if (optionsStack is { Count: > 0 })
+                if (groupStack.Count > 1)
                 {
-                    ignoreWs = optionsStack[^1];
-                    optionsStack.RemoveAt(optionsStack.Count - 1);
+                    RegexGroupFrame closed = groupStack[^1];
+                    groupStack.RemoveAt(groupStack.Count - 1);
+                    ignoreWs = closed.SavedIgnoreWs;
+                    long groupCost = Math.Max(1L, SaturatingAdd(closed.CompletedBranchesSum, closed.CurrentBranchSum));
+                    RecordRegexAtom(groupStack, groupCost);
                 }
                 continue;
             }
@@ -1141,7 +1182,7 @@ internal static class XPath2Functions
                     continue;
                 }
 
-                (optionsStack ??= [with(4)]).Add(ignoreWs);
+                groupStack.Add(new RegexGroupFrame { SavedIgnoreWs = ignoreWs });
                 if (pos < pattern.Length && pattern[pos] == '?')
                 {
                     pos++;
@@ -1164,8 +1205,15 @@ internal static class XPath2Functions
                                     "CXML_XPATH2_UNSUPPORTED_REGEX",
                                     "Regex lookbehinds are forbidden in linear-time NonBacktracking mode.");
                             }
+                            int closeAngle = pattern.AsSpan(pos + 1).IndexOf('>');
+                            pos = closeAngle >= 0 ? pos + 1 + closeAngle + 1 : pattern.Length;
                         }
-                        else if (kind != '\'')
+                        else if (kind == '\'')
+                        {
+                            int closeQuote = pattern.AsSpan(pos + 1).IndexOf('\'');
+                            pos = closeQuote >= 0 ? pos + 1 + closeQuote + 1 : pattern.Length;
+                        }
+                        else
                         {
                             ScanInlineOptions(pattern, ref pos, ref ignoreWs);
                             if (pos < pattern.Length)
@@ -1173,7 +1221,7 @@ internal static class XPath2Functions
                                 if (pattern[pos] == ')')
                                 {
                                     pos++;
-                                    optionsStack.RemoveAt(optionsStack.Count - 1);
+                                    groupStack.RemoveAt(groupStack.Count - 1);
                                 }
                                 else if (pattern[pos] == '(')
                                 {
@@ -1182,6 +1230,10 @@ internal static class XPath2Functions
                                         "CXML_XPATH2_UNSUPPORTED_REGEX",
                                         "Regex conditional constructs are forbidden in linear-time NonBacktracking mode.");
                                 }
+                                else if (pattern[pos] == ':')
+                                {
+                                    pos++;
+                                }
                             }
                         }
                     }
@@ -1189,25 +1241,37 @@ internal static class XPath2Functions
                 continue;
             }
 
+            if (c is '?' or '*' or '+')
+                continue;
+
             if (c == '{')
             {
                 int qPos = pos;
                 if (TryParseQuantifierBound(pattern, ref qPos, out long minBound))
                 {
                     bool exceeded = minBound > MaxQuantifierBound;
+                    long effectiveBound = minBound;
+                    bool validQuantifier = true;
                     if (qPos < pattern.Length && pattern[qPos] == ',')
                     {
                         qPos++;
                         if (qPos < pattern.Length && pattern[qPos] != '}')
                         {
                             if (!TryParseQuantifierBound(pattern, ref qPos, out long maxBound))
-                                continue;
-                            if (maxBound > MaxQuantifierBound)
-                                exceeded = true;
+                            {
+                                validQuantifier = false;
+                            }
+                            else
+                            {
+                                if (maxBound > MaxQuantifierBound)
+                                    exceeded = true;
+                                if (maxBound > effectiveBound)
+                                    effectiveBound = maxBound;
+                            }
                         }
                     }
 
-                    if (qPos < pattern.Length && pattern[qPos] == '}')
+                    if (validQuantifier && qPos < pattern.Length && pattern[qPos] == '}')
                     {
                         if (exceeded)
                         {
@@ -1216,11 +1280,69 @@ internal static class XPath2Functions
                                 "CXML_XPATH2_LIMIT_REGEX_QUANTIFIER",
                                 string.Create(CultureInfo.InvariantCulture, $"Regex quantifier bound exceeds maximum ({MaxQuantifierBound})."));
                         }
+
+                        ApplyRegexQuantifier(groupStack, Math.Max(1L, effectiveBound));
                         pos = qPos + 1;
+                        continue;
                     }
                 }
             }
+
+            RecordRegexAtom(groupStack, 1L);
         }
+    }
+
+    private static void RecordRegexAtom(List<RegexGroupFrame> groupStack, long atomCost)
+    {
+        RegexGroupFrame frame = groupStack[^1];
+        frame.LastAtom = atomCost;
+        frame.CurrentBranchSum = SaturatingAdd(frame.CurrentBranchSum, atomCost);
+        if (SaturatingAdd(frame.CompletedBranchesSum, frame.CurrentBranchSum) > MaxQuantifierBound)
+        {
+            throw new XmlXPathException(
+                XmlXPathFailureKind.LimitExceeded,
+                "CXML_XPATH2_LIMIT_REGEX_QUANTIFIER",
+                string.Create(CultureInfo.InvariantCulture, $"Regex effective quantifier repetition count exceeds maximum ({MaxQuantifierBound})."));
+        }
+        groupStack[^1] = frame;
+    }
+
+    private static void ApplyRegexQuantifier(List<RegexGroupFrame> groupStack, long bound)
+    {
+        RegexGroupFrame frame = groupStack[^1];
+        long prevAtom = frame.LastAtom > 0 ? frame.LastAtom : 1L;
+        long multiplied = SaturatingMultiply(prevAtom, bound);
+        long baseWithoutPrev = frame.LastAtom > 0 ? frame.CurrentBranchSum - frame.LastAtom : frame.CurrentBranchSum;
+        long newBranchSum = SaturatingAdd(baseWithoutPrev, multiplied);
+        long newTotal = SaturatingAdd(frame.CompletedBranchesSum, newBranchSum);
+        if (multiplied > MaxQuantifierBound || newTotal > MaxQuantifierBound)
+        {
+            throw new XmlXPathException(
+                XmlXPathFailureKind.LimitExceeded,
+                "CXML_XPATH2_LIMIT_REGEX_QUANTIFIER",
+                string.Create(CultureInfo.InvariantCulture, $"Regex nested quantifier repetition count exceeds maximum ({MaxQuantifierBound})."));
+        }
+
+        frame.LastAtom = multiplied;
+        frame.CurrentBranchSum = newBranchSum;
+        groupStack[^1] = frame;
+    }
+
+    private static long SaturatingAdd(long a, long b)
+    {
+        if (a > MaxQuantifierBound || b > MaxQuantifierBound)
+            return MaxQuantifierBound + 1L;
+        long sum = a + b;
+        return sum > MaxQuantifierBound ? MaxQuantifierBound + 1L : sum;
+    }
+
+    private static long SaturatingMultiply(long a, long b)
+    {
+        if (a <= 0 || b <= 0)
+            return 0;
+        if (a > MaxQuantifierBound || b > MaxQuantifierBound || a > MaxQuantifierBound / b)
+            return MaxQuantifierBound + 1L;
+        return a * b;
     }
 
     private static void ScanInlineOptions(string pattern, ref int pos, ref bool ignoreWs)
