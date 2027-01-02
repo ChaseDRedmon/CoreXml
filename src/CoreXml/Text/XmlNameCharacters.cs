@@ -247,30 +247,29 @@ internal static class XmlNameCharacters
     // The name-character checks run per character on the hot read path. The ASCII range (the common
     // case for names, identical in Fourth and Fifth Editions) is reduced to a single table load;
     // non-ASCII falls back to the edition-specific spec ranges.
-    private static readonly byte[] IsStartTable = CreateIsStartTable();
-    private static byte[] CreateIsStartTable()
-    {
-        var table = new byte[128];
-        for (int c = 'A'; c <= 'Z'; c++) table[c] = 1;
-        for (int c = 'a'; c <= 'z'; c++) table[c] = 1;
-        table[':'] = 1;
-        table['_'] = 1;
-        return table;
-    }
+    private static ReadOnlySpan<byte> IsStartTable =>
+    [
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0,
+        0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1,
+        0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0
+    ];
 
-    private static readonly byte[] IsCharacterTable = CreateIsCharacterTable();
-    private static byte[] CreateIsCharacterTable()
-    {
-        var table = new byte[128];
-        for (int c = 'A'; c <= 'Z'; c++) table[c] = 1;
-        for (int c = 'a'; c <= 'z'; c++) table[c] = 1;
-        table[':'] = 1;
-        table['_'] = 1;
-        for (int c = '0'; c <= '9'; c++) table[c] = 1;
-        table['-'] = 1;
-        table['.'] = 1;
-        return table;
-    }
+    private static ReadOnlySpan<byte> IsCharacterTable =>
+    [
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0,
+        0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1,
+        0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0
+    ];
 
     internal static bool IsStart(int scalar) => (uint)scalar < 128 ? IsStartTable[scalar] != 0 :
         scalar is >= 0xC0 and <= 0xD6 or >= 0xD8 and <= 0xF6 or >= 0xF8 and <= 0x2FF

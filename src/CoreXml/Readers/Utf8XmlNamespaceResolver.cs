@@ -1060,6 +1060,16 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         _attrBucketCapacity = 0;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int ComputeExpandedAttrHash(ReadOnlySpan<byte> namespaceUriUtf8, ReadOnlySpan<byte> localNameUtf8)
+    {
+        var hashBuilder = new HashCode();
+        hashBuilder.AddBytes(namespaceUriUtf8);
+        hashBuilder.Add((byte)0xFF);
+        hashBuilder.AddBytes(localNameUtf8);
+        return hashBuilder.ToHashCode();
+    }
+
     /// <summary>
     /// Records an expanded attribute name (<paramref name="namespaceUriUtf8"/>, <paramref name="localNameUtf8"/>)
     /// for the current start tag. Returns <see langword="false"/> if the expanded name was already added since
@@ -1068,12 +1078,6 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     public bool TryAddExpandedAttribute(ReadOnlySpan<byte> namespaceUriUtf8, ReadOnlySpan<byte> localNameUtf8)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-
-        var hashBuilder = new HashCode();
-        hashBuilder.AddBytes(namespaceUriUtf8);
-        hashBuilder.Add((byte)0xFF);
-        hashBuilder.AddBytes(localNameUtf8);
-        int hash = hashBuilder.ToHashCode();
 
         int count = _attrCount;
         if (count <= LinearAttrThreshold)
@@ -1085,24 +1089,24 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
                 for (int i = 0; i < count; i++)
                 {
                     ref readonly ExpandedAttr existing = ref attrs[i];
-                    if (existing.Hash == hash &&
+                    if (existing.LocalLength == localNameUtf8.Length &&
                         existing.NsLength == namespaceUriUtf8.Length &&
-                        existing.LocalLength == localNameUtf8.Length &&
-                        bytes.AsSpan(existing.NsOffset, existing.NsLength).SequenceEqual(namespaceUriUtf8) &&
-                        bytes.AsSpan(existing.LocalOffset, existing.LocalLength).SequenceEqual(localNameUtf8))
+                        bytes.AsSpan(existing.LocalOffset, existing.LocalLength).SequenceEqual(localNameUtf8) &&
+                        bytes.AsSpan(existing.NsOffset, existing.NsLength).SequenceEqual(namespaceUriUtf8))
                     {
                         return false;
                     }
                 }
             }
 
-            AppendExpandedAttribute(namespaceUriUtf8, localNameUtf8, hash);
+            AppendExpandedAttribute(namespaceUriUtf8, localNameUtf8, hash: 0);
             if (_attrCount > LinearAttrThreshold)
-                BuildAttributeBuckets(_attrCount);
+                BuildAttributeBuckets(_attrCount, computeHashes: true);
             return true;
         }
 
         // Open-addressed hash table path for wide tags (> 32 attributes).
+        int hash = ComputeExpandedAttrHash(namespaceUriUtf8, localNameUtf8);
         EnsureAttrBucketCapacity(_attrCount + 1);
         int[] buckets = _attrBuckets!;
         int mask = _attrBucketCapacity - 1;
@@ -1206,8 +1210,6 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         _prefixedBindingCount = 0;
         _bytesUsed = 0;
         _attrCount = 0;
-        _attrBytesUsed = 0;
-        _attrBucketCapacity = 0;
         _attrBytesUsed = 0;
         _attrBucketCapacity = 0;
     }
@@ -1409,7 +1411,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         return idx;
     }
 
-    private void BuildAttributeBuckets(int minEntries)
+    private void BuildAttributeBuckets(int minEntries, bool computeHashes)
     {
         long minCapacity = minEntries * 2L;
         int targetSize = 128;
@@ -1430,9 +1432,23 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
 
         int mask = targetSize - 1;
         ExpandedAttr[] attrs = _attrs!;
+        byte[]? bytes = computeHashes ? _attrBytes : null;
         for (int i = 0; i < _attrCount; i++)
         {
-            int slot = attrs[i].Hash & mask;
+            int hash;
+            if (computeHashes)
+            {
+                ref ExpandedAttr a = ref attrs[i];
+                hash = ComputeExpandedAttrHash(
+                    bytes!.AsSpan(a.NsOffset, a.NsLength),
+                    bytes!.AsSpan(a.LocalOffset, a.LocalLength));
+                a = new ExpandedAttr(a.NsOffset, a.NsLength, a.LocalOffset, a.LocalLength, hash);
+            }
+            else
+            {
+                hash = attrs[i].Hash;
+            }
+            int slot = hash & mask;
             while (_attrBuckets[slot] != 0)
                 slot = (slot + 1) & mask;
             _attrBuckets[slot] = i + 1;
@@ -1443,6 +1459,6 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     {
         if (_attrBuckets is not null && requiredEntries * 2L <= _attrBucketCapacity)
             return;
-        BuildAttributeBuckets(requiredEntries);
+        BuildAttributeBuckets(requiredEntries, computeHashes: false);
     }
 }

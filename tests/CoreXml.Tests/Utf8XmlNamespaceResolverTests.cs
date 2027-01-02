@@ -261,4 +261,61 @@ public sealed class Utf8XmlNamespaceResolverTests
             r.PopScope();
         }
     }
+
+    [Test]
+    public void TryAddExpandedAttribute_LinearToHashedTransitionAndResetCleanup()
+    {
+        using var ns = new Utf8XmlNamespaceResolver();
+        ns.PushScope();
+
+        // Linear-only boundary (count 1..32) detects duplicates without spilling to hash table
+        ns.BeginAttributeCheck();
+        for (int i = 0; i < 32; i++)
+        {
+            byte[] local = Encoding.UTF8.GetBytes($"a{i}");
+            ns.TryAddExpandedAttribute("urn:same"u8, local).ShouldBeTrue();
+            // Duplicate check against entry 0 and most recent entry while strictly linear
+            ns.TryAddExpandedAttribute("urn:same"u8, "a0"u8).ShouldBeFalse();
+            ns.TryAddExpandedAttribute("urn:same"u8, local).ShouldBeFalse();
+        }
+        // Duplicate at exact boundary count == 32 (still linear)
+        ns.TryAddExpandedAttribute("urn:same"u8, "a15"u8).ShouldBeFalse();
+        ns.TryAddExpandedAttribute("urn:same"u8, "a31"u8).ShouldBeFalse();
+
+        // 33rd unique attribute triggers BuildAttributeBuckets(..., computeHashes: true) hash backfill
+        ns.TryAddExpandedAttribute("urn:same"u8, "a32"u8).ShouldBeTrue();
+
+        // Immediately after spill (count == 33), duplicates of early/mid/boundary/new entries must fail
+        ns.TryAddExpandedAttribute("urn:same"u8, "a0"u8).ShouldBeFalse();
+        ns.TryAddExpandedAttribute("urn:same"u8, "a15"u8).ShouldBeFalse();
+        ns.TryAddExpandedAttribute("urn:same"u8, "a31"u8).ShouldBeFalse();
+        ns.TryAddExpandedAttribute("urn:same"u8, "a32"u8).ShouldBeFalse();
+        // Same local name with distinct namespace URI is distinct
+        ns.TryAddExpandedAttribute("urn:other"u8, "a0"u8).ShouldBeTrue();
+
+        // Cross resize threshold (> 64 entries) and verify existing hashes survive resize
+        for (int i = 33; i < 100; i++)
+            ns.TryAddExpandedAttribute("urn:same"u8, Encoding.UTF8.GetBytes($"a{i}")).ShouldBeTrue();
+
+        ns.TryAddExpandedAttribute("urn:same"u8, "a0"u8).ShouldBeFalse();
+        ns.TryAddExpandedAttribute("urn:same"u8, "a32"u8).ShouldBeFalse();
+        ns.TryAddExpandedAttribute("urn:same"u8, "a64"u8).ShouldBeFalse();
+        ns.TryAddExpandedAttribute("urn:same"u8, "a99"u8).ShouldBeFalse();
+
+        // BeginAttributeCheck cleans spilled buckets so alternating linear & spilled tags stay clean
+        ns.BeginAttributeCheck();
+        ns.TryAddExpandedAttribute("urn:same"u8, "a0"u8).ShouldBeTrue();
+        ns.TryAddExpandedAttribute("urn:same"u8, "a0"u8).ShouldBeFalse();
+
+        // Reset after a spilled tag cleans all buckets cleanly
+        for (int i = 1; i < 40; i++)
+            ns.TryAddExpandedAttribute("urn:same"u8, Encoding.UTF8.GetBytes($"a{i}")).ShouldBeTrue();
+        ns.Reset();
+        ns.PushScope();
+        ns.BeginAttributeCheck();
+        for (int i = 0; i < 40; i++)
+            ns.TryAddExpandedAttribute("urn:same"u8, Encoding.UTF8.GetBytes($"a{i}")).ShouldBeTrue();
+        ns.TryAddExpandedAttribute("urn:same"u8, "a0"u8).ShouldBeFalse();
+        ns.TryAddExpandedAttribute("urn:same"u8, "a39"u8).ShouldBeFalse();
+    }
 }
