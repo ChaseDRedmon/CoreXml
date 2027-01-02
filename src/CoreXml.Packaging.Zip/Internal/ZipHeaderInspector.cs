@@ -248,7 +248,7 @@ internal static class ZipHeaderInspector
                 }
                 rentedSpans[spanCount++] = (localOffset, endOffset);
 
-                if (ZipPathValidator.IsDirectoryEntry(rawName))
+                if (XmlZipPathValidator.IsDirectoryEntry(rawName.AsSpan()))
                 {
                     if (!limits.AllowDirectoryEntries)
                     {
@@ -288,7 +288,7 @@ internal static class ZipHeaderInspector
                     if (!exactSeen.Add(dirKey))
                         throw new XmlZipPackageException(XmlZipPackageFailureKind.DuplicateEntry, $"Duplicate ZIP entry '{dirNormalized}'.", dirNormalized);
 
-                    string dirLowerKey = ZipPathValidator.ToAsciiLowerKey(dirKey);
+                    string dirLowerKey = XmlZipPathValidator.ToAsciiLowerKey(dirKey);
                     if (!caseSeen.Add(dirLowerKey))
                         throw new XmlZipPackageException(XmlZipPackageFailureKind.CaseCollision, $"ASCII case-colliding ZIP entry '{dirNormalized}'.", dirNormalized);
 
@@ -305,7 +305,7 @@ internal static class ZipHeaderInspector
                 if (!exactSeen.Add(normalized))
                     throw new XmlZipPackageException(XmlZipPackageFailureKind.DuplicateEntry, $"Duplicate ZIP entry '{normalized}'.", normalized);
 
-                string lowerKey = ZipPathValidator.ToAsciiLowerKey(normalized);
+                string lowerKey = XmlZipPathValidator.ToAsciiLowerKey(normalized);
                 if (!caseSeen.Add(lowerKey))
                     throw new XmlZipPackageException(XmlZipPackageFailureKind.CaseCollision, $"ASCII case-colliding ZIP entry '{normalized}'.", normalized);
 

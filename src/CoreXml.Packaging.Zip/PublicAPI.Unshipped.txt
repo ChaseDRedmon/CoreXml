@@ -1,1 +1,46 @@
 #nullable enable
+CoreXml.Packaging.Zip.XmlZipPackageReader.OpenEntryStream(string! normalizedPath, long maxBytes) -> System.IO.Stream!
+CoreXml.Packaging.Zip.XmlZipPackageReader.ReadEntryBytes(string! normalizedPath, long maxBytes) -> byte[]!
+CoreXml.Packaging.Zip.XmlZipPackageReader.TryReadEntryBytes(string! normalizedPath, long maxBytes) -> byte[]?
+CoreXml.Packaging.Zip.XmlZipPathValidationOptions
+CoreXml.Packaging.Zip.XmlZipPathValidationOptions.AllowDirectoryTrailingSlash.get -> bool
+CoreXml.Packaging.Zip.XmlZipPathValidationOptions.AllowDirectoryTrailingSlash.init -> void
+CoreXml.Packaging.Zip.XmlZipPathValidationOptions.AllowNestedArchives.get -> bool
+CoreXml.Packaging.Zip.XmlZipPathValidationOptions.AllowNestedArchives.init -> void
+CoreXml.Packaging.Zip.XmlZipPathValidationOptions.DisallowSubdirectories.get -> bool
+CoreXml.Packaging.Zip.XmlZipPathValidationOptions.DisallowSubdirectories.init -> void
+CoreXml.Packaging.Zip.XmlZipPathValidationOptions.Equals(CoreXml.Packaging.Zip.XmlZipPathValidationOptions other) -> bool
+CoreXml.Packaging.Zip.XmlZipPathValidationOptions.MaxPathLength.get -> int
+CoreXml.Packaging.Zip.XmlZipPathValidationOptions.MaxPathLength.init -> void
+CoreXml.Packaging.Zip.XmlZipPathValidationOptions.RejectDrivePrefixInAnySegment.get -> bool
+CoreXml.Packaging.Zip.XmlZipPathValidationOptions.RejectDrivePrefixInAnySegment.init -> void
+CoreXml.Packaging.Zip.XmlZipPathValidationOptions.RejectUnicodeControlCharacters.get -> bool
+CoreXml.Packaging.Zip.XmlZipPathValidationOptions.RejectUnicodeControlCharacters.init -> void
+CoreXml.Packaging.Zip.XmlZipPathValidationOptions.RequireUnicodeNfc.get -> bool
+CoreXml.Packaging.Zip.XmlZipPathValidationOptions.RequireUnicodeNfc.init -> void
+CoreXml.Packaging.Zip.XmlZipPathValidationOptions.XmlZipPathValidationOptions() -> void
+override CoreXml.Packaging.Zip.XmlZipPathValidationOptions.GetHashCode() -> int
+static CoreXml.Packaging.Zip.XmlZipPathValidationOptions.operator !=(CoreXml.Packaging.Zip.XmlZipPathValidationOptions left, CoreXml.Packaging.Zip.XmlZipPathValidationOptions right) -> bool
+static CoreXml.Packaging.Zip.XmlZipPathValidationOptions.operator ==(CoreXml.Packaging.Zip.XmlZipPathValidationOptions left, CoreXml.Packaging.Zip.XmlZipPathValidationOptions right) -> bool
+~override CoreXml.Packaging.Zip.XmlZipPathValidationOptions.Equals(object obj) -> bool
+~override CoreXml.Packaging.Zip.XmlZipPathValidationOptions.ToString() -> string
+CoreXml.Packaging.Zip.XmlZipPathValidationStatus
+CoreXml.Packaging.Zip.XmlZipPathValidationStatus.BackslashProhibited = 4 -> CoreXml.Packaging.Zip.XmlZipPathValidationStatus
+CoreXml.Packaging.Zip.XmlZipPathValidationStatus.ControlCharacter = 3 -> CoreXml.Packaging.Zip.XmlZipPathValidationStatus
+CoreXml.Packaging.Zip.XmlZipPathValidationStatus.DrivePrefix = 9 -> CoreXml.Packaging.Zip.XmlZipPathValidationStatus
+CoreXml.Packaging.Zip.XmlZipPathValidationStatus.EmptyPath = 1 -> CoreXml.Packaging.Zip.XmlZipPathValidationStatus
+CoreXml.Packaging.Zip.XmlZipPathValidationStatus.EmptySegment = 7 -> CoreXml.Packaging.Zip.XmlZipPathValidationStatus
+CoreXml.Packaging.Zip.XmlZipPathValidationStatus.LeadingSlashProhibited = 5 -> CoreXml.Packaging.Zip.XmlZipPathValidationStatus
+CoreXml.Packaging.Zip.XmlZipPathValidationStatus.NestedArchiveExtension = 12 -> CoreXml.Packaging.Zip.XmlZipPathValidationStatus
+CoreXml.Packaging.Zip.XmlZipPathValidationStatus.NotUnicodeNfcNormalized = 11 -> CoreXml.Packaging.Zip.XmlZipPathValidationStatus
+CoreXml.Packaging.Zip.XmlZipPathValidationStatus.Ok = 0 -> CoreXml.Packaging.Zip.XmlZipPathValidationStatus
+CoreXml.Packaging.Zip.XmlZipPathValidationStatus.PathTooLong = 2 -> CoreXml.Packaging.Zip.XmlZipPathValidationStatus
+CoreXml.Packaging.Zip.XmlZipPathValidationStatus.SubdirectoryProhibited = 10 -> CoreXml.Packaging.Zip.XmlZipPathValidationStatus
+CoreXml.Packaging.Zip.XmlZipPathValidationStatus.TrailingSlashProhibited = 6 -> CoreXml.Packaging.Zip.XmlZipPathValidationStatus
+CoreXml.Packaging.Zip.XmlZipPathValidationStatus.TraversalSegment = 8 -> CoreXml.Packaging.Zip.XmlZipPathValidationStatus
+CoreXml.Packaging.Zip.XmlZipPathValidator
+static CoreXml.Packaging.Zip.XmlZipPathValidator.HasNestedArchiveExtension(System.ReadOnlySpan<char> path) -> bool
+static CoreXml.Packaging.Zip.XmlZipPathValidator.IsDirectoryEntry(System.ReadOnlySpan<char> path) -> bool
+static CoreXml.Packaging.Zip.XmlZipPathValidator.NestedArchiveExtensions.get -> System.Collections.Generic.IReadOnlyList<string!>!
+static CoreXml.Packaging.Zip.XmlZipPathValidator.ToAsciiLowerKey(string! path) -> string!
+static CoreXml.Packaging.Zip.XmlZipPathValidator.ValidateEntryPath(System.ReadOnlySpan<char> path, CoreXml.Packaging.Zip.XmlZipPathValidationOptions options = default(CoreXml.Packaging.Zip.XmlZipPathValidationOptions)) -> CoreXml.Packaging.Zip.XmlZipPathValidationStatus

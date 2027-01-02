@@ -1,37 +1,11 @@
 using System.Globalization;
 using System.Text;
+using CoreXml.Packaging.Zip;
 
 namespace CoreXml.Packaging.Asic;
 
 internal static class AsicUriCodec
 {
-    private static readonly string[] s_nestedArchiveExtensions =
-    [
-        ".zip", ".zipx", ".docx", ".docm", ".dotx", ".dotm",
-        ".xlsx", ".xlsm", ".xltx", ".xltm", ".xlsb",
-        ".pptx", ".pptm", ".potx", ".potm", ".ppsx",
-        ".odt", ".ods", ".odp", ".odg", ".epub", ".jar", ".war", ".ear",
-        ".nupkg", ".snupkg", ".amlx", ".asice", ".asics", ".sce", ".scs",
-        ".7z", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".rar",
-    ];
-
-    internal static bool HasNestedArchiveExtension(ReadOnlySpan<char> path)
-    {
-        int lastSlash = path.LastIndexOf('/');
-        ReadOnlySpan<char> name = lastSlash >= 0 ? path[(lastSlash + 1)..] : path;
-        int lastDot = name.LastIndexOf('.');
-        if (lastDot < 0)
-            return false;
-
-        ReadOnlySpan<char> ext = name[lastDot..];
-        foreach (string blocked in s_nestedArchiveExtensions)
-        {
-            if (ext.Equals(blocked.AsSpan(), StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
-        return false;
-    }
-
     public static bool IsMetaInfPath(string path) =>
         path.StartsWith(AsicConstants.MetaInfPrefix, StringComparison.OrdinalIgnoreCase)
         || string.Equals(path, "META-INF", StringComparison.OrdinalIgnoreCase);
@@ -66,44 +40,35 @@ internal static class AsicUriCodec
     {
         if (string.IsNullOrEmpty(path))
             throw new AsicException(AsicFailureKind.InvalidPath, "CXML_ASIC_EMPTY_PATH", "Archive entry path cannot be empty.", path);
-        if (path.Length > maxPathLength)
-            throw new AsicException(AsicFailureKind.LimitExceeded, "CXML_ASIC_PATH_TOO_LONG", string.Create(CultureInfo.InvariantCulture, $"Archive entry path exceeds MaxPathLength ({maxPathLength})."), path);
-        if (path[0] == '/' || path[^1] == '/')
-            throw new AsicException(AsicFailureKind.InvalidPath, "CXML_ASIC_INVALID_PATH", "Archive entry path cannot begin or end with '/'.", path);
-        if (path.Contains('\\', StringComparison.Ordinal) || path.Contains('\0', StringComparison.Ordinal))
-            throw new AsicException(AsicFailureKind.InvalidPath, "CXML_ASIC_INVALID_PATH", "Archive entry path contains disallowed separator or NUL character.", path);
-        if (path.Contains("//", StringComparison.Ordinal))
-            throw new AsicException(AsicFailureKind.InvalidPath, "CXML_ASIC_INVALID_PATH", "Archive entry path contains empty segment.", path);
 
-        if (!path.IsNormalized(NormalizationForm.FormC))
-            throw new AsicException(AsicFailureKind.InvalidPath, "CXML_ASIC_NON_NFC_PATH", "Archive entry path must be Unicode NFC normalized.", path);
+        XmlZipPathValidationStatus status = XmlZipPathValidator.ValidateEntryPath(
+            path.AsSpan(),
+            new XmlZipPathValidationOptions
+            {
+                MaxPathLength = maxPathLength,
+                AllowDirectoryTrailingSlash = false,
+                AllowNestedArchives = true,
+                DisallowSubdirectories = !allowSubdirectories,
+                RequireUnicodeNfc = true,
+                RejectUnicodeControlCharacters = true,
+                RejectDrivePrefixInAnySegment = true,
+            });
 
-        for (int i = 0; i < path.Length; i++)
+        return status switch
         {
-            char c = path[i];
-            if (char.IsControl(c))
-                throw new AsicException(AsicFailureKind.InvalidPath, "CXML_ASIC_INVALID_PATH", "Archive entry path contains control characters.", path);
-        }
-
-        if (!allowSubdirectories && path.Contains('/', StringComparison.Ordinal))
-            throw new AsicException(AsicFailureKind.InvalidPath, "CXML_ASIC_ASICS_SUBDIR_FORBIDDEN", "ASiC-S allows only a single root-level data object (no subdirectories).", path);
-
-        ReadOnlySpan<char> remaining = path.AsSpan();
-        while (!remaining.IsEmpty)
-        {
-            int slash = remaining.IndexOf('/');
-            ReadOnlySpan<char> segment = slash >= 0 ? remaining[..slash] : remaining;
-            if (segment.IsEmpty || segment is "." or "..")
-                throw new AsicException(AsicFailureKind.InvalidPath, "CXML_ASIC_INVALID_PATH", "Archive entry path contains traversal segment.", path);
-
-            // Also reject drive-prefix-like colon in first segment (e.g., C:foo)
-            if (segment.Length >= 2 && char.IsAsciiLetter(segment[0]) && segment[1] == ':')
-                throw new AsicException(AsicFailureKind.InvalidPath, "CXML_ASIC_INVALID_PATH", "Archive entry path contains drive prefix.", path);
-
-            remaining = slash >= 0 ? remaining[(slash + 1)..] : [];
-        }
-
-        return path;
+            XmlZipPathValidationStatus.Ok => path,
+            XmlZipPathValidationStatus.EmptyPath => throw new AsicException(AsicFailureKind.InvalidPath, "CXML_ASIC_EMPTY_PATH", "Archive entry path cannot be empty.", path),
+            XmlZipPathValidationStatus.PathTooLong => throw new AsicException(AsicFailureKind.LimitExceeded, "CXML_ASIC_PATH_TOO_LONG", string.Create(CultureInfo.InvariantCulture, $"Archive entry path exceeds MaxPathLength ({maxPathLength})."), path),
+            XmlZipPathValidationStatus.NotUnicodeNfcNormalized => throw new AsicException(AsicFailureKind.InvalidPath, "CXML_ASIC_NON_NFC_PATH", "Archive entry path must be Unicode NFC normalized.", path),
+            XmlZipPathValidationStatus.SubdirectoryProhibited => throw new AsicException(AsicFailureKind.InvalidPath, "CXML_ASIC_ASICS_SUBDIR_FORBIDDEN", "ASiC-S allows only a single root-level data object (no subdirectories).", path),
+            XmlZipPathValidationStatus.LeadingSlashProhibited or XmlZipPathValidationStatus.TrailingSlashProhibited => throw new AsicException(AsicFailureKind.InvalidPath, "CXML_ASIC_INVALID_PATH", "Archive entry path cannot begin or end with '/'.", path),
+            XmlZipPathValidationStatus.BackslashProhibited => throw new AsicException(AsicFailureKind.InvalidPath, "CXML_ASIC_INVALID_PATH", "Archive entry path contains disallowed separator.", path),
+            XmlZipPathValidationStatus.ControlCharacter => throw new AsicException(AsicFailureKind.InvalidPath, "CXML_ASIC_INVALID_PATH", "Archive entry path contains control characters.", path),
+            XmlZipPathValidationStatus.EmptySegment => throw new AsicException(AsicFailureKind.InvalidPath, "CXML_ASIC_INVALID_PATH", "Archive entry path contains empty segment.", path),
+            XmlZipPathValidationStatus.TraversalSegment => throw new AsicException(AsicFailureKind.InvalidPath, "CXML_ASIC_INVALID_PATH", "Archive entry path contains traversal segment.", path),
+            XmlZipPathValidationStatus.DrivePrefix => throw new AsicException(AsicFailureKind.InvalidPath, "CXML_ASIC_INVALID_PATH", "Archive entry path contains drive prefix.", path),
+            _ => throw new AsicException(AsicFailureKind.InvalidPath, "CXML_ASIC_INVALID_PATH", "Archive entry path is invalid.", path),
+        };
     }
 
     public static string EncodeEntryPathToReferenceUri(string normalizedEntryPath, int maxPathLength = 2048)

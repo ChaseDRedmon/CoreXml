@@ -40,12 +40,12 @@ public sealed class OpcPackageReader : IDisposable
                     entry.NormalizedPath);
             }
 
-            string lower = ZipPathValidator.ToAsciiLowerKey(entry.NormalizedPath);
+            string lower = XmlZipPathValidator.ToAsciiLowerKey(entry.NormalizedPath);
             _partsByCaseKey[lower] = entry;
             _partPaths.Add(entry.NormalizedPath);
         }
 
-        if (!_partsByCaseKey.TryGetValue(ZipPathValidator.ToAsciiLowerKey(OpcContentTypes.PartPath), out XmlZipEntryInfo? ctEntry))
+        if (!_partsByCaseKey.TryGetValue(XmlZipPathValidator.ToAsciiLowerKey(OpcContentTypes.PartPath), out XmlZipEntryInfo? ctEntry))
         {
             throw new XmlZipPackageException(
                 XmlZipPackageFailureKind.InvalidContentTypes,
@@ -57,7 +57,7 @@ public sealed class OpcPackageReader : IDisposable
         ContentTypes = OpcContentTypes.Parse(ctBytes, options.ReaderOptions);
 
         _packageRelationships = [];
-        if (_partsByCaseKey.TryGetValue(ZipPathValidator.ToAsciiLowerKey(PackageRelationshipsPartPath), out XmlZipEntryInfo? rootRelsEntry))
+        if (_partsByCaseKey.TryGetValue(XmlZipPathValidator.ToAsciiLowerKey(PackageRelationshipsPartPath), out XmlZipEntryInfo? rootRelsEntry))
         {
             byte[] relsBytes = zip.ReadEntryBytesCore(rootRelsEntry);
             _packageRelationships = ParseRelationships(relsBytes, PackageRelationshipsPartPath, sourcePartPath: null, options);
@@ -70,7 +70,7 @@ public sealed class OpcPackageReader : IDisposable
             {
                 byte[] relsBytes = zip.ReadEntryBytesCore(entry);
                 List<OpcRelationship> rels = ParseRelationships(relsBytes, entry.NormalizedPath, sourcePartPath, options);
-                _partRelationships[ZipPathValidator.ToAsciiLowerKey(sourcePartPath)] = rels;
+                _partRelationships[XmlZipPathValidator.ToAsciiLowerKey(sourcePartPath)] = rels;
             }
         }
     }
@@ -109,7 +109,7 @@ public sealed class OpcPackageReader : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         string normalized = ZipPathValidator.NormalizeOpcPartPath(partPath, _options.Limits, stripLeadingSlash: true);
-        if (_partRelationships.TryGetValue(ZipPathValidator.ToAsciiLowerKey(normalized), out IReadOnlyList<OpcRelationship>? rels))
+        if (_partRelationships.TryGetValue(XmlZipPathValidator.ToAsciiLowerKey(normalized), out IReadOnlyList<OpcRelationship>? rels))
             return rels;
         return [];
     }
@@ -119,7 +119,7 @@ public sealed class OpcPackageReader : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         string normalized = ZipPathValidator.NormalizeOpcPartPath(partPath, _options.Limits, stripLeadingSlash: true);
-        return _partsByCaseKey.ContainsKey(ZipPathValidator.ToAsciiLowerKey(normalized));
+        return _partsByCaseKey.ContainsKey(XmlZipPathValidator.ToAsciiLowerKey(normalized));
     }
 
     /// <summary>Opens a bounded runtime-counting stream for the specified OPC part.</summary>
@@ -143,7 +143,7 @@ public sealed class OpcPackageReader : IDisposable
         if (string.IsNullOrEmpty(partPath))
             return null;
         string normalized = ZipPathValidator.NormalizeOpcPartPath(partPath, _options.Limits, stripLeadingSlash: true);
-        if (!_partsByCaseKey.TryGetValue(ZipPathValidator.ToAsciiLowerKey(normalized), out XmlZipEntryInfo? entry))
+        if (!_partsByCaseKey.TryGetValue(XmlZipPathValidator.ToAsciiLowerKey(normalized), out XmlZipEntryInfo? entry))
             return null;
         return _zip.ReadEntryBytesCore(entry);
     }
@@ -179,7 +179,7 @@ public sealed class OpcPackageReader : IDisposable
     private XmlZipEntryInfo ResolvePartEntry(string partPath)
     {
         string normalized = ZipPathValidator.NormalizeOpcPartPath(partPath, _options.Limits, stripLeadingSlash: true);
-        if (!_partsByCaseKey.TryGetValue(ZipPathValidator.ToAsciiLowerKey(normalized), out XmlZipEntryInfo? entry))
+        if (!_partsByCaseKey.TryGetValue(XmlZipPathValidator.ToAsciiLowerKey(normalized), out XmlZipEntryInfo? entry))
             throw new XmlZipPackageException(XmlZipPackageFailureKind.EntryNotFound, $"OPC part '{normalized}' was not found.", normalized);
         return entry;
     }
