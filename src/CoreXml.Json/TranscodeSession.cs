@@ -14,6 +14,8 @@ internal abstract class TranscodeSession(XmlJsonTranscodeOptions options) : IDis
     private static readonly SearchValues<byte> Delimiters = SearchValues.Create("\"':,<>/;]} \r\n\t"u8);
 
     private const int Block = 16 * 1024;
+    private const int FastBlock = 64 * 1024;
+    private const int FlushThreshold = 16 * 1024;
     private int LookaheadLimit => Options.MaxTokenBytes + Block;
 
     protected virtual bool CanFinishToken(ReadOnlySpan<byte> pending, int copied) =>
@@ -47,40 +49,98 @@ internal abstract class TranscodeSession(XmlJsonTranscodeOptions options) : IDis
         using var pending = new ByteStore(limit);
         long total = 0;
         int retryAt = 0;
+        bool hasPendingFlush = false;
+        bool hasBuffered = false;
+        ReadResult bufferedResult = default;
         while (true)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            ReadResult result = await source.ReadAsync(cancellationToken).ConfigureAwait(false);
+            ReadResult result;
+            if (hasBuffered)
+            {
+                result = bufferedResult;
+                bufferedResult = default;
+                hasBuffered = false;
+            }
+            else
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                result = await source.ReadAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             ReadOnlySequence<byte> input = result.Buffer;
-            int copied = 0;
-            bool final;
+            int advanced = 0;
+            bool final = false;
+            bool usedFastPath = false;
             try
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (result.IsCanceled) throw new OperationCanceledException(cancellationToken);
                 if (input.Length > Options.MaxDocumentBytes - total)
                     throw new InvalidDataException("Document too large.");
-                int count = (int)Math.Min(input.Length, Math.Min(Block, limit - pending.Length));
-                if (count > 0)
+
+                if (pending.Length == 0 && !input.FirstSpan.IsEmpty)
                 {
-                    input.Slice(0, count).CopyTo(pending.GetSpan(count));
-                    pending.Advance(count);
-                    copied = count;
+                    usedFastPath = true;
+                    ReadOnlySpan<byte> first = input.FirstSpan;
+                    int take = Math.Min(first.Length, Math.Min(FastBlock, limit));
+                    if (result.IsCompleted && input.IsSingleSegment && take == first.Length)
+                    {
+                        Finish(first);
+                        advanced = first.Length;
+                        final = true;
+                    }
+                    else
+                    {
+                        ReadOnlySpan<byte> slice = first[..take];
+                        int consumed = Read(slice, final: false);
+                        if (consumed == take || (consumed > 0 && take < first.Length))
+                        {
+                            advanced = consumed;
+                            retryAt = 0;
+                        }
+                        else
+                        {
+                            int rem = take - consumed;
+                            slice[consumed..].CopyTo(pending.GetSpan(rem));
+                            pending.Advance(rem);
+                            advanced = take;
+                            if (pending.Length == limit)
+                                throw new InvalidDataException("Token exceeds its byte limit.");
+                            retryAt = consumed == 0 && pending.Length >= Block
+                                ? Math.Min(limit, pending.Length * 2) : 0;
+                        }
+                    }
                 }
-                total += copied;
-                final = result.IsCompleted && copied == input.Length;
+                else
+                {
+                    int count = (int)Math.Min(input.Length, Math.Min(Block, limit - pending.Length));
+                    if (count > 0)
+                    {
+                        input.Slice(0, count).CopyTo(pending.GetSpan(count));
+                        pending.Advance(count);
+                        advanced = count;
+                    }
+                    final = result.IsCompleted && advanced == input.Length;
+                }
+                total += advanced;
             }
             finally
             {
-                source.AdvanceTo(input.GetPosition(copied));
+                source.AdvanceTo(input.GetPosition(advanced));
             }
 
             if (final)
             {
-                Finish(pending.Written);
+                if (!usedFastPath)
+                    Finish(pending.Written);
             }
-            else
+            else if (usedFastPath)
             {
-                if (pending.Length < retryAt && !CanFinishToken(pending.Written, copied)) continue;
+                Flush();
+                hasPendingFlush = true;
+            }
+            else if (pending.Length >= retryAt || CanFinishToken(pending.Written, advanced))
+            {
                 int consumed = Read(pending.Written, final: false);
                 pending.RemovePrefix(consumed);
                 if (pending.Length == limit)
@@ -89,12 +149,37 @@ internal abstract class TranscodeSession(XmlJsonTranscodeOptions options) : IDis
                 retryAt = consumed == 0 && pending.Length >= Block
                     ? Math.Min(limit, pending.Length * 2) : 0;
                 Flush();
+                hasPendingFlush = true;
+            }
+
+            if (!final)
+            {
+                if (!hasPendingFlush)
+                    continue;
+
+                if (destination.CanGetUnflushedBytes)
+                {
+                    long unflushed = destination.UnflushedBytes;
+                    if (unflushed == 0)
+                    {
+                        hasPendingFlush = false;
+                        continue;
+                    }
+
+                    if (unflushed < FlushThreshold && source.TryRead(out ReadResult next))
+                    {
+                        bufferedResult = next;
+                        hasBuffered = true;
+                        continue;
+                    }
+                }
             }
 
             FlushResult flushed = await destination.FlushAsync(cancellationToken).ConfigureAwait(false);
             if (flushed.IsCanceled) throw new OperationCanceledException(cancellationToken);
             if (flushed.IsCompleted && !final) throw new IOException("The destination stopped reading.");
             if (final) return;
+            hasPendingFlush = false;
         }
     }
 
@@ -154,6 +239,7 @@ internal sealed class BoundedWriter(IBufferWriter<byte> output, long limit) : IB
 /// <summary>One reusable byte region. The logical limit is independent of array pool bucket size.</summary>
 internal sealed class ByteStore(int limit, Action<int>? onLengthChanged = null) : IBufferWriter<byte>, IDisposable
 {
+    private const int MaxRetainedBytes = 64 * 1024;
     private byte[]? _bytes;
     private int _highWaterMark;
     internal int Length { get; private set; }
@@ -197,7 +283,7 @@ internal sealed class ByteStore(int limit, Action<int>? onLengthChanged = null) 
 
     internal void Reset()
     {
-        if (_bytes is not null && _bytes.Length > 4096)
+        if (_bytes is not null && _bytes.Length > MaxRetainedBytes)
         {
             _highWaterMark = 0;
             SetLength(0);
@@ -213,6 +299,13 @@ internal sealed class ByteStore(int limit, Action<int>? onLengthChanged = null) 
         }
         _highWaterMark = 0;
         SetLength(0);
+    }
+
+    internal void Release()
+    {
+        _highWaterMark = 0;
+        SetLength(0);
+        Return();
     }
 
     public void Advance(int count)
