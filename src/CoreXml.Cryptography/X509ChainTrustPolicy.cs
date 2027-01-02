@@ -434,9 +434,9 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
         if (context.BuiltInAlgorithm is { } builtIn)
         {
             if (knownEntry is not null)
-                return XmlSignerKeyValidation.EvaluateBuiltInConstraints(knownEntry.RsaKeySize, knownEntry.EcdsaKeySize, knownEntry.EcdsaCurveOid, builtIn, context.KeyConstraints);
+                return XmlSignerKeyValidation.EvaluateBuiltInConstraints(knownEntry.RsaKeySize, knownEntry.EcdsaKeySize, knownEntry.EcdsaCurveOid, knownEntry.PublicKeyOid, knownEntry.RsaPssRestrictedHash, builtIn, context.KeyConstraints);
             if (cachedLeaf is not null)
-                return XmlSignerKeyValidation.EvaluateBuiltInConstraints(cachedLeaf.RsaKeySize, cachedLeaf.EcdsaKeySize, cachedLeaf.EcdsaCurveOid, builtIn, context.KeyConstraints);
+                return XmlSignerKeyValidation.EvaluateBuiltInConstraints(cachedLeaf.RsaKeySize, cachedLeaf.EcdsaKeySize, cachedLeaf.EcdsaCurveOid, cachedLeaf.PublicKeyOid, cachedLeaf.RsaPssRestrictedHash, builtIn, context.KeyConstraints);
         }
 
         return XmlSignerKeyValidation.EvaluateKeyConstraints(certificate, context);
@@ -450,9 +450,9 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
         LeafCacheEntry? cachedLeaf)
     {
         if (knownEntry is not null)
-            return XmlSignerKeyValidation.EvaluateLegacyBuiltInConstraints(knownEntry.RsaKeySize, knownEntry.EcdsaKeySize, knownEntry.EcdsaCurveOid, algorithm, minimumRsaKeySizeBits);
+            return XmlSignerKeyValidation.EvaluateLegacyBuiltInConstraints(knownEntry.RsaKeySize, knownEntry.EcdsaKeySize, knownEntry.EcdsaCurveOid, knownEntry.PublicKeyOid, knownEntry.RsaPssRestrictedHash, algorithm, minimumRsaKeySizeBits);
         if (cachedLeaf is not null)
-            return XmlSignerKeyValidation.EvaluateLegacyBuiltInConstraints(cachedLeaf.RsaKeySize, cachedLeaf.EcdsaKeySize, cachedLeaf.EcdsaCurveOid, algorithm, minimumRsaKeySizeBits);
+            return XmlSignerKeyValidation.EvaluateLegacyBuiltInConstraints(cachedLeaf.RsaKeySize, cachedLeaf.EcdsaKeySize, cachedLeaf.EcdsaCurveOid, cachedLeaf.PublicKeyOid, cachedLeaf.RsaPssRestrictedHash, algorithm, minimumRsaKeySizeBits);
 
         return XmlSignerKeyValidation.EvaluateLegacyKeyConstraints(certificate, algorithm, minimumRsaKeySizeBits);
     }
@@ -522,7 +522,7 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
 
             if (i > 0)
             {
-                using RSA? caRsa = elemCert.GetRSAPublicKey();
+                using RSA? caRsa = XmlSignatureCrypto.TryExtractRsaPublicKey(elemCert, out _);
                 if (caRsa is not null)
                 {
                     if (caRsa.KeySize < 2048)
@@ -881,12 +881,14 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
         public int RsaKeySize { get; }
         public int EcdsaKeySize { get; }
         public string? EcdsaCurveOid { get; }
+        public string? PublicKeyOid { get; }
+        public HashAlgorithmName? RsaPssRestrictedHash { get; }
 
         public KnownSignerEntry(X509Certificate2 certificate)
         {
             Certificate = certificate;
             SingleList = ImmutableArray.Create(certificate);
-            (RsaKeySize, EcdsaKeySize, EcdsaCurveOid) = XmlSignerKeyValidation.ExtractKeyInfo(certificate);
+            (RsaKeySize, EcdsaKeySize, EcdsaCurveOid, PublicKeyOid, RsaPssRestrictedHash) = XmlSignerKeyValidation.ExtractKeyInfo(certificate);
         }
 
         public XmlTrustDecision GetOrCreateTrustedDecision()
@@ -910,6 +912,8 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
         public int RsaKeySize { get; }
         public int EcdsaKeySize { get; }
         public string? EcdsaCurveOid { get; }
+        public string? PublicKeyOid { get; }
+        public HashAlgorithmName? RsaPssRestrictedHash { get; }
         public bool VerifiedByEvaluateSigner
         {
             get => Volatile.Read(ref _verifiedByEvaluateSigner);
@@ -920,7 +924,7 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
         {
             Certificate = certificate;
             SingleList = ImmutableArray.Create(certificate);
-            (RsaKeySize, EcdsaKeySize, EcdsaCurveOid) = XmlSignerKeyValidation.ExtractKeyInfo(certificate);
+            (RsaKeySize, EcdsaKeySize, EcdsaCurveOid, PublicKeyOid, RsaPssRestrictedHash) = XmlSignerKeyValidation.ExtractKeyInfo(certificate);
         }
 
         public XmlTrustDecision GetOrCreateTrustedDecision()

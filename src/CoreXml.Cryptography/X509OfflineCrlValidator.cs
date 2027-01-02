@@ -370,15 +370,25 @@ internal static class X509OfflineCrlValidator
         {
             case CrlSignatureKind.RsaPkcs1:
             {
+                if (!string.Equals(issuerCert.PublicKey.Oid?.Value, XmlSignatureCrypto.RsaPublicKeyOid, StringComparison.Ordinal))
+                    return false;
                 using RSA? rsa = issuerCert.GetRSAPublicKey();
-                if (rsa is null || rsa.KeySize < 2048)
+                if (rsa is null || rsa.KeySize < 2048 || signatureBytes.Length != (rsa.KeySize + 7) >> 3)
                     return false;
                 return rsa.VerifyData(tbsDer, signatureBytes, hashAlg, RSASignaturePadding.Pkcs1);
             }
             case CrlSignatureKind.RsaPss:
             {
-                using RSA? rsa = issuerCert.GetRSAPublicKey();
-                if (rsa is null || rsa.KeySize < 2048)
+                string? keyOid = issuerCert.PublicKey.Oid?.Value;
+                if (!string.Equals(keyOid, XmlSignatureCrypto.RsaPublicKeyOid, StringComparison.Ordinal) &&
+                    !string.Equals(keyOid, XmlSignatureCrypto.RsaPssPublicKeyOid, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+                using RSA? rsa = XmlSignatureCrypto.TryExtractRsaPublicKey(issuerCert, out HashAlgorithmName? pssRestrictedHash);
+                if (rsa is null || rsa.KeySize < 2048 || signatureBytes.Length != (rsa.KeySize + 7) >> 3)
+                    return false;
+                if (pssRestrictedHash is { } restricted && restricted != hashAlg)
                     return false;
                 return rsa.VerifyData(tbsDer, signatureBytes, hashAlg, RSASignaturePadding.Pss);
             }

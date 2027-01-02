@@ -290,6 +290,8 @@ public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy
                 matched.RsaKeySize,
                 matched.EcdsaKeySize,
                 matched.EcdsaCurveOid,
+                matched.PublicKeyOid,
+                matched.RsaPssRestrictedHash,
                 algorithm,
                 context.KeyConstraints);
             return constraintFailure ?? matched.GetOrCreateTrustedDecision();
@@ -362,6 +364,8 @@ public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy
             matched.RsaKeySize,
             matched.EcdsaKeySize,
             matched.EcdsaCurveOid,
+            matched.PublicKeyOid,
+            matched.RsaPssRestrictedHash,
             algorithm,
             minimumRsaKeySizeBits);
         return constraintFailure ?? matched.GetOrCreateTrustedDecision();
@@ -377,6 +381,8 @@ public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy
         public int RsaKeySize { get; }
         public int EcdsaKeySize { get; }
         public string? EcdsaCurveOid { get; }
+        public string? PublicKeyOid { get; }
+        public HashAlgorithmName? RsaPssRestrictedHash { get; }
         private XmlTrustDecision? _trustedDecision;
 
         public CachedCertEntry(X509Certificate2 certificate, bool requireDigitalSignatureKeyUsage)
@@ -386,7 +392,7 @@ public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy
             NotBeforeUtc = new DateTimeOffset(certificate.NotBefore.ToUniversalTime(), TimeSpan.Zero);
             NotAfterUtc = new DateTimeOffset(certificate.NotAfter.ToUniversalTime(), TimeSpan.Zero);
             KeyUsageAllowed = XmlSignerKeyValidation.IsKeyUsageAllowedForSigning(certificate, requireDigitalSignatureKeyUsage);
-            (RsaKeySize, EcdsaKeySize, EcdsaCurveOid) = XmlSignerKeyValidation.ExtractKeyInfo(certificate);
+            (RsaKeySize, EcdsaKeySize, EcdsaCurveOid, PublicKeyOid, RsaPssRestrictedHash) = XmlSignerKeyValidation.ExtractKeyInfo(certificate);
         }
 
         public XmlTrustDecision GetOrCreateTrustedDecision()
@@ -403,9 +409,10 @@ public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy
 
 internal static class XmlSignerKeyValidation
 {
-    internal static (int RsaKeySize, int EcdsaKeySize, string? EcdsaCurveOid) ExtractKeyInfo(X509Certificate2 certificate)
+    internal static (int RsaKeySize, int EcdsaKeySize, string? EcdsaCurveOid, string? PublicKeyOid, HashAlgorithmName? RsaPssRestrictedHash) ExtractKeyInfo(X509Certificate2 certificate)
     {
-        using RSA? rsa = certificate.GetRSAPublicKey();
+        string? publicKeyOid = certificate.PublicKey.Oid?.Value;
+        using RSA? rsa = XmlSignatureCrypto.TryExtractRsaPublicKey(certificate, out HashAlgorithmName? rsaPssRestrictedHash);
         int rsaKeySize = rsa is not null ? rsa.KeySize : -1;
 
         int ecdsaKeySize = -1;
@@ -418,7 +425,7 @@ internal static class XmlSignerKeyValidation
             ecdsaCurveOid = parameters.Curve.IsNamed ? parameters.Curve.Oid?.Value : null;
         }
 
-        return (rsaKeySize, ecdsaKeySize, ecdsaCurveOid);
+        return (rsaKeySize, ecdsaKeySize, ecdsaCurveOid, publicKeyOid, rsaPssRestrictedHash);
     }
 
     internal static bool IsKeyUsageAllowed(X509Certificate2 certificate, X509KeyUsageFlags requiredUsage, bool requireExtensionPresent)
@@ -467,13 +474,27 @@ internal static class XmlSignerKeyValidation
         int rsaKeySize,
         int ecdsaKeySize,
         string? ecdsaCurveOid,
+        string? publicKeyOid,
+        HashAlgorithmName? rsaPssRestrictedHash,
         XmlSignatureAlgorithm algorithm,
         XmlKeyConstraintPolicy keyConstraints)
     {
-        if (algorithm is XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512
-            or XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512)
+        if (algorithm is XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512)
         {
-            if (rsaKeySize < 0)
+            if (!string.Equals(publicKeyOid, XmlSignatureCrypto.RsaPublicKeyOid, StringComparison.Ordinal) || rsaKeySize < 0)
+                return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_TYPE_MISMATCH");
+            if (rsaKeySize < keyConstraints.MinimumRsaKeySizeBits)
+                return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_SIZE_TOO_SMALL");
+            return null;
+        }
+
+        if (algorithm is XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512)
+        {
+            bool oidCompatible = string.Equals(publicKeyOid, XmlSignatureCrypto.RsaPublicKeyOid, StringComparison.Ordinal) ||
+                string.Equals(publicKeyOid, XmlSignatureCrypto.RsaPssPublicKeyOid, StringComparison.Ordinal);
+            if (!oidCompatible || rsaKeySize < 0)
+                return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_TYPE_MISMATCH");
+            if (rsaPssRestrictedHash is { } restricted && restricted != XmlSignatureCrypto.GetHashAlgorithmName(algorithm))
                 return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_TYPE_MISMATCH");
             if (rsaKeySize < keyConstraints.MinimumRsaKeySizeBits)
                 return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_SIZE_TOO_SMALL");
@@ -482,7 +503,7 @@ internal static class XmlSignerKeyValidation
 
         if (algorithm is XmlSignatureAlgorithm.EcdsaSha256 or XmlSignatureAlgorithm.EcdsaSha384 or XmlSignatureAlgorithm.EcdsaSha512)
         {
-            if (ecdsaKeySize < 0)
+            if (!string.Equals(publicKeyOid, XmlSignatureCrypto.EccPublicKeyOid, StringComparison.Ordinal) || ecdsaKeySize < 0)
                 return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_TYPE_MISMATCH");
             if (!IsEcdsaCurveAllowed(ecdsaKeySize, ecdsaCurveOid, algorithm) ||
                 !keyConstraints.IsEcCurveAllowed(ecdsaCurveOid))
@@ -499,13 +520,27 @@ internal static class XmlSignerKeyValidation
         int rsaKeySize,
         int ecdsaKeySize,
         string? ecdsaCurveOid,
+        string? publicKeyOid,
+        HashAlgorithmName? rsaPssRestrictedHash,
         XmlSignatureAlgorithm algorithm,
         int minimumRsaKeySizeBits)
     {
-        if (algorithm is XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512
-            or XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512)
+        if (algorithm is XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512)
         {
-            if (rsaKeySize < 0)
+            if (!string.Equals(publicKeyOid, XmlSignatureCrypto.RsaPublicKeyOid, StringComparison.Ordinal) || rsaKeySize < 0)
+                return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_TYPE_MISMATCH");
+            if (rsaKeySize < minimumRsaKeySizeBits)
+                return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_SIZE_TOO_SMALL");
+            return null;
+        }
+
+        if (algorithm is XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512)
+        {
+            bool oidCompatible = string.Equals(publicKeyOid, XmlSignatureCrypto.RsaPublicKeyOid, StringComparison.Ordinal) ||
+                string.Equals(publicKeyOid, XmlSignatureCrypto.RsaPssPublicKeyOid, StringComparison.Ordinal);
+            if (!oidCompatible || rsaKeySize < 0)
+                return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_TYPE_MISMATCH");
+            if (rsaPssRestrictedHash is { } restricted && restricted != XmlSignatureCrypto.GetHashAlgorithmName(algorithm))
                 return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_TYPE_MISMATCH");
             if (rsaKeySize < minimumRsaKeySizeBits)
                 return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_SIZE_TOO_SMALL");
@@ -514,7 +549,7 @@ internal static class XmlSignerKeyValidation
 
         if (algorithm is XmlSignatureAlgorithm.EcdsaSha256 or XmlSignatureAlgorithm.EcdsaSha384 or XmlSignatureAlgorithm.EcdsaSha512)
         {
-            if (ecdsaKeySize < 0)
+            if (!string.Equals(publicKeyOid, XmlSignatureCrypto.EccPublicKeyOid, StringComparison.Ordinal) || ecdsaKeySize < 0)
                 return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_TYPE_MISMATCH");
             if (!IsEcdsaCurveAllowed(ecdsaKeySize, ecdsaCurveOid, algorithm))
                 return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_CURVE_MISMATCH");
@@ -530,8 +565,8 @@ internal static class XmlSignerKeyValidation
     {
         if (context.BuiltInAlgorithm is { } builtIn)
         {
-            (int rsaKeySize, int ecdsaKeySize, string? ecdsaCurveOid) = ExtractKeyInfo(certificate);
-            return EvaluateBuiltInConstraints(rsaKeySize, ecdsaKeySize, ecdsaCurveOid, builtIn, context.KeyConstraints);
+            (int rsaKeySize, int ecdsaKeySize, string? ecdsaCurveOid, string? publicKeyOid, HashAlgorithmName? rsaPssRestrictedHash) = ExtractKeyInfo(certificate);
+            return EvaluateBuiltInConstraints(rsaKeySize, ecdsaKeySize, ecdsaCurveOid, publicKeyOid, rsaPssRestrictedHash, builtIn, context.KeyConstraints);
         }
 
         if (context.Providers.TryGetSignatureProvider(context.AlgorithmUri, out IXmlSignatureAlgorithmProvider? provider) &&
@@ -552,8 +587,8 @@ internal static class XmlSignerKeyValidation
         XmlSignatureAlgorithm algorithm,
         int minimumRsaKeySizeBits)
     {
-        (int rsaKeySize, int ecdsaKeySize, string? ecdsaCurveOid) = ExtractKeyInfo(certificate);
-        return EvaluateLegacyBuiltInConstraints(rsaKeySize, ecdsaKeySize, ecdsaCurveOid, algorithm, minimumRsaKeySizeBits);
+        (int rsaKeySize, int ecdsaKeySize, string? ecdsaCurveOid, string? publicKeyOid, HashAlgorithmName? rsaPssRestrictedHash) = ExtractKeyInfo(certificate);
+        return EvaluateLegacyBuiltInConstraints(rsaKeySize, ecdsaKeySize, ecdsaCurveOid, publicKeyOid, rsaPssRestrictedHash, algorithm, minimumRsaKeySizeBits);
     }
 }
 

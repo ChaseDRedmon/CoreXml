@@ -514,45 +514,28 @@ public static class XadesTimestampCodec
         int minimumRsaKeySizeBits,
         IReadOnlyList<XmlEcCurve>? allowedEcCurves = null)
     {
+        if (!XmlSignatureCrypto.IsCertificateKeyCompatible(certificate, algorithm))
+            return false;
+
         try
         {
-            HashAlgorithmName hashAlg = XadesConstants.GetHashAlgorithmName(algorithm);
-            switch (algorithm)
+            if (XmlSignatureCrypto.IsRsaAlgorithm(algorithm))
+                return XmlSignatureCrypto.VerifyData(data, signatureBytes, algorithm, certificate, minimumRsaKeySizeBits);
+
+            if (XmlSignatureCrypto.IsEcdsaAlgorithm(algorithm))
             {
-                case XmlSignatureAlgorithm.RsaSha256:
-                case XmlSignatureAlgorithm.RsaSha384:
-                case XmlSignatureAlgorithm.RsaSha512:
-                {
-                    using RSA? rsa = certificate.GetRSAPublicKey();
-                    if (rsa is null || rsa.KeySize < minimumRsaKeySizeBits)
-                        return false;
-                    return rsa.VerifyData(data, signatureBytes, hashAlg, RSASignaturePadding.Pkcs1);
-                }
-                case XmlSignatureAlgorithm.RsaPssSha256:
-                case XmlSignatureAlgorithm.RsaPssSha384:
-                case XmlSignatureAlgorithm.RsaPssSha512:
-                {
-                    using RSA? rsa = certificate.GetRSAPublicKey();
-                    if (rsa is null || rsa.KeySize < minimumRsaKeySizeBits)
-                        return false;
-                    return rsa.VerifyData(data, signatureBytes, hashAlg, RSASignaturePadding.Pss);
-                }
-                case XmlSignatureAlgorithm.EcdsaSha256:
-                case XmlSignatureAlgorithm.EcdsaSha384:
-                case XmlSignatureAlgorithm.EcdsaSha512:
-                {
-                    using ECDsa? ecdsa = certificate.GetECDsaPublicKey();
-                    if (ecdsa is null || !IsMatchingEcdsaCurve(ecdsa, algorithm))
-                        return false;
-                    ECParameters ecParams = ecdsa.ExportParameters(includePrivateParameters: false);
-                    var keyPolicy = new XmlKeyConstraintPolicy(minimumRsaKeySizeBits, allowedEcCurves ?? XmlKeyConstraintPolicy.Default.AllowedEcCurves);
-                    if (!keyPolicy.IsEcCurveAllowed(ecParams.Curve.Oid?.Value))
-                        return false;
-                    return ecdsa.VerifyData(data, signatureBytes, hashAlg, DSASignatureFormat.Rfc3279DerSequence);
-                }
-                default:
+                HashAlgorithmName hashAlg = XadesConstants.GetHashAlgorithmName(algorithm);
+                using ECDsa? ecdsa = certificate.GetECDsaPublicKey();
+                if (ecdsa is null || !IsMatchingEcdsaCurve(ecdsa, algorithm))
                     return false;
+                ECParameters ecParams = ecdsa.ExportParameters(includePrivateParameters: false);
+                var keyPolicy = new XmlKeyConstraintPolicy(minimumRsaKeySizeBits, allowedEcCurves ?? XmlKeyConstraintPolicy.Default.AllowedEcCurves);
+                if (!keyPolicy.IsEcCurveAllowed(ecParams.Curve.Oid?.Value))
+                    return false;
+                return ecdsa.VerifyData(data, signatureBytes, hashAlg, DSASignatureFormat.Rfc3279DerSequence);
             }
+
+            return false;
         }
         catch (CryptographicException)
         {

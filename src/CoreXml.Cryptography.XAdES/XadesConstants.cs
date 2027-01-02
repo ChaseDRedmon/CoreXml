@@ -13,6 +13,9 @@ public static class XadesConstants
     /// <summary>W3C Exclusive XML Canonicalization 1.0 namespace URI (used for <c>ec:InclusiveNamespaces</c>).</summary>
     internal const string ExcC14nNamespace = "http://www.w3.org/2001/10/xml-exc-c14n#";
 
+    /// <summary>Namespace URI for <c>dsig-more:SignatureContext</c> signature method parameters.</summary>
+    internal const string XmlDsigMore2026Namespace = "http://www.w3.org/2026/08/xmldsig-more#";
+
     /// <summary>ETSI XAdES v1.3.2 namespace URI.</summary>
     public const string Xades132Namespace = "http://uri.etsi.org/01903/v1.3.2#";
 

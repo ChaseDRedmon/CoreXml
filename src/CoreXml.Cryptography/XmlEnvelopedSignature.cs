@@ -438,7 +438,7 @@ public static class XmlEnvelopedSignature
                         ? GetWholeDocumentUnsignedScope(extraction.RefC14nAlgorithm)
                         : SubtreeUnsignedScope;
                     int? verifiedRsaBits = null;
-                    using (RSA? verifiedRsa = verifiedCert!.GetRSAPublicKey())
+                    using (RSA? verifiedRsa = XmlSignatureCrypto.TryExtractRsaPublicKey(verifiedCert!, out _))
                     {
                         if (verifiedRsa is not null)
                             verifiedRsaBits = verifiedRsa.KeySize;

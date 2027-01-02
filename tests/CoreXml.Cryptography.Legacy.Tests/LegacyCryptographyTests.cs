@@ -1,4 +1,6 @@
+using System.Formats.Asn1;
 using System.Globalization;
+using System.Numerics;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -770,6 +772,136 @@ public sealed class LegacyCryptographyTests
             attr.ShouldNotBeNull();
             attr!.Stage.ShouldBe(XmlCryptoLifecycleStage.Active);
             attr.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
+        }
+    }
+
+    [Test]
+    public void Issue1571_LegacyRsaSha1_And_Stage2ClassicalProviders_RejectRsaPssSpkiCertificate()
+    {
+        using RSA key = RSA.Create(2048);
+        using X509Certificate2 pssSpkiCert = CreateRsaPssSpkiCert("CN=legacy-pss-spki.example.invalid", key);
+        pssSpkiCert.PublicKey.Oid.Value.ShouldBe("1.2.840.113549.1.1.10");
+
+        XmlSigningCredentials creds = XmlSigningCredentials.FromRsa(key, pssSpkiCert);
+        byte[] payload = "legacy-rfc4055-payload"u8.ToArray();
+#pragma warning disable CA5350 // Deliberate negative test verifying SHA-1 provider rejects PSS-only SPKI cert.
+        byte[] sha1Pkcs1Sig = key.SignData(payload, HashAlgorithmName.SHA1, RSASignaturePadding.Pkcs1);
+#pragma warning restore CA5350
+        byte[] sha256Pkcs1Sig = key.SignData(payload, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+
+        // XmlLegacyRsaSha1SignatureProvider (PKCS#1 v1.5 RSA-SHA1)
+        XmlLegacyRsaSha1SignatureProvider legacyProvider = XmlLegacyRsaSha1SignatureProvider.Default;
+        XmlTrustDecision legacyVerifyDecision = legacyProvider.ValidateVerificationKey(XmlLegacyAlgorithmUris.RsaSha1, pssSpkiCert, XmlKeyConstraintPolicy.Default);
+        legacyVerifyDecision.IsTrusted.ShouldBeFalse();
+        legacyVerifyDecision.DiagnosticCode.ShouldBe("CXML_TRUST_KEY_TYPE_MISMATCH");
+        legacyProvider.Verify(payload, sha1Pkcs1Sig, XmlLegacyAlgorithmUris.RsaSha1, pssSpkiCert).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+            legacyProvider.ValidateSigningKey(XmlLegacyAlgorithmUris.RsaSha1, creds, XmlKeyConstraintPolicy.Default))
+            .FailureCode.ShouldBe("CXML_SEC_KEY_TYPE_MISMATCH");
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+            legacyProvider.Sign(payload, XmlLegacyAlgorithmUris.RsaSha1, creds))
+            .FailureCode.ShouldBe("CXML_SEC_KEY_TYPE_MISMATCH");
+
+        // XmlStage2ClassicalSignatureProvider (PKCS#1 v1.5 Stage2RsaSha256 and Stage2EcdsaSha256)
+        XmlStage2ClassicalSignatureProvider stage2Provider = XmlStage2ClassicalSignatureProvider.Instance;
+        XmlTrustDecision stage2RsaDecision = stage2Provider.ValidateVerificationKey(XmlLegacyAlgorithmUris.Stage2RsaSha256, pssSpkiCert, XmlKeyConstraintPolicy.Default);
+        stage2RsaDecision.IsTrusted.ShouldBeFalse();
+        stage2RsaDecision.DiagnosticCode.ShouldBe("CXML_TRUST_KEY_TYPE_MISMATCH");
+        stage2Provider.Verify(payload, sha256Pkcs1Sig, XmlLegacyAlgorithmUris.Stage2RsaSha256, pssSpkiCert).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+            stage2Provider.ValidateSigningKey(XmlLegacyAlgorithmUris.Stage2RsaSha256, creds, XmlKeyConstraintPolicy.Default))
+            .FailureCode.ShouldBe("CXML_SEC_KEY_TYPE_MISMATCH");
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+            stage2Provider.Sign(payload, XmlLegacyAlgorithmUris.Stage2RsaSha256, creds))
+            .FailureCode.ShouldBe("CXML_SEC_KEY_TYPE_MISMATCH");
+
+        stage2Provider.ValidateVerificationKey(XmlLegacyAlgorithmUris.Stage2EcdsaSha256, pssSpkiCert, XmlKeyConstraintPolicy.Default)
+            .DiagnosticCode.ShouldBe("CXML_TRUST_KEY_TYPE_MISMATCH");
+        stage2Provider.Verify(payload, new byte[64], XmlLegacyAlgorithmUris.Stage2EcdsaSha256, pssSpkiCert).ShouldBeFalse();
+    }
+
+    private static X509Certificate2 CreateRsaPssSpkiCert(string subject, RSA key)
+    {
+        var ctx0 = new Asn1Tag(TagClass.ContextSpecific, 0, isConstructed: true);
+        var ctx3 = new Asn1Tag(TagClass.ContextSpecific, 3, isConstructed: true);
+        X500DistinguishedName dn = new(subject);
+        byte[] rsaPubKeyDer = key.ExportRSAPublicKey();
+
+        var tbsWriter = new AsnWriter(AsnEncodingRules.DER);
+        using (tbsWriter.PushSequence())
+        {
+            using (tbsWriter.PushSequence(ctx0))
+                tbsWriter.WriteInteger(2);
+            tbsWriter.WriteInteger(new BigInteger([0x15, 0x71, 0x20], isUnsigned: true, isBigEndian: true));
+            WriteRsaPssSha256AlgId(tbsWriter);
+            tbsWriter.WriteEncodedValue(dn.RawData);
+            using (tbsWriter.PushSequence())
+            {
+                tbsWriter.WriteUtcTime(BaseTime.AddDays(-1).ToUniversalTime());
+                tbsWriter.WriteUtcTime(BaseTime.AddDays(30).ToUniversalTime());
+            }
+            tbsWriter.WriteEncodedValue(dn.RawData);
+            using (tbsWriter.PushSequence())
+            {
+                using (tbsWriter.PushSequence())
+                    tbsWriter.WriteObjectIdentifier("1.2.840.113549.1.1.10");
+                tbsWriter.WriteBitString(rsaPubKeyDer, unusedBitCount: 0);
+            }
+            using (tbsWriter.PushSequence(ctx3))
+            using (tbsWriter.PushSequence())
+            {
+                var kuExt = new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true);
+                using (tbsWriter.PushSequence())
+                {
+                    tbsWriter.WriteObjectIdentifier(kuExt.Oid!.Value!);
+                    tbsWriter.WriteBoolean(true);
+                    tbsWriter.WriteOctetString(kuExt.RawData);
+                }
+            }
+        }
+
+        byte[] tbsDer = tbsWriter.Encode();
+        byte[] sig = key.SignData(tbsDer, HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
+
+        var certWriter = new AsnWriter(AsnEncodingRules.DER);
+        using (certWriter.PushSequence())
+        {
+            certWriter.WriteEncodedValue(tbsDer);
+            WriteRsaPssSha256AlgId(certWriter);
+            certWriter.WriteBitString(sig, unusedBitCount: 0);
+        }
+        return X509CertificateLoader.LoadCertificate(certWriter.Encode());
+    }
+
+    private static void WriteRsaPssSha256AlgId(AsnWriter writer)
+    {
+        var c0 = new Asn1Tag(TagClass.ContextSpecific, 0, isConstructed: true);
+        var c1 = new Asn1Tag(TagClass.ContextSpecific, 1, isConstructed: true);
+        var c2 = new Asn1Tag(TagClass.ContextSpecific, 2, isConstructed: true);
+        using (writer.PushSequence())
+        {
+            writer.WriteObjectIdentifier("1.2.840.113549.1.1.10");
+            using (writer.PushSequence())
+            {
+                using (writer.PushSequence(c0))
+                using (writer.PushSequence())
+                {
+                    writer.WriteObjectIdentifier("2.16.840.1.101.3.4.2.1");
+                    writer.WriteNull();
+                }
+                using (writer.PushSequence(c1))
+                using (writer.PushSequence())
+                {
+                    writer.WriteObjectIdentifier("1.2.840.113549.1.1.8");
+                    using (writer.PushSequence())
+                    {
+                        writer.WriteObjectIdentifier("2.16.840.1.101.3.4.2.1");
+                        writer.WriteNull();
+                    }
+                }
+                using (writer.PushSequence(c2))
+                    writer.WriteInteger(32);
+            }
         }
     }
 }

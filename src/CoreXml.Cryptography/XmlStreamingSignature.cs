@@ -1665,7 +1665,7 @@ public static class XmlStreamingSignature
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_SIGNATURE_INVALID");
 
             int? verifiedRsaBits = null;
-            using (RSA? verifiedRsa = resolvedCert!.GetRSAPublicKey())
+            using (RSA? verifiedRsa = XmlSignatureCrypto.TryExtractRsaPublicKey(resolvedCert!, out _))
             {
                 if (verifiedRsa is not null)
                     verifiedRsaBits = verifiedRsa.KeySize;
