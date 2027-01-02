@@ -548,6 +548,32 @@ public static class As4MessageProtector
         DateTimeOffset expiresUtc,
         As4Limits limits)
     {
+        using var buffer = new XmlPooledBufferWriter(2048 + bodyInnerXmlUtf8.Length);
+        WriteSoap12EnvelopeUtf8(
+            buffer,
+            messaging,
+            bodyInnerXmlUtf8,
+            bodyWsuId,
+            includeSecurityHeader,
+            timestampWsuId,
+            createdUtc,
+            expiresUtc,
+            limits);
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    internal static void WriteSoap12EnvelopeUtf8(
+        IBufferWriter<byte> destination,
+        EbMs3Messaging messaging,
+        ReadOnlySpan<byte> bodyInnerXmlUtf8,
+        string bodyWsuId,
+        bool includeSecurityHeader,
+        string? timestampWsuId,
+        DateTimeOffset createdUtc,
+        DateTimeOffset expiresUtc,
+        As4Limits limits)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
         if (!bodyInnerXmlUtf8.IsEmpty)
         {
             if (bodyInnerXmlUtf8.Length > limits.MaxEnvelopeBytes)
@@ -555,7 +581,6 @@ public static class As4MessageProtector
             ValidateBodyInnerXml(bodyInnerXmlUtf8, limits);
         }
 
-        using var buffer = new XmlPooledBufferWriter(2048 + bodyInnerXmlUtf8.Length);
         var writerOptions = new XmlWriterOptions
         {
             NamespaceMode = true,
@@ -568,7 +593,7 @@ public static class As4MessageProtector
 
         try
         {
-            using var writer = new Utf8XmlWriter(buffer, writerOptions);
+            using var writer = new Utf8XmlWriter(destination, writerOptions);
             writer.StartElement("s:Envelope");
             writer.Attribute("xmlns:s", As4Namespaces.Soap12);
             writer.Attribute("xmlns:wsu", As4Namespaces.Wsu);
@@ -632,8 +657,6 @@ public static class As4MessageProtector
         {
             throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_INVALID_BODY_XML", ex);
         }
-
-        return buffer.WrittenSpan.ToArray();
     }
 
     private static void ValidateBodyInnerXml(ReadOnlySpan<byte> xmlUtf8, As4Limits limits)

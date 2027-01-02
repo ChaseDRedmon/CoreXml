@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using CoreXml.Cryptography;
@@ -69,7 +70,7 @@ internal static class As4ReceiptSignatureHelper
                 ])));
         }
 
-        byte[] signedInfoUtf8;
+        using var signedInfoBuffer = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true);
         byte[] canonicalSignedInfo;
         try
         {
@@ -90,9 +91,9 @@ internal static class As4ReceiptSignatureHelper
                 refs.Add(("#" + targets[i].WsuId, Convert.ToBase64String(digest)));
             }
 
-            signedInfoUtf8 = BuildSignedInfoUtf8(c14nAlgUri, sigAlgUri, digestAlgUri, refs, limits);
+            WriteSignedInfoUtf8(signedInfoBuffer, c14nAlgUri, sigAlgUri, digestAlgUri, refs, limits);
             canonicalSignedInfo = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(
-                signedInfoUtf8,
+                signedInfoBuffer.WrittenSpan,
                 new XmlCanonicalizationOptions
                 {
                     Algorithm = pMode.CanonicalizationAlgorithm,
@@ -126,8 +127,9 @@ internal static class As4ReceiptSignatureHelper
         {
             sigBytes = SignBytes(canonicalSignedInfo, sigAlg, credentials, profile, customProvider);
         }
-        byte[] sigXml = BuildSignatureElementUtf8(signedInfoUtf8, sigBytes, credentials.Certificate, limits);
-        return As4MessageProtector.SpliceIntoWsseSecurity(soapEnvelopeUtf8, sigXml, limits);
+        using var sigXmlBuffer = new XmlPooledBufferWriter(1024 + signedInfoBuffer.WrittenCount, zeroBuffersOnDispose: true);
+        WriteSignatureElementUtf8(sigXmlBuffer, signedInfoBuffer.WrittenSpan, sigBytes, credentials.Certificate, limits);
+        return As4MessageProtector.SpliceIntoWsseSecurity(soapEnvelopeUtf8, sigXmlBuffer.WrittenSpan, limits);
     }
 
     internal static (
@@ -448,14 +450,14 @@ internal static class As4ReceiptSignatureHelper
     private static bool IsCertificateKeyCompatibleWithBuiltInAlgorithm(X509Certificate2 cert, XmlSignatureAlgorithm algorithm) =>
         XmlSignatureCrypto.IsCertificateKeyCompatible(cert, algorithm);
 
-    private static byte[] BuildSignedInfoUtf8(
+    private static void WriteSignedInfoUtf8(
+        IBufferWriter<byte> destination,
         string c14nUri,
         string sigAlgUri,
         string digestAlgUri,
         List<(string Uri, string DigestB64)> refs,
         As4Limits limits)
     {
-        using var buffer = new XmlPooledBufferWriter(1024);
         var opts = new XmlWriterOptions
         {
             NamespaceMode = true,
@@ -464,46 +466,47 @@ internal static class As4ReceiptSignatureHelper
             MaxNameLength = 256,
             MaxDocumentBytes = limits.MaxEnvelopeBytes,
         };
-        using (var w = new Utf8XmlWriter(buffer, opts))
-        {
-            w.StartElement("ds:SignedInfo");
-            w.Attribute("xmlns:ds", As4Namespaces.XmlDsig);
+        using var w = new Utf8XmlWriter(destination, opts);
+        w.StartElement("ds:SignedInfo");
+        w.Attribute("xmlns:ds", As4Namespaces.XmlDsig);
 
-            w.StartElement("ds:CanonicalizationMethod");
+        w.StartElement("ds:CanonicalizationMethod");
+        w.Attribute("Algorithm", c14nUri);
+        w.EndElement();
+
+        w.StartElement("ds:SignatureMethod");
+        w.Attribute("Algorithm", sigAlgUri);
+        w.EndElement();
+
+        for (int i = 0; i < refs.Count; i++)
+        {
+            w.StartElement("ds:Reference");
+            w.Attribute("URI", refs[i].Uri);
+            w.StartElement("ds:Transforms");
+            w.StartElement("ds:Transform");
             w.Attribute("Algorithm", c14nUri);
             w.EndElement();
-
-            w.StartElement("ds:SignatureMethod");
-            w.Attribute("Algorithm", sigAlgUri);
             w.EndElement();
-
-            for (int i = 0; i < refs.Count; i++)
-            {
-                w.StartElement("ds:Reference");
-                w.Attribute("URI", refs[i].Uri);
-                w.StartElement("ds:Transforms");
-                w.StartElement("ds:Transform");
-                w.Attribute("Algorithm", c14nUri);
-                w.EndElement();
-                w.EndElement();
-                w.StartElement("ds:DigestMethod");
-                w.Attribute("Algorithm", digestAlgUri);
-                w.EndElement();
-                w.StartElement("ds:DigestValue");
-                w.Text(refs[i].DigestB64);
-                w.EndElement();
-                w.EndElement();
-            }
-
+            w.StartElement("ds:DigestMethod");
+            w.Attribute("Algorithm", digestAlgUri);
             w.EndElement();
-            w.Complete();
+            w.StartElement("ds:DigestValue");
+            w.Text(refs[i].DigestB64);
+            w.EndElement();
+            w.EndElement();
         }
-        return buffer.WrittenSpan.ToArray();
+
+        w.EndElement();
+        w.Complete();
     }
 
-    private static byte[] BuildSignatureElementUtf8(byte[] signedInfoUtf8, byte[] sigBytes, X509Certificate2? cert, As4Limits limits)
+    private static void WriteSignatureElementUtf8(
+        IBufferWriter<byte> destination,
+        ReadOnlySpan<byte> signedInfoUtf8,
+        ReadOnlySpan<byte> sigBytes,
+        X509Certificate2? cert,
+        As4Limits limits)
     {
-        using var buffer = new XmlPooledBufferWriter(1024 + signedInfoUtf8.Length);
         var opts = new XmlWriterOptions
         {
             NamespaceMode = true,
@@ -512,28 +515,25 @@ internal static class As4ReceiptSignatureHelper
             MaxNameLength = 256,
             MaxDocumentBytes = limits.MaxEnvelopeBytes,
         };
-        using (var w = new Utf8XmlWriter(buffer, opts))
+        using var w = new Utf8XmlWriter(destination, opts);
+        w.StartElement("ds:Signature");
+        w.Attribute("xmlns:ds", As4Namespaces.XmlDsig);
+        w.WriteRawUtf8(signedInfoUtf8);
+        w.StartElement("ds:SignatureValue");
+        w.Base64Value(sigBytes);
+        w.EndElement();
+        if (cert is not null)
         {
-            w.StartElement("ds:Signature");
-            w.Attribute("xmlns:ds", As4Namespaces.XmlDsig);
-            w.WriteRawUtf8(signedInfoUtf8);
-            w.StartElement("ds:SignatureValue");
-            w.Text(Convert.ToBase64String(sigBytes));
+            w.StartElement("ds:KeyInfo");
+            w.StartElement("ds:X509Data");
+            w.StartElement("ds:X509Certificate");
+            w.Base64Value(cert.RawDataMemory.Span);
             w.EndElement();
-            if (cert is not null)
-            {
-                w.StartElement("ds:KeyInfo");
-                w.StartElement("ds:X509Data");
-                w.StartElement("ds:X509Certificate");
-                w.Text(Convert.ToBase64String(cert.RawData));
-                w.EndElement();
-                w.EndElement();
-                w.EndElement();
-            }
             w.EndElement();
-            w.Complete();
+            w.EndElement();
         }
-        return buffer.WrittenSpan.ToArray();
+        w.EndElement();
+        w.Complete();
     }
 
     private static byte[] SignBytes(

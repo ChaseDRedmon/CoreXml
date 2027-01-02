@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.IO.Compression;
 using CoreXml.Cryptography;
@@ -94,7 +95,9 @@ public static class AsicContainerWriter
             : AsicConstants.AsicEMediaType;
 
         // Build manifest XML for ASiC-E and detached resource list in deterministic order.
-        byte[]? manifestBytes = null;
+        using XmlPooledBufferWriter? manifestBuffer = effective.Kind == AsicContainerKind.AsicE
+            ? new XmlPooledBufferWriter(Math.Max(512, entries.Count * 128 + 256), zeroBuffersOnDispose: true)
+            : null;
         var resources = new List<XmlDetachedResource>(effective.Kind == AsicContainerKind.AsicE ? entries.Count + 1 : 1);
         for (int i = 0; i < entries.Count; i++)
         {
@@ -103,11 +106,14 @@ public static class AsicContainerWriter
             resources.Add(XmlDetachedResource.FromBinary(uri, entry.Content));
         }
 
-        if (effective.Kind == AsicContainerKind.AsicE)
+        if (manifestBuffer is not null)
+            AsicManifestCodec.WriteManifest(manifestBuffer, entries, mediaType, limits);
+
+        using IMemoryOwner<byte>? manifestLease = manifestBuffer?.LeaseWrittenMemory();
+        if (manifestLease is not null)
         {
-            manifestBytes = AsicManifestCodec.WriteManifest(entries, mediaType, limits);
             string manifestUri = AsicUriCodec.EncodeEntryPathToReferenceUri(AsicConstants.ManifestEntryPath, limits.MaxPathLength);
-            resources.Add(XmlDetachedResource.FromBinary(manifestUri, manifestBytes));
+            resources.Add(XmlDetachedResource.FromBinary(manifestUri, manifestLease.Memory));
         }
 
         // Compute XAdES detached signature covering all payload entries (and META-INF/manifest.xml for ASiC-E).
@@ -131,10 +137,10 @@ public static class AsicContainerWriter
             Limits = limits.ToXadesLimits() with { MaxDetachedPayloadBytes = limits.MaxEntryBytes },
         };
 
-        byte[] signatureXml;
+        using var signatureBuffer = new XmlPooledBufferWriter(4096, zeroBuffersOnDispose: true);
         try
         {
-            signatureXml = await XadesSigner.SignDetachedAsync(resources, credentials, xadesOptions, cancellationToken).ConfigureAwait(false);
+            await XadesSigner.SignDetachedAsync(signatureBuffer, resources, credentials, xadesOptions, cancellationToken).ConfigureAwait(false);
         }
         catch (XmlSecurityException ex)
         {
@@ -144,7 +150,8 @@ public static class AsicContainerWriter
             throw new AsicException(kind, ex.FailureCode, ex.Message, sigEntryPath, ex);
         }
 
-        byte[] wrappedSignaturesXml = AsicSignaturesXmlCodec.WrapSignatures([signatureXml], limits);
+        using var wrappedSignaturesBuffer = new XmlPooledBufferWriter(signatureBuffer.WrittenCount + 256, zeroBuffersOnDispose: true);
+        AsicSignaturesXmlCodec.WrapSignatures(wrappedSignaturesBuffer, signatureBuffer.WrittenSpan, limits);
 
         // Emit container via CoreXml.Packaging.Zip.
         try
@@ -160,10 +167,10 @@ public static class AsicContainerWriter
                 zipWriter.AddEntry(entry.Path, entry.Content.Span, level);
             }
 
-            if (manifestBytes is not null)
-                zipWriter.AddEntry(AsicConstants.ManifestEntryPath, manifestBytes, effective.CompressionLevel);
+            if (manifestBuffer is not null)
+                zipWriter.AddEntry(AsicConstants.ManifestEntryPath, manifestBuffer.WrittenSpan, effective.CompressionLevel);
 
-            zipWriter.AddEntry(sigEntryPath, wrappedSignaturesXml, effective.CompressionLevel);
+            zipWriter.AddEntry(sigEntryPath, wrappedSignaturesBuffer.WrittenSpan, effective.CompressionLevel);
             zipWriter.Finish();
         }
         catch (XmlZipPackageException ex)

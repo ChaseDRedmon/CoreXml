@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
 using CoreXml.Cryptography;
@@ -18,9 +19,18 @@ public static class Saml2ProtocolSerializer
     public static byte[] WriteAuthnRequest(Saml2AuthnRequest request, Saml2Limits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(request);
-        Saml2Limits effective = limits ?? Saml2Limits.Default;
         using var buffer = new XmlPooledBufferWriter(1024);
-        using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
+        WriteAuthnRequest(buffer, request, limits);
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Writes a <see cref="Saml2AuthnRequest"/> as UTF-8 XML into <paramref name="destination"/>.</summary>
+    public static void WriteAuthnRequest(IBufferWriter<byte> destination, Saml2AuthnRequest request, Saml2Limits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(request);
+        Saml2Limits effective = limits ?? Saml2Limits.Default;
+        using var writer = new Utf8XmlWriter(destination, Saml2XmlScanner.CreateWriterOptions(effective));
         writer.StartElement("samlp:AuthnRequest");
         writer.Attribute("xmlns:samlp", Saml2Constants.ProtocolNamespace);
         writer.Attribute("xmlns:saml", Saml2Constants.AssertionNamespace);
@@ -51,16 +61,25 @@ public static class Saml2ProtocolSerializer
         }
 
         writer.EndElement();
-        return buffer.WrittenSpan.ToArray();
+        writer.Complete();
     }
 
     /// <summary>Serializes a <see cref="Saml2Response"/> to UTF-8 XML bytes.</summary>
     public static byte[] WriteResponse(Saml2Response response, Saml2Limits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(response);
-        Saml2Limits effective = limits ?? Saml2Limits.Default;
         using var buffer = new XmlPooledBufferWriter(2048);
-        using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
+        WriteResponse(buffer, response, limits);
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Writes a <see cref="Saml2Response"/> as UTF-8 XML into <paramref name="destination"/>.</summary>
+    public static void WriteResponse(IBufferWriter<byte> destination, Saml2Response response, Saml2Limits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(response);
+        Saml2Limits effective = limits ?? Saml2Limits.Default;
+        using var writer = new Utf8XmlWriter(destination, Saml2XmlScanner.CreateWriterOptions(effective));
         writer.StartElement("samlp:Response");
         writer.Attribute("xmlns:samlp", Saml2Constants.ProtocolNamespace);
         writer.Attribute("xmlns:saml", Saml2Constants.AssertionNamespace);
@@ -84,16 +103,25 @@ public static class Saml2ProtocolSerializer
         }
 
         writer.EndElement();
-        return buffer.WrittenSpan.ToArray();
+        writer.Complete();
     }
 
     /// <summary>Serializes a <see cref="Saml2LogoutRequest"/> to UTF-8 XML bytes.</summary>
     public static byte[] WriteLogoutRequest(Saml2LogoutRequest request, Saml2Limits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(request);
-        Saml2Limits effective = limits ?? Saml2Limits.Default;
         using var buffer = new XmlPooledBufferWriter(1024);
-        using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
+        WriteLogoutRequest(buffer, request, limits);
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Writes a <see cref="Saml2LogoutRequest"/> as UTF-8 XML into <paramref name="destination"/>.</summary>
+    public static void WriteLogoutRequest(IBufferWriter<byte> destination, Saml2LogoutRequest request, Saml2Limits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(request);
+        Saml2Limits effective = limits ?? Saml2Limits.Default;
+        using var writer = new Utf8XmlWriter(destination, Saml2XmlScanner.CreateWriterOptions(effective));
         writer.StartElement("samlp:LogoutRequest");
         writer.Attribute("xmlns:samlp", Saml2Constants.ProtocolNamespace);
         writer.Attribute("xmlns:saml", Saml2Constants.AssertionNamespace);
@@ -118,16 +146,25 @@ public static class Saml2ProtocolSerializer
         }
 
         writer.EndElement();
-        return buffer.WrittenSpan.ToArray();
+        writer.Complete();
     }
 
     /// <summary>Serializes a <see cref="Saml2LogoutResponse"/> to UTF-8 XML bytes.</summary>
     public static byte[] WriteLogoutResponse(Saml2LogoutResponse response, Saml2Limits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(response);
-        Saml2Limits effective = limits ?? Saml2Limits.Default;
         using var buffer = new XmlPooledBufferWriter(1024);
-        using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
+        WriteLogoutResponse(buffer, response, limits);
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Writes a <see cref="Saml2LogoutResponse"/> as UTF-8 XML into <paramref name="destination"/>.</summary>
+    public static void WriteLogoutResponse(IBufferWriter<byte> destination, Saml2LogoutResponse response, Saml2Limits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(response);
+        Saml2Limits effective = limits ?? Saml2Limits.Default;
+        using var writer = new Utf8XmlWriter(destination, Saml2XmlScanner.CreateWriterOptions(effective));
         writer.StartElement("samlp:LogoutResponse");
         writer.Attribute("xmlns:samlp", Saml2Constants.ProtocolNamespace);
         writer.Attribute("xmlns:saml", Saml2Constants.AssertionNamespace);
@@ -145,18 +182,27 @@ public static class Saml2ProtocolSerializer
         WriteStatus(writer, response.Status);
 
         writer.EndElement();
-        return buffer.WrittenSpan.ToArray();
+        writer.Complete();
     }
 
     /// <summary>Serializes a standalone <see cref="Saml2Assertion"/> to UTF-8 XML bytes.</summary>
     public static byte[] WriteAssertion(Saml2Assertion assertion, Saml2Limits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(assertion);
-        Saml2Limits effective = limits ?? Saml2Limits.Default;
         using var buffer = new XmlPooledBufferWriter(1536);
-        using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
-        WriteAssertionCore(writer, assertion, declareNamespaces: true);
+        WriteAssertion(buffer, assertion, limits);
         return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Writes a standalone <see cref="Saml2Assertion"/> as UTF-8 XML into <paramref name="destination"/>.</summary>
+    public static void WriteAssertion(IBufferWriter<byte> destination, Saml2Assertion assertion, Saml2Limits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(assertion);
+        Saml2Limits effective = limits ?? Saml2Limits.Default;
+        using var writer = new Utf8XmlWriter(destination, Saml2XmlScanner.CreateWriterOptions(effective));
+        WriteAssertionCore(writer, assertion, declareNamespaces: true);
+        writer.Complete();
     }
 
     /// <summary>Parses a <see cref="Saml2AuthnRequest"/> with strict comment/PI-injection and duplicate-ID enforcement.</summary>

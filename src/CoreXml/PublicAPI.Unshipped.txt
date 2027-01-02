@@ -9,6 +9,7 @@ CoreXml.Mtom.XmlMultipartContentType.Start.get -> string?
 CoreXml.Mtom.XmlMultipartContentType.StartInfo.get -> string?
 CoreXml.Mtom.XmlMultipartContentType.TryGetNormalizedStartContentId(out string? contentId) -> bool
 CoreXml.Mtom.XmlMultipartContentType.Type.get -> string?
+CoreXml.Mtom.XmlMultipartReader.XmlMultipartReader(System.ReadOnlyMemory<byte> input, string! boundary, CoreXml.Mtom.XmlMultipartReaderOptions? options = null) -> void
 CoreXml.Mtom.XmlMultipartTransferEncoding
 CoreXml.Mtom.XmlMultipartTransferEncoding.Base64 = 3 -> CoreXml.Mtom.XmlMultipartTransferEncoding
 CoreXml.Mtom.XmlMultipartTransferEncoding.Binary = 0 -> CoreXml.Mtom.XmlMultipartTransferEncoding
@@ -99,6 +100,9 @@ CoreXml.XmlPooledBufferWriter.MaxBytesExceeded.get -> bool
 CoreXml.XmlPooledBufferWriter.TryReadFrom(System.IO.Stream! stream, System.Threading.CancellationToken cancellationToken) -> bool
 CoreXml.XmlPooledBufferWriter.WriteStrictUtf8(System.ReadOnlySpan<char> chars, int maxBytes = 2147483647) -> int
 CoreXml.XmlProcessingFailureKind.UnsupportedXmlVersion = 7 -> CoreXml.XmlProcessingFailureKind
+CoreXml.XmlSerializerOptions.CreateEventReader(System.ReadOnlyMemory<byte> input) -> CoreXml.CoreXmlReader!
+CoreXml.XmlSerializerOptions.CreateReader(System.ReadOnlyMemory<byte> input) -> CoreXml.CoreXmlReader!
+CoreXml.XmlSerializerOptions.ValidateInternalDtd(System.ReadOnlyMemory<byte> input) -> CoreXml.XmlDtdValidationResult!
 CoreXml.XmlStreamBufferWriter.Abort() -> void
 CoreXml.XmlStreamBufferWriter.IsAborted.get -> bool
 CoreXml.XmlTelemetry
@@ -112,6 +116,7 @@ static CoreXml.Internal.FastConverterBridge.EndElementNodeBudget(long previousSt
 static CoreXml.Internal.FastConverterBridge.WriteCoreElementNode(CoreXml.CoreXmlWriter! writer, CoreXml.Nodes.XmlElementNode! value, string! localName, string! namespaceUri, int depth, CoreXml.XmlSerializerOptions! options) -> void
 static CoreXml.Internal.XmlCrc32.Compute(System.ReadOnlySpan<byte> data) -> uint
 static CoreXml.Internal.XmlCrc32.Update(uint crc, System.ReadOnlySpan<byte> data) -> uint
+static CoreXml.Mtom.XmlMtomPackageReader.Read(System.ReadOnlyMemory<byte> input, string! contentTypeHeader, CoreXml.Mtom.XmlXopLimits? limits = null) -> CoreXml.Mtom.XmlMtomPackageReader!
 static CoreXml.Mtom.XmlMultipartContentType.CreateBoundary(string! prefix = "corexml") -> string!
 static CoreXml.Mtom.XmlMultipartContentType.FormatMultipartRelated(string! boundary, string? type = null, string? startContentId = null, string? startInfo = null) -> string!
 static CoreXml.Mtom.XmlMultipartContentType.IsValidBoundary(string? boundary) -> bool
@@ -142,6 +147,11 @@ static CoreXml.XmlEncoding.TryParseXmlDeclarationVersion(System.ReadOnlySpan<byt
 static CoreXml.XmlEncoding.TryResolveTransportCharset(System.ReadOnlySpan<char> charset, out System.Text.Encoding? encoding, out CoreXml.XmlTransportCharsetKind kind) -> bool
 static CoreXml.XmlEncoding.ValidateUtf16Declaration(CoreXml.XmlDetectedEncoding detected, System.ReadOnlySpan<char> originalDeclaredEncoding, System.ReadOnlySpan<byte> transcodedUtf8) -> void
 static CoreXml.XmlPathConfinement.WalkConfinedFiles(string! canonicalRoot, System.Action<CoreXml.XmlConfinedFileEntry>! onFile, CoreXml.XmlDirectoryWalkOptions options = default(CoreXml.XmlDirectoryWalkOptions), System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> CoreXml.XmlPathConfinementResult
+static CoreXml.XmlScalar.TryParseInt32(System.ReadOnlySpan<byte> utf8Lexical, out int value) -> bool
+static CoreXml.XmlScalar.TryParseInt32(System.ReadOnlySpan<char> lexical, out int value) -> bool
+static CoreXml.XmlScalar.TryParseUInt32(System.ReadOnlySpan<byte> utf8Lexical, out uint value) -> bool
+static CoreXml.XmlScalar.TryParseUInt32(System.ReadOnlySpan<char> lexical, out uint value) -> bool
+static CoreXml.XmlSerializerOptions.IsValidRootType(System.Type? type) -> bool
 static CoreXml.XmlTelemetry.FormatFailureKind(CoreXml.XmlProcessingFailureKind failureKind) -> string!
 static CoreXml.XmlZeroingArrayPool.Return(byte[]! array) -> void
 static CoreXml.XmlZeroingArrayPool.Return(byte[]! array, System.Buffers.ArrayPool<byte>! pool) -> void

@@ -24,6 +24,10 @@ public static class WsRmHeaderCodec
     public static byte[] SerializeCreateSequence(WsRmCreateSequence value, WsRmLimits? limits = null)
         => SerializeWith(value, limits, static (w, v, l) => WriteCreateSequence(w, v, l));
 
+    /// <summary>Serializes a <c>CreateSequence</c> body element as UTF-8 XML into <paramref name="destination"/>.</summary>
+    public static void SerializeCreateSequence(IBufferWriter<byte> destination, WsRmCreateSequence value, WsRmLimits? limits = null)
+        => SerializeWith(destination, value, limits, static (w, v, l) => WriteCreateSequence(w, v, l));
+
     /// <summary>Writes a <c>CreateSequence</c> element into <paramref name="writer"/>.</summary>
     public static void WriteCreateSequence(Utf8XmlWriter writer, WsRmCreateSequence value, WsRmLimits? limits = null)
     {
@@ -63,6 +67,10 @@ public static class WsRmHeaderCodec
     /// <summary>Serializes a <c>CreateSequenceResponse</c> element to UTF-8 bytes.</summary>
     public static byte[] SerializeCreateSequenceResponse(WsRmCreateSequenceResponse value, WsRmLimits? limits = null)
         => SerializeWith(value, limits, static (w, v, l) => WriteCreateSequenceResponse(w, v, l));
+
+    /// <summary>Serializes a <c>CreateSequenceResponse</c> element as UTF-8 XML into <paramref name="destination"/>.</summary>
+    public static void SerializeCreateSequenceResponse(IBufferWriter<byte> destination, WsRmCreateSequenceResponse value, WsRmLimits? limits = null)
+        => SerializeWith(destination, value, limits, static (w, v, l) => WriteCreateSequenceResponse(w, v, l));
 
     /// <summary>Writes a <c>CreateSequenceResponse</c> element into <paramref name="writer"/>.</summary>
     public static void WriteCreateSequenceResponse(Utf8XmlWriter writer, WsRmCreateSequenceResponse value, WsRmLimits? limits = null)
@@ -104,6 +112,10 @@ public static class WsRmHeaderCodec
     public static byte[] SerializeSequence(WsRmSequenceHeader value, WsRmLimits? limits = null)
         => SerializeWith(value, limits, static (w, v, l) => WriteSequence(w, v, l));
 
+    /// <summary>Serializes a WS-RM <c>Sequence</c> header block as UTF-8 XML into <paramref name="destination"/>.</summary>
+    public static void SerializeSequence(IBufferWriter<byte> destination, WsRmSequenceHeader value, WsRmLimits? limits = null)
+        => SerializeWith(destination, value, limits, static (w, v, l) => WriteSequence(w, v, l));
+
     /// <summary>Writes a WS-RM <c>Sequence</c> header block into <paramref name="writer"/>.</summary>
     public static void WriteSequence(Utf8XmlWriter writer, WsRmSequenceHeader value, WsRmLimits? limits = null)
     {
@@ -135,6 +147,10 @@ public static class WsRmHeaderCodec
     /// <summary>Serializes a WS-RM <c>SequenceAcknowledgement</c> header block to UTF-8 bytes.</summary>
     public static byte[] SerializeSequenceAcknowledgement(WsRmSequenceAcknowledgement value, WsRmLimits? limits = null)
         => SerializeWith(value, limits, static (w, v, l) => WriteSequenceAcknowledgement(w, v, l));
+
+    /// <summary>Serializes a WS-RM <c>SequenceAcknowledgement</c> header block as UTF-8 XML into <paramref name="destination"/>.</summary>
+    public static void SerializeSequenceAcknowledgement(IBufferWriter<byte> destination, WsRmSequenceAcknowledgement value, WsRmLimits? limits = null)
+        => SerializeWith(destination, value, limits, static (w, v, l) => WriteSequenceAcknowledgement(w, v, l));
 
     /// <summary>Writes a WS-RM <c>SequenceAcknowledgement</c> header block into <paramref name="writer"/>.</summary>
     public static void WriteSequenceAcknowledgement(Utf8XmlWriter writer, WsRmSequenceAcknowledgement value, WsRmLimits? limits = null)
@@ -188,6 +204,10 @@ public static class WsRmHeaderCodec
     public static byte[] SerializeAckRequested(WsRmAckRequested value, WsRmLimits? limits = null)
         => SerializeWith(value, limits, static (w, v, l) => WriteAckRequested(w, v, l));
 
+    /// <summary>Serializes a WS-RM <c>AckRequested</c> header block as UTF-8 XML into <paramref name="destination"/>.</summary>
+    public static void SerializeAckRequested(IBufferWriter<byte> destination, WsRmAckRequested value, WsRmLimits? limits = null)
+        => SerializeWith(destination, value, limits, static (w, v, l) => WriteAckRequested(w, v, l));
+
     /// <summary>Writes a WS-RM <c>AckRequested</c> header block into <paramref name="writer"/>.</summary>
     public static void WriteAckRequested(Utf8XmlWriter writer, WsRmAckRequested value, WsRmLimits? limits = null)
     {
@@ -214,6 +234,10 @@ public static class WsRmHeaderCodec
     public static byte[] SerializeCloseSequence(WsRmCloseSequence value, WsRmLimits? limits = null)
         => SerializeWith(value, limits, static (w, v, l) => WriteCloseSequence(w, v, l));
 
+    /// <summary>Serializes a WS-RM <c>CloseSequence</c> element as UTF-8 XML into <paramref name="destination"/>.</summary>
+    public static void SerializeCloseSequence(IBufferWriter<byte> destination, WsRmCloseSequence value, WsRmLimits? limits = null)
+        => SerializeWith(destination, value, limits, static (w, v, l) => WriteCloseSequence(w, v, l));
+
     /// <summary>Writes a WS-RM <c>CloseSequence</c> element into <paramref name="writer"/>.</summary>
     public static void WriteCloseSequence(Utf8XmlWriter writer, WsRmCloseSequence value, WsRmLimits? limits = null)
     {
@@ -239,6 +263,10 @@ public static class WsRmHeaderCodec
     /// <summary>Serializes a WS-RM <c>TerminateSequence</c> element to UTF-8 bytes.</summary>
     public static byte[] SerializeTerminateSequence(WsRmTerminateSequence value, WsRmLimits? limits = null)
         => SerializeWith(value, limits, static (w, v, l) => WriteTerminateSequence(w, v, l));
+
+    /// <summary>Serializes a WS-RM <c>TerminateSequence</c> element as UTF-8 XML into <paramref name="destination"/>.</summary>
+    public static void SerializeTerminateSequence(IBufferWriter<byte> destination, WsRmTerminateSequence value, WsRmLimits? limits = null)
+        => SerializeWith(destination, value, limits, static (w, v, l) => WriteTerminateSequence(w, v, l));
 
     /// <summary>Writes a WS-RM <c>TerminateSequence</c> element into <paramref name="writer"/>.</summary>
     public static void WriteTerminateSequence(Utf8XmlWriter writer, WsRmTerminateSequence value, WsRmLimits? limits = null)
@@ -267,8 +295,18 @@ public static class WsRmHeaderCodec
     {
         ArgumentNullException.ThrowIfNull(headerSet);
         WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
-        ValidateHeaderSet(headerSet, effective);
         using var buffer = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true, maxBytes: effective.MaxHeaderBytes);
+        SerializeHeaderSet(buffer, headerSet, wrapInSoap12Header, effective);
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Serializes a <see cref="WsRmHeaderSet"/> optionally wrapped in a SOAP 1.2 <c>s:Header</c> element into <paramref name="destination"/>.</summary>
+    public static void SerializeHeaderSet(IBufferWriter<byte> destination, WsRmHeaderSet headerSet, bool wrapInSoap12Header = false, WsRmLimits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(headerSet);
+        WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
+        ValidateHeaderSet(headerSet, effective);
         var options = new XmlWriterOptions
         {
             NamespaceMode = true,
@@ -279,21 +317,19 @@ public static class WsRmHeaderCodec
         };
         try
         {
-            using (var writer = new Utf8XmlWriter(buffer, options))
+            using var writer = new Utf8XmlWriter(destination, options);
+            if (wrapInSoap12Header)
             {
-                if (wrapInSoap12Header)
-                {
-                    writer.StartElement("s:Header");
-                    writer.Attribute("xmlns:s", WsRmProtocol.Soap12Namespace);
-                }
-
-                WriteHeaderSetContents(writer, headerSet, effective);
-
-                if (wrapInSoap12Header)
-                    writer.EndElement();
-
-                writer.Complete();
+                writer.StartElement("s:Header");
+                writer.Attribute("xmlns:s", WsRmProtocol.Soap12Namespace);
             }
+
+            WriteHeaderSetContents(writer, headerSet, effective);
+
+            if (wrapInSoap12Header)
+                writer.EndElement();
+
+            writer.Complete();
         }
         catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
         {
@@ -303,8 +339,6 @@ public static class WsRmHeaderCodec
         {
             throw new WsRmException("Failed to serialize WS-RM header set.", WsRmFailureKind.InvalidMessage, ex);
         }
-
-        return buffer.WrittenSpan.ToArray();
     }
 
     /// <summary>Writes all populated WS-RM blocks in <paramref name="headerSet"/> into <paramref name="writer"/>.</summary>
@@ -390,6 +424,15 @@ public static class WsRmHeaderCodec
         ArgumentNullException.ThrowIfNull(value);
         WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
         using var buffer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true, maxBytes: effective.MaxHeaderBytes);
+        SerializeWith(buffer, value, effective, writeAction);
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    private static void SerializeWith<T>(IBufferWriter<byte> destination, T value, WsRmLimits? limits, Action<Utf8XmlWriter, T, WsRmLimits> writeAction)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(value);
+        WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
         var options = new XmlWriterOptions
         {
             NamespaceMode = true,
@@ -400,11 +443,9 @@ public static class WsRmHeaderCodec
         };
         try
         {
-            using (var writer = new Utf8XmlWriter(buffer, options))
-            {
-                writeAction(writer, value, effective);
-                writer.Complete();
-            }
+            using var writer = new Utf8XmlWriter(destination, options);
+            writeAction(writer, value, effective);
+            writer.Complete();
         }
         catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
         {
@@ -414,8 +455,6 @@ public static class WsRmHeaderCodec
         {
             throw new WsRmException("Failed to serialize WS-RM header.", WsRmFailureKind.InvalidMessage, ex);
         }
-
-        return buffer.WrittenSpan.ToArray();
     }
 
     private static void ValidateCreateSequence(WsRmCreateSequence value, WsRmLimits effective, out string? formattedExpires)

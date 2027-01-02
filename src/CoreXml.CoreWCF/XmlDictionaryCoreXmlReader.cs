@@ -334,7 +334,7 @@ namespace CoreXml.CoreWCF
 
         private static readonly SpanParser<bool> s_parseBoolean = static (span, _) =>
         {
-            if (XmlScalar.TryParseBoolean(span.Trim(" \t\r\n"), out bool value))
+            if (XmlScalar.TryParseBoolean(XmlWhitespace.Trim(span), out bool value))
                 return value;
             ThrowInvalidBooleanFormat();
             return false;

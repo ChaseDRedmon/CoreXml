@@ -1,1 +1,4 @@
 #nullable enable
+static CoreXml.CoreWCF.Security.WsTrustSerializer.SerializeRst(System.Buffers.IBufferWriter<byte>! destination, CoreXml.CoreWCF.Security.WsTrustRequestSecurityToken! request) -> void
+static CoreXml.CoreWCF.Security.WsTrustSerializer.SerializeRstr(System.Buffers.IBufferWriter<byte>! destination, CoreXml.CoreWCF.Security.WsTrustRequestSecurityTokenResponse! response) -> void
+static CoreXml.CoreWCF.Security.WsTrustSerializer.SerializeRstrCollection(System.Buffers.IBufferWriter<byte>! destination, CoreXml.CoreWCF.Security.WsTrustRequestSecurityTokenResponseCollection! collection) -> void

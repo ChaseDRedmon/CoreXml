@@ -18,6 +18,7 @@ namespace CoreXml.Cryptography.XAdES;
 public static class XadesSigner
 {
     private const int DefaultMaxWriteNameLength = 4096;
+    private static ReadOnlySpan<byte> XmlDsigNamespaceUtf8 => "http://www.w3.org/2000/09/xmldsig#"u8;
 
     /// <summary>
     /// Signs an XML payload using XAdES <see cref="XadesPackaging.Enveloped"/> or <see cref="XadesPackaging.Enveloping"/> packaging.
@@ -35,7 +36,27 @@ public static class XadesSigner
         if (effective.Packaging == XadesPackaging.Detached)
             throw new ArgumentException("Use SignDetachedAsync for detached XAdES signatures.", nameof(options));
 
-        return SignCoreAsync(xmlPayloadUtf8, detachedResources: null, credentials, effective, cancellationToken);
+        return SignCoreReturningBytesAsync(xmlPayloadUtf8, detachedResources: null, credentials, effective, cancellationToken);
+    }
+
+    /// <summary>
+    /// Signs an XML payload using XAdES <see cref="XadesPackaging.Enveloped"/> or <see cref="XadesPackaging.Enveloping"/> packaging,
+    /// writing the resulting UTF-8 XML directly into <paramref name="destination"/>.
+    /// </summary>
+    public static ValueTask SignAsync(
+        IBufferWriter<byte> destination,
+        ReadOnlyMemory<byte> xmlPayloadUtf8,
+        XmlSigningCredentials credentials,
+        XadesSigningOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(credentials);
+        XadesSigningOptions effective = options ?? new XadesSigningOptions();
+        if (effective.Packaging == XadesPackaging.Detached)
+            throw new ArgumentException("Use SignDetachedAsync for detached XAdES signatures.", nameof(options));
+
+        return SignCoreToBufferAsync(destination, xmlPayloadUtf8, detachedResources: null, credentials, effective, cancellationToken);
     }
 
     /// <summary>
@@ -49,28 +70,26 @@ public static class XadesSigner
         XadesSigningOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(referenceUri);
-        ArgumentNullException.ThrowIfNull(credentials);
-        if (referenceUri[0] == '#')
-            throw new ArgumentException("Detached reference URI cannot start with '#'.", nameof(referenceUri));
-        if (referenceUri.Length > 2048 || ContainsWhitespaceOrControl(referenceUri))
-            throw new ArgumentException("Detached reference URI must be <= 2048 chars without whitespace or control characters.", nameof(referenceUri));
-        if (content.IsEmpty)
-            throw new ArgumentException("Detached content cannot be empty.", nameof(content));
+        XmlDetachedResource detached = ValidateSingleDetachedResource(referenceUri, content, contentKind, credentials, options, out XadesSigningOptions effective);
+        return SignCoreReturningBytesAsync(xmlPayloadUtf8: ReadOnlyMemory<byte>.Empty, detachedResources: [detached], credentials, effective, cancellationToken);
+    }
 
-        XadesSigningOptions effective = options ?? new XadesSigningOptions { Packaging = XadesPackaging.Detached };
-        if (effective.Packaging != XadesPackaging.Detached)
-            throw new ArgumentException("Options.Packaging must be XadesPackaging.Detached for SignDetachedAsync.", nameof(options));
-
-        XmlDetachedResource detached = contentKind switch
-        {
-            XmlDetachedContentKind.BinaryOctets => XmlDetachedResource.FromBinary(referenceUri, content),
-            XmlDetachedContentKind.Base64Text => XmlDetachedResource.FromBase64(referenceUri, content),
-            XmlDetachedContentKind.CanonicalizedXml => XmlDetachedResource.FromXml(referenceUri, content),
-            _ => throw new ArgumentOutOfRangeException(nameof(contentKind), "Unsupported detached content kind."),
-        };
-
-        return SignCoreAsync(xmlPayloadUtf8: ReadOnlyMemory<byte>.Empty, detachedResources: [detached], credentials, effective, cancellationToken);
+    /// <summary>
+    /// Signs a caller-supplied detached resource (binary octets, Base64 text, or XML) using XAdES <see cref="XadesPackaging.Detached"/> packaging,
+    /// writing the resulting UTF-8 XML directly into <paramref name="destination"/>.
+    /// </summary>
+    public static ValueTask SignDetachedAsync(
+        IBufferWriter<byte> destination,
+        string referenceUri,
+        ReadOnlyMemory<byte> content,
+        XmlDetachedContentKind contentKind,
+        XmlSigningCredentials credentials,
+        XadesSigningOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        XmlDetachedResource detached = ValidateSingleDetachedResource(referenceUri, content, contentKind, credentials, options, out XadesSigningOptions effective);
+        return SignCoreToBufferAsync(destination, xmlPayloadUtf8: ReadOnlyMemory<byte>.Empty, detachedResources: [detached], credentials, effective, cancellationToken);
     }
 
     /// <summary>
@@ -95,7 +114,85 @@ public static class XadesSigner
 
         ValidateDetachedResourceList(resources, effective.Limits);
 
-        return SignCoreAsync(xmlPayloadUtf8: ReadOnlyMemory<byte>.Empty, resources, credentials, effective, cancellationToken);
+        return SignCoreReturningBytesAsync(xmlPayloadUtf8: ReadOnlyMemory<byte>.Empty, resources, credentials, effective, cancellationToken);
+    }
+
+    /// <summary>
+    /// Signs one or more caller-supplied detached resources (binary octets, Base64 text, or XML, including streaming sources)
+    /// using XAdES <see cref="XadesPackaging.Detached"/> packaging, writing the resulting UTF-8 XML directly into <paramref name="destination"/>.
+    /// </summary>
+    public static ValueTask SignDetachedAsync(
+        IBufferWriter<byte> destination,
+        IReadOnlyList<XmlDetachedResource> resources,
+        XmlSigningCredentials credentials,
+        XadesSigningOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(resources);
+        ArgumentNullException.ThrowIfNull(credentials);
+        if (resources.Count == 0)
+            throw new ArgumentException("At least one detached resource is required.", nameof(resources));
+
+        XadesSigningOptions effective = options ?? new XadesSigningOptions { Packaging = XadesPackaging.Detached };
+        if (effective.Packaging != XadesPackaging.Detached)
+            throw new ArgumentException("Options.Packaging must be XadesPackaging.Detached for SignDetachedAsync.", nameof(options));
+
+        ValidateDetachedResourceList(resources, effective.Limits);
+
+        return SignCoreToBufferAsync(destination, xmlPayloadUtf8: ReadOnlyMemory<byte>.Empty, resources, credentials, effective, cancellationToken);
+    }
+
+    private static XmlDetachedResource ValidateSingleDetachedResource(
+        string referenceUri,
+        ReadOnlyMemory<byte> content,
+        XmlDetachedContentKind contentKind,
+        XmlSigningCredentials credentials,
+        XadesSigningOptions? options,
+        out XadesSigningOptions effective)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(referenceUri);
+        ArgumentNullException.ThrowIfNull(credentials);
+        if (referenceUri[0] == '#')
+            throw new ArgumentException("Detached reference URI cannot start with '#'.", nameof(referenceUri));
+        if (referenceUri.Length > 2048 || ContainsWhitespaceOrControl(referenceUri))
+            throw new ArgumentException("Detached reference URI must be <= 2048 chars without whitespace or control characters.", nameof(referenceUri));
+        if (content.IsEmpty)
+            throw new ArgumentException("Detached content cannot be empty.", nameof(content));
+
+        effective = options ?? new XadesSigningOptions { Packaging = XadesPackaging.Detached };
+        if (effective.Packaging != XadesPackaging.Detached)
+            throw new ArgumentException("Options.Packaging must be XadesPackaging.Detached for SignDetachedAsync.", nameof(options));
+
+        return contentKind switch
+        {
+            XmlDetachedContentKind.BinaryOctets => XmlDetachedResource.FromBinary(referenceUri, content),
+            XmlDetachedContentKind.Base64Text => XmlDetachedResource.FromBase64(referenceUri, content),
+            XmlDetachedContentKind.CanonicalizedXml => XmlDetachedResource.FromXml(referenceUri, content),
+            _ => throw new ArgumentOutOfRangeException(nameof(contentKind), "Unsupported detached content kind."),
+        };
+    }
+
+    private static async ValueTask<byte[]> SignCoreReturningBytesAsync(
+        ReadOnlyMemory<byte> xmlPayloadUtf8,
+        IReadOnlyList<XmlDetachedResource>? detachedResources,
+        XmlSigningCredentials credentials,
+        XadesSigningOptions options,
+        CancellationToken cancellationToken)
+    {
+        byte[]? result = await SignCoreAsync(destination: null, xmlPayloadUtf8, detachedResources, credentials, options, cancellationToken).ConfigureAwait(false);
+        return result!;
+    }
+
+    private static async ValueTask SignCoreToBufferAsync(
+        IBufferWriter<byte> destination,
+        ReadOnlyMemory<byte> xmlPayloadUtf8,
+        IReadOnlyList<XmlDetachedResource>? detachedResources,
+        XmlSigningCredentials credentials,
+        XadesSigningOptions options,
+        CancellationToken cancellationToken)
+    {
+        _ = await SignCoreAsync(destination, xmlPayloadUtf8, detachedResources, credentials, options, cancellationToken).ConfigureAwait(false);
     }
 
     internal static void ValidateDetachedResourceList(IReadOnlyList<XmlDetachedResource> resources, XadesLimits limits)
@@ -123,7 +220,8 @@ public static class XadesSigner
         }
     }
 
-    private static async ValueTask<byte[]> SignCoreAsync(
+    private static async ValueTask<byte[]?> SignCoreAsync(
+        IBufferWriter<byte>? destination,
         ReadOnlyMemory<byte> xmlPayloadUtf8,
         IReadOnlyList<XmlDetachedResource>? detachedResources,
         XmlSigningCredentials credentials,
@@ -274,7 +372,9 @@ public static class XadesSigner
                 {
                     envelopingObjXml = BuildEnvelopingObjectXml(envelopingObjectId!, envelopedBodyWithoutDecl.Span);
                     // Digest in standalone enveloping wrapper context (matches verifier's canonicalization of <ds:Object>).
-                    byte[] provisionalEnvDoc = BuildProvisionalSignatureDocument(
+                    using var provisionalEnvBuf = new XmlPooledBufferWriter(Math.Max(2048, envelopingObjXml.Length + qpXml.Length + 1024), zeroBuffersOnDispose: true);
+                    WriteProvisionalSignatureDocument(
+                        provisionalEnvBuf,
                         sigId,
                         signedInfoXml: [],
                         sigValId,
@@ -284,7 +384,7 @@ public static class XadesSigner
                         qpXml,
                         limits);
                     byte[] targetDigest = XadesXmlHelpers.ComputeCanonicalDigest(
-                        provisionalEnvDoc,
+                        provisionalEnvBuf.WrittenSpan,
                         digestAlg,
                         c14nAlg,
                         XmlTargetSelector.ForIdentifiedElement(XadesXmlHelpers.DsObjectName, XmlIdAttributeRule.Id, [XadesXmlHelpers.DsSignatureName]),
@@ -341,166 +441,195 @@ public static class XadesSigner
             }
 
             // 3. Build provisional document to canonicalize SignedProperties in its exact final namespace/ancestor context.
-            byte[] provisionalSpOnlySig = BuildProvisionalSignatureDocument(
-                sigId,
-                signedInfoXml: [],
-                sigValId,
-                sigValueBytes: [],
-                keyInfoCert: null,
-                envelopingObjXml,
-                qpXml,
-                limits);
-
             byte[] signedPropsDigest;
             XmlExpandedName[] sigPath;
-            if (options.Packaging == XadesPackaging.Enveloped)
+            using (var provisionalSpBuf = new XmlPooledBufferWriter(Math.Max(2048, (envelopingObjXml?.Length ?? 0) + qpXml.Length + 1024), zeroBuffersOnDispose: true))
             {
-                using StxDomDocument hostDoc = XadesXmlHelpers.ParseDocumentBounded(xmlPayloadUtf8.Span, limits);
-                byte[] provisionalHost = XadesXmlHelpers.SpliceBeforeRootClose(xmlPayloadUtf8.Span, hostDoc.RootElement, provisionalSpOnlySig);
-                sigPath = [new XmlExpandedName(rootLocalName!, rootNamespaceUri!), XadesXmlHelpers.DsSignatureName];
-                XmlExpandedName[] spAncestors = [.. sigPath, XadesXmlHelpers.DsObjectName, XadesXmlHelpers.XadesQualifyingPropertiesName];
-                XadesLimits provLimits = EnsureLimitForProvisional(limits, provisionalHost.Length);
-                signedPropsDigest = XadesXmlHelpers.ComputeCanonicalDigest(
-                    provisionalHost,
-                    digestAlg,
-                    c14nAlg,
-                    XmlTargetSelector.ForIdentifiedElement(XadesXmlHelpers.XadesSignedPropertiesName, XmlIdAttributeRule.Id, spAncestors),
-                    excludeEnvelopedSignature: false,
-                    provLimits,
-                    cancellationToken);
-            }
-            else
-            {
-                sigPath = [XadesXmlHelpers.DsSignatureName];
-                XmlExpandedName[] spAncestors = [.. sigPath, XadesXmlHelpers.DsObjectName, XadesXmlHelpers.XadesQualifyingPropertiesName];
-                signedPropsDigest = XadesXmlHelpers.ComputeCanonicalDigest(
-                    provisionalSpOnlySig,
-                    digestAlg,
-                    c14nAlg,
-                    XmlTargetSelector.ForIdentifiedElement(XadesXmlHelpers.XadesSignedPropertiesName, XmlIdAttributeRule.Id, spAncestors),
-                    excludeEnvelopedSignature: false,
-                    limits,
-                    cancellationToken);
+                WriteProvisionalSignatureDocument(
+                    provisionalSpBuf,
+                    sigId,
+                    signedInfoXml: [],
+                    sigValId,
+                    sigValueBytes: [],
+                    keyInfoCert: null,
+                    envelopingObjXml,
+                    qpXml,
+                    limits);
+
+                if (options.Packaging == XadesPackaging.Enveloped)
+                {
+                    using StxDomDocument hostDoc = XadesXmlHelpers.ParseDocumentBounded(xmlPayloadUtf8.Span, limits);
+                    byte[] provisionalHost = XadesXmlHelpers.SpliceBeforeRootClose(xmlPayloadUtf8.Span, hostDoc.RootElement, provisionalSpBuf.WrittenSpan);
+                    sigPath = [new XmlExpandedName(rootLocalName!, rootNamespaceUri!), XadesXmlHelpers.DsSignatureName];
+                    XmlExpandedName[] spAncestors = [.. sigPath, XadesXmlHelpers.DsObjectName, XadesXmlHelpers.XadesQualifyingPropertiesName];
+                    XadesLimits provLimits = EnsureLimitForProvisional(limits, provisionalHost.Length);
+                    signedPropsDigest = XadesXmlHelpers.ComputeCanonicalDigest(
+                        provisionalHost,
+                        digestAlg,
+                        c14nAlg,
+                        XmlTargetSelector.ForIdentifiedElement(XadesXmlHelpers.XadesSignedPropertiesName, XmlIdAttributeRule.Id, spAncestors),
+                        excludeEnvelopedSignature: false,
+                        provLimits,
+                        cancellationToken);
+                }
+                else
+                {
+                    sigPath = [XadesXmlHelpers.DsSignatureName];
+                    XmlExpandedName[] spAncestors = [.. sigPath, XadesXmlHelpers.DsObjectName, XadesXmlHelpers.XadesQualifyingPropertiesName];
+                    signedPropsDigest = XadesXmlHelpers.ComputeCanonicalDigest(
+                        provisionalSpBuf.WrittenSpan,
+                        digestAlg,
+                        c14nAlg,
+                        XmlTargetSelector.ForIdentifiedElement(XadesXmlHelpers.XadesSignedPropertiesName, XmlIdAttributeRule.Id, spAncestors),
+                        excludeEnvelopedSignature: false,
+                        limits,
+                        cancellationToken);
+                }
             }
 
             // 4. Build SignedInfo XML and canonicalize in exact final context before signing.
-            byte[] signedInfoXml = BuildSignedInfoFragment(
-                c14nAlg,
-                sigAlg,
-                digestAlg,
-                targetRefSpecs,
-                signedPropsId,
-                signedPropsDigest,
-                c14nAlg,
-                limits,
-                options.SignatureAlgorithmUri);
-
-            byte[] canonicalSignedInfo;
-            if (options.Packaging == XadesPackaging.Enveloped)
-            {
-                byte[] provisionalSiSig = BuildProvisionalSignatureDocument(
-                    sigId,
-                    signedInfoXml,
-                    sigValId,
-                    sigValueBytes: [],
-                    keyInfoCert: null,
-                    envelopingObjectXml: null,
-                    qpXml: [],
-                    limits);
-                using StxDomDocument hostDoc = XadesXmlHelpers.ParseDocumentBounded(xmlPayloadUtf8.Span, limits);
-                byte[] provisionalHost = XadesXmlHelpers.SpliceBeforeRootClose(xmlPayloadUtf8.Span, hostDoc.RootElement, provisionalSiSig);
-                XadesLimits provLimits = EnsureLimitForProvisional(limits, provisionalHost.Length);
-                canonicalSignedInfo = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(
-                    provisionalHost,
-                    new XmlCanonicalizationOptions
-                    {
-                        Algorithm = c14nAlg,
-                        TargetSelector = XmlTargetSelector.ForElement(XadesXmlHelpers.DsSignedInfoName, sigPath),
-                        Limits = provLimits.ToXmlSecurityLimits(),
-                    },
-                    cancellationToken);
-            }
-            else
-            {
-                byte[] provisionalSiSig = BuildProvisionalSignatureDocument(
-                    sigId,
-                    signedInfoXml,
-                    sigValId,
-                    sigValueBytes: [],
-                    keyInfoCert: null,
-                    envelopingObjectXml: null,
-                    qpXml: [],
-                    limits);
-                canonicalSignedInfo = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(
-                    provisionalSiSig,
-                    new XmlCanonicalizationOptions
-                    {
-                        Algorithm = c14nAlg,
-                        TargetSelector = XmlTargetSelector.ForElement(XadesXmlHelpers.DsSignedInfoName, sigPath),
-                        Limits = limits.ToXmlSecurityLimits(),
-                    },
-                    cancellationToken);
-            }
-
-            // 5. Sign canonical SignedInfo (RSA-PKCS1 / RSA-PSS / ECDSA IEEE P1363 / URI-keyed provider).
-            byte[] sigBytes;
-            if (!string.IsNullOrEmpty(options.SignatureAlgorithmUri) &&
-                options.CryptoProviders.TryGetSignatureProvider(options.SignatureAlgorithmUri, out IXmlSignatureAlgorithmProvider? customSigProv) &&
-                customSigProv is not null)
-            {
-                if (!customSigProv.IsSupportedOnCurrentPlatform(options.SignatureAlgorithmUri))
-                    throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedProvider, "CXML_SEC_UNSUPPORTED_PROVIDER_SIGNATURE", "The registered signature algorithm provider is not supported on the current platform.");
-                var keyPolicy = new XmlKeyConstraintPolicy(options.MinimumRsaKeySizeBits, options.AllowedEcCurves);
-                try
-                {
-                    customSigProv.ValidateSigningKey(options.SignatureAlgorithmUri, credentials, keyPolicy);
-                    sigBytes = customSigProv.Sign(canonicalSignedInfo, options.SignatureAlgorithmUri, credentials);
-                }
-                catch (XmlSecurityException)
-                {
-                    throw;
-                }
-                catch (CryptographicException ex)
-                {
-                    throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XADES_SIGN_FAILED", "Signature provider failed during signing.", ex);
-                }
-
-                if (sigBytes is null || !customSigProv.IsSignatureLengthValid(options.SignatureAlgorithmUri, sigBytes.Length, keyPolicy))
-                {
-                    if (sigBytes is not null)
-                        CryptographicOperations.ZeroMemory(sigBytes);
-                    throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XADES_SIGN_FAILED", "Signature provider returned an invalid signature length.");
-                }
-            }
-            else
-            {
-                sigBytes = SignXmlDsig(canonicalSignedInfo, sigAlg, credentials, options.MinimumRsaKeySizeBits, options.AllowedEcCurves);
-            }
-
-            // 6. Emit final XAdES-B-B XML.
-            byte[] finalSigXml = BuildProvisionalSignatureDocument(
-                sigId,
-                signedInfoXml,
-                sigValId,
-                sigBytes,
-                options.IncludeKeyInfoCertificate ? signerCert : null,
-                envelopingObjXml,
-                qpXml,
-                limits);
-
             byte[] currentDoc;
-            if (options.Packaging == XadesPackaging.Enveloped)
+            using (var signedInfoBuf = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true))
             {
-                using StxDomDocument hostDoc = XadesXmlHelpers.ParseDocumentBounded(xmlPayloadUtf8.Span, limits);
-                currentDoc = XadesXmlHelpers.SpliceBeforeRootClose(xmlPayloadUtf8.Span, hostDoc.RootElement, finalSigXml);
-            }
-            else
-            {
-                currentDoc = finalSigXml;
+                WriteSignedInfoFragment(
+                    signedInfoBuf,
+                    c14nAlg,
+                    sigAlg,
+                    digestAlg,
+                    targetRefSpecs,
+                    signedPropsId,
+                    signedPropsDigest,
+                    c14nAlg,
+                    limits,
+                    options.SignatureAlgorithmUri);
+
+                byte[] canonicalSignedInfo;
+                using (var provisionalSiBuf = new XmlPooledBufferWriter(Math.Max(2048, signedInfoBuf.WrittenCount + 1024), zeroBuffersOnDispose: true))
+                {
+                    WriteProvisionalSignatureDocument(
+                        provisionalSiBuf,
+                        sigId,
+                        signedInfoBuf.WrittenSpan,
+                        sigValId,
+                        sigValueBytes: [],
+                        keyInfoCert: null,
+                        envelopingObjectXml: [],
+                        qpXml: [],
+                        limits);
+
+                    if (options.Packaging == XadesPackaging.Enveloped)
+                    {
+                        using StxDomDocument hostDoc = XadesXmlHelpers.ParseDocumentBounded(xmlPayloadUtf8.Span, limits);
+                        byte[] provisionalHost = XadesXmlHelpers.SpliceBeforeRootClose(xmlPayloadUtf8.Span, hostDoc.RootElement, provisionalSiBuf.WrittenSpan);
+                        XadesLimits provLimits = EnsureLimitForProvisional(limits, provisionalHost.Length);
+                        canonicalSignedInfo = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(
+                            provisionalHost,
+                            new XmlCanonicalizationOptions
+                            {
+                                Algorithm = c14nAlg,
+                                TargetSelector = XmlTargetSelector.ForElement(XadesXmlHelpers.DsSignedInfoName, sigPath),
+                                Limits = provLimits.ToXmlSecurityLimits(),
+                            },
+                            cancellationToken);
+                    }
+                    else
+                    {
+                        canonicalSignedInfo = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(
+                            provisionalSiBuf.WrittenSpan,
+                            new XmlCanonicalizationOptions
+                            {
+                                Algorithm = c14nAlg,
+                                TargetSelector = XmlTargetSelector.ForElement(XadesXmlHelpers.DsSignedInfoName, sigPath),
+                                Limits = limits.ToXmlSecurityLimits(),
+                            },
+                            cancellationToken);
+                    }
+                }
+
+                // 5. Sign canonical SignedInfo (RSA-PKCS1 / RSA-PSS / ECDSA IEEE P1363 / URI-keyed provider).
+                byte[] sigBytes;
+                if (!string.IsNullOrEmpty(options.SignatureAlgorithmUri) &&
+                    options.CryptoProviders.TryGetSignatureProvider(options.SignatureAlgorithmUri, out IXmlSignatureAlgorithmProvider? customSigProv) &&
+                    customSigProv is not null)
+                {
+                    if (!customSigProv.IsSupportedOnCurrentPlatform(options.SignatureAlgorithmUri))
+                        throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedProvider, "CXML_SEC_UNSUPPORTED_PROVIDER_SIGNATURE", "The registered signature algorithm provider is not supported on the current platform.");
+                    var keyPolicy = new XmlKeyConstraintPolicy(options.MinimumRsaKeySizeBits, options.AllowedEcCurves);
+                    try
+                    {
+                        customSigProv.ValidateSigningKey(options.SignatureAlgorithmUri, credentials, keyPolicy);
+                        sigBytes = customSigProv.Sign(canonicalSignedInfo, options.SignatureAlgorithmUri, credentials);
+                    }
+                    catch (XmlSecurityException)
+                    {
+                        throw;
+                    }
+                    catch (CryptographicException ex)
+                    {
+                        throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XADES_SIGN_FAILED", "Signature provider failed during signing.", ex);
+                    }
+
+                    if (sigBytes is null || !customSigProv.IsSignatureLengthValid(options.SignatureAlgorithmUri, sigBytes.Length, keyPolicy))
+                    {
+                        if (sigBytes is not null)
+                            CryptographicOperations.ZeroMemory(sigBytes);
+                        throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XADES_SIGN_FAILED", "Signature provider returned an invalid signature length.");
+                    }
+                }
+                else
+                {
+                    sigBytes = SignXmlDsig(canonicalSignedInfo, sigAlg, credentials, options.MinimumRsaKeySizeBits, options.AllowedEcCurves);
+                }
+
+                // 6. Emit final XAdES-B-B XML.
+                if (destination is not null && options.Level == XadesLevel.BaselineB && options.Packaging != XadesPackaging.Enveloped)
+                {
+                    WriteProvisionalSignatureDocument(
+                        destination,
+                        sigId,
+                        signedInfoBuf.WrittenSpan,
+                        sigValId,
+                        sigBytes,
+                        options.IncludeKeyInfoCertificate ? signerCert : null,
+                        envelopingObjXml,
+                        qpXml,
+                        limits);
+                    return null;
+                }
+
+                using var finalSigBuf = new XmlPooledBufferWriter(Math.Max(2048, signedInfoBuf.WrittenCount + (envelopingObjXml?.Length ?? 0) + qpXml.Length + 1024), zeroBuffersOnDispose: true);
+                WriteProvisionalSignatureDocument(
+                    finalSigBuf,
+                    sigId,
+                    signedInfoBuf.WrittenSpan,
+                    sigValId,
+                    sigBytes,
+                    options.IncludeKeyInfoCertificate ? signerCert : null,
+                    envelopingObjXml,
+                    qpXml,
+                    limits);
+
+                if (options.Packaging == XadesPackaging.Enveloped)
+                {
+                    using StxDomDocument hostDoc = XadesXmlHelpers.ParseDocumentBounded(xmlPayloadUtf8.Span, limits);
+                    currentDoc = XadesXmlHelpers.SpliceBeforeRootClose(xmlPayloadUtf8.Span, hostDoc.RootElement, finalSigBuf.WrittenSpan);
+                }
+                else
+                {
+                    currentDoc = finalSigBuf.WrittenSpan.ToArray();
+                }
             }
 
             if (options.Level == XadesLevel.BaselineB)
+            {
+                if (destination is not null)
+                {
+                    destination.Write(currentDoc);
+                    CryptographicOperations.ZeroMemory(currentDoc);
+                    return null;
+                }
                 return currentDoc;
+            }
 
             XadesLimits workingLimits = EnsureLimitForProvisional(limits, currentDoc.Length + (256 * 1024));
 
@@ -682,6 +811,13 @@ public static class XadesSigner
                     });
             }
 
+            if (destination is not null)
+            {
+                destination.Write(currentDoc);
+                CryptographicOperations.ZeroMemory(currentDoc);
+                return null;
+            }
+
             return currentDoc;
         }
         finally
@@ -823,7 +959,8 @@ public static class XadesSigner
             _ => throw new ArgumentOutOfRangeException(nameof(contentKind), "Unsupported detached content kind."),
         };
 
-    private static byte[] BuildSignedInfoFragment(
+    private static void WriteSignedInfoFragment(
+        IBufferWriter<byte> destination,
         XmlCanonicalizationAlgorithm c14nAlg,
         XmlSignatureAlgorithm sigAlg,
         XmlDigestAlgorithm digestAlg,
@@ -834,7 +971,6 @@ public static class XadesSigner
         XadesLimits limits,
         string? signatureAlgorithmUri = null)
     {
-        using var buf = new XmlPooledBufferWriter(512);
         var opts = new XmlWriterOptions
         {
             MaxDepth = Math.Max(64, limits.MaxDepth),
@@ -844,23 +980,20 @@ public static class XadesSigner
             NamespaceMode = true,
             FragmentMode = true,
         };
-        using (var w = new Utf8XmlWriter(buf, opts))
-        {
-            w.AddInheritedNamespaceUtf8(""u8, Encoding.UTF8.GetBytes(XadesConstants.XmlDsigNamespace));
-            XadesXmlHelpers.WriteSignedInfoXml(
-                w,
-                includeXmlns: false,
-                c14nAlg,
-                sigAlg,
-                digestAlg,
-                targetReferences,
-                signedPropertiesId,
-                signedPropertiesDigest,
-                signedPropsC14nAlg,
-                signatureAlgorithmUri);
-            w.Complete();
-        }
-        return buf.WrittenSpan.ToArray();
+        using var w = new Utf8XmlWriter(destination, opts);
+        w.AddInheritedNamespaceUtf8(""u8, XmlDsigNamespaceUtf8);
+        XadesXmlHelpers.WriteSignedInfoXml(
+            w,
+            includeXmlns: false,
+            c14nAlg,
+            sigAlg,
+            digestAlg,
+            targetReferences,
+            signedPropertiesId,
+            signedPropertiesDigest,
+            signedPropsC14nAlg,
+            signatureAlgorithmUri);
+        w.Complete();
     }
 
     private static byte[] BuildEnvelopingObjectXml(string objectId, ReadOnlySpan<byte> innerXmlWithoutDecl)
@@ -874,7 +1007,8 @@ public static class XadesSigner
         return result;
     }
 
-    private static byte[] BuildProvisionalSignatureDocument(
+    private static void WriteProvisionalSignatureDocument(
+        IBufferWriter<byte> destination,
         string sigId,
         ReadOnlySpan<byte> signedInfoXml,
         string sigValId,
@@ -884,15 +1018,14 @@ public static class XadesSigner
         ReadOnlySpan<byte> qpXml,
         XadesLimits limits)
     {
-        using var buf = new XmlPooledBufferWriter(Math.Max(2048, signedInfoXml.Length + envelopingObjectXml.Length + qpXml.Length + 1024));
-        buf.Write("<Signature xmlns=\""u8);
-        buf.Write(Encoding.UTF8.GetBytes(XadesConstants.XmlDsigNamespace));
-        buf.Write("\" Id=\""u8);
-        buf.Write(Encoding.UTF8.GetBytes(sigId));
-        buf.Write("\">"u8);
+        destination.Write("<Signature xmlns=\""u8);
+        destination.Write(XmlDsigNamespaceUtf8);
+        destination.Write("\" Id=\""u8);
+        Encoding.UTF8.GetBytes(sigId, destination);
+        destination.Write("\">"u8);
 
         if (!signedInfoXml.IsEmpty)
-            buf.Write(signedInfoXml);
+            destination.Write(signedInfoXml);
 
         if (!sigValueBytes.IsEmpty)
         {
@@ -905,8 +1038,8 @@ public static class XadesSigner
                 NamespaceMode = true,
                 FragmentMode = true,
             };
-            using var w = new Utf8XmlWriter(buf, opts);
-            w.AddInheritedNamespaceUtf8(""u8, Encoding.UTF8.GetBytes(XadesConstants.XmlDsigNamespace));
+            using var w = new Utf8XmlWriter(destination, opts);
+            w.AddInheritedNamespaceUtf8(""u8, XmlDsigNamespaceUtf8);
             w.StartElement("SignatureValue");
             w.Attribute("Id", sigValId);
             w.Base64Value(sigValueBytes);
@@ -927,17 +1060,16 @@ public static class XadesSigner
         }
 
         if (!envelopingObjectXml.IsEmpty)
-            buf.Write(envelopingObjectXml);
+            destination.Write(envelopingObjectXml);
 
         if (!qpXml.IsEmpty)
         {
-            buf.Write("<Object>"u8);
-            buf.Write(qpXml);
-            buf.Write("</Object>"u8);
+            destination.Write("<Object>"u8);
+            destination.Write(qpXml);
+            destination.Write("</Object>"u8);
         }
 
-        buf.Write("</Signature>"u8);
-        return buf.WrittenSpan.ToArray();
+        destination.Write("</Signature>"u8);
     }
 
     private static string GenerateUniqueId(HashSet<string> usedIds, string prefix)

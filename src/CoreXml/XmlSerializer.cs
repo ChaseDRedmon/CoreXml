@@ -975,7 +975,7 @@ public static partial class XmlSerializer
 
     internal static Type ValidateRootType(Type type)
     {
-        if (type == typeof(void) || type.IsByRef || type.IsPointer || type.IsByRefLike || type.IsFunctionPointer || type.ContainsGenericParameters)
+        if (!XmlSerializerOptions.IsValidRootType(type))
             ThrowHelper.ThrowNotSupportedException($"'{type}' cannot be used as an XML metadata root.");
         return type;
     }

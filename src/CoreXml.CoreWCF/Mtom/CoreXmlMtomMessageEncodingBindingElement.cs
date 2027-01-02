@@ -248,8 +248,7 @@ namespace CoreXml.CoreWCF
                 XmlMtomPackageReader package;
                 try
                 {
-                    using var directStream = new MemoryStream(buffer.Array, buffer.Offset, buffer.Count, writable: false);
-                    package = XmlMtomPackageReader.Read(directStream, contentType, _limits);
+                    package = XmlMtomPackageReader.Read(buffer.AsMemory(), contentType, _limits);
                 }
                 finally
                 {

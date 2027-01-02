@@ -136,6 +136,23 @@ internal sealed partial class Utf16ConformanceXmlReader
             historicalExperimentalSemantics, strictUtf8Utf16, allowLatin1AndWindows1252, allowAdditionalEncodings, encodingProvider,
             externalDtdResolver, externalDtdLimits, maxAttributes, maxNameLength) { }
 
+    internal Utf16ConformanceXmlReader(ReadOnlyMemory<byte> source, bool allowDtd = false,
+        long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024 * 1024,
+        int elementDepthLimit = 64, int entityDepthLimit = 64, int bufferSize = 4096,
+        string baseUri = "", int contentModelDepthLimit = 64, bool xml11 = false,
+        bool xml11ElementDeclarations = false, bool xml11SimpleAttributes = false, bool xml11ContentModels = false, bool xml11TextEntities = false,
+        bool strictUtf8Utf16 = false, bool eventObservation = false, bool fourthEdition = false,
+        bool historicalExperimentalSemantics = false, bool allowLatin1AndWindows1252 = false,
+        bool allowAdditionalEncodings = false, EncodingProvider? encodingProvider = null,
+        IXmlExternalResourceResolver? externalDtdResolver = null, XmlExternalDtdLimits? externalDtdLimits = null,
+        int maxAttributes = int.MaxValue, int maxNameLength = int.MaxValue)
+        : this(new XmlStreamTextReader(source, strictUtf8Utf16, historicalExperimentalSemantics, allowLatin1AndWindows1252,
+            allowAdditionalEncodings, encodingProvider), allowDtd, documentLimit, entityLimit,
+            elementDepthLimit, entityDepthLimit, bufferSize, baseUri, contentModelDepthLimit, xml11,
+            xml11ElementDeclarations, xml11SimpleAttributes, xml11ContentModels, xml11TextEntities, eventObservation, fourthEdition,
+            historicalExperimentalSemantics, strictUtf8Utf16, allowLatin1AndWindows1252, allowAdditionalEncodings, encodingProvider,
+            externalDtdResolver, externalDtdLimits, maxAttributes, maxNameLength) { }
+
     internal Utf16ConformanceXmlReader(TextReader source, bool allowDtd = false,
         long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024 * 1024,
         int elementDepthLimit = 64, int entityDepthLimit = 64, int bufferSize = 4096,

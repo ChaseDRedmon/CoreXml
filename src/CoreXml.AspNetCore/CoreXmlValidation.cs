@@ -20,11 +20,5 @@ internal static class CoreXmlValidation
         return null;
     }
 
-    internal static bool IsValidRootType(Type type) =>
-        type != typeof(void)
-        && !type.IsByRef
-        && !type.IsPointer
-        && !type.IsByRefLike
-        && !type.IsFunctionPointer
-        && !type.ContainsGenericParameters;
+    internal static bool IsValidRootType(Type type) => XmlSerializerOptions.IsValidRootType(type);
 }
