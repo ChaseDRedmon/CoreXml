@@ -63,7 +63,7 @@ public static class Saml2HttpPostBinding
         }
     }
 
-    /// <summary>Decodes a Base64 HTTP-POST <c>SAMLResponse</c> and verifies it asynchronously via <see cref="Saml2ProtocolVerifier.VerifyResponseAsync"/>.</summary>
+    /// <summary>Decodes a Base64 HTTP-POST <c>SAMLResponse</c> and verifies it asynchronously via <see cref="Saml2ProtocolVerifier.VerifyResponseAsync(ReadOnlyMemory{byte}, IXmlSignerTrustPolicy, Saml2VerificationOptions?, CancellationToken)"/>.</summary>
     public static async ValueTask<Saml2VerifiedResponse> DecodeAndVerifyResponseAsync(
         string base64Response,
         IXmlSignerTrustPolicy trustPolicy,
