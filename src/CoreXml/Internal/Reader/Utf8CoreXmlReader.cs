@@ -24,8 +24,8 @@ internal sealed class Utf8CoreXmlReader : CoreXmlReader
 
     private const string XmlNsUri = "http://www.w3.org/2000/xmlns/";
     private const string XmlNamespaceUri = "http://www.w3.org/XML/1998/namespace";
-    private const int MaxOrdinaryAttributes = 256;
-    private const int MaxNameBytes = 4096;
+    internal const int MaxOrdinaryAttributes = 256;
+    internal const int MaxNameBytes = 4096;
 
     private CoreXmlNodeType _nodeType;
     private CoreXmlReadState _readState;

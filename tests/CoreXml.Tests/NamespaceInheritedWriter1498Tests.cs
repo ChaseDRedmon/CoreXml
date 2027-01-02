@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Globalization;
 using System.Text;
 using NUnit.Framework;
 using Shouldly;
@@ -196,6 +197,195 @@ public sealed class NamespaceInheritedWriter1498Tests
         Array.Fill(largeAscii, (byte)'a');
         Should.Throw<InvalidOperationException>(() => Utf8XmlWriter.WriteAttributeFragment(undersized, "k"u8, "v"u8));
         Should.Throw<InvalidOperationException>(() => Utf8XmlWriter.WriteAttributeFragment(undersized, "k"u8, largeAscii));
+    }
+
+    [Test]
+    public void WriteInheritedDeclarations_Boundary32Vs33Ancestors_MatchesLinearAndHashedParity()
+    {
+        foreach (int ancestorCount in new[] { 32, 33 })
+        {
+            using var resolver = new Utf8XmlNamespaceResolver();
+            resolver.PushScope(); // depth 1
+            resolver.Declare(""u8, "urn:def:outer"u8);
+            resolver.Declare("shared"u8, "urn:shared:v1"u8);
+            resolver.Declare("local"u8, "urn:local:outer"u8);
+
+            // Fill remaining bindings up to ancestorCount - 2 at depth 1
+            int remainingDepth1 = ancestorCount - 5;
+            for (int i = 0; i < remainingDepth1; i++)
+                resolver.Declare(string.Create(CultureInfo.InvariantCulture, $"p{i}"), string.Create(CultureInfo.InvariantCulture, $"urn:p:{i}"));
+
+            resolver.PushScope(); // depth 2 (2 bindings -> total ancestors == ancestorCount)
+            resolver.Declare(""u8, "urn:def:inner"u8);
+            resolver.Declare("shared"u8, "urn:shared:v2"u8);
+
+            resolver.PushScope(); // depth 3 (target)
+            resolver.Declare("local"u8, "urn:local:override"u8);
+
+            var buf = new ArrayBufferWriter<byte>();
+            int written = resolver.WriteInheritedDeclarations(buf, targetDepth: 3);
+
+            // Expected: remainingDepth1 unique prefixes + inner default + inner shared (outer default, outer shared, and local are shadowed)
+            written.ShouldBe(remainingDepth1 + 2);
+
+            var expected = new StringBuilder();
+            for (int i = 0; i < remainingDepth1; i++)
+                expected.Append(CultureInfo.InvariantCulture, $" xmlns:p{i}=\"urn:p:{i}\"");
+            expected.Append(" xmlns=\"urn:def:inner\" xmlns:shared=\"urn:shared:v2\"");
+
+            Encoding.UTF8.GetString(buf.WrittenSpan).ShouldBe(expected.ToString());
+        }
+    }
+
+    [Test]
+    public void WriteInheritedDeclarations_WideLocalScopeWithFewAncestors_UsesHashedPathCleanly()
+    {
+        using var resolver = new Utf8XmlNamespaceResolver();
+        resolver.PushScope(); // depth 1: 10 ancestor bindings (<= 32)
+        resolver.Declare(""u8, "urn:def:outer"u8);
+        for (int i = 0; i < 9; i++)
+            resolver.Declare(string.Create(CultureInfo.InvariantCulture, $"a{i}"), string.Create(CultureInfo.InvariantCulture, $"urn:a:{i}"));
+
+        resolver.PushScope(); // depth 2 (target): > 32 local bindings including shadowing + duplicate local prefix + default
+        resolver.Declare(""u8, "urn:def:local"u8);
+        for (int i = 0; i < 5; i++)
+            resolver.Declare(string.Create(CultureInfo.InvariantCulture, $"a{i}"), string.Create(CultureInfo.InvariantCulture, $"urn:local:{i}"));
+        resolver.Declare("a0"u8, "urn:local:0:dup"u8);
+        for (int i = 0; i < 60; i++)
+            resolver.Declare(string.Create(CultureInfo.InvariantCulture, $"loc{i}"), string.Create(CultureInfo.InvariantCulture, $"urn:loc:{i}"));
+
+        var buf = new ArrayBufferWriter<byte>();
+        int written = resolver.WriteInheritedDeclarations(buf, targetDepth: 2);
+
+        written.ShouldBe(4);
+        Encoding.UTF8.GetString(buf.WrittenSpan).ShouldBe(
+            " xmlns:a5=\"urn:a:5\" xmlns:a6=\"urn:a:6\" xmlns:a7=\"urn:a:7\" xmlns:a8=\"urn:a:8\"");
+    }
+
+    [Test]
+    public void WriteInheritedDeclarations_DefaultOnlyFastPath_ManyNestedScopes()
+    {
+        using var resolver = new Utf8XmlNamespaceResolver();
+        for (int d = 1; d <= 80; d++)
+        {
+            resolver.PushScope();
+            resolver.Declare("", string.Create(CultureInfo.InvariantCulture, $"urn:def:{d}"));
+        }
+
+        resolver.PushScope(); // depth 81 (no local default)
+        resolver.PushScope(); // depth 82 (descendant default that must be excluded for targetDepth 81)
+        resolver.Declare(""u8, "urn:def:descendant"u8);
+
+        var buf = new ArrayBufferWriter<byte>();
+        resolver.WriteInheritedDeclarations(buf, targetDepth: 81).ShouldBe(1);
+        Encoding.UTF8.GetString(buf.WrittenSpan).ShouldBe(" xmlns=\"urn:def:80\"");
+
+        // Local default at targetDepth shadows all ancestors
+        resolver.PopScope(); // pop 82
+        resolver.Declare(""u8, "urn:def:local81"u8);
+        buf.Clear();
+        resolver.WriteInheritedDeclarations(buf, targetDepth: 81).ShouldBe(0);
+        buf.WrittenCount.ShouldBe(0);
+
+        // Ancestor undeclaration shadows outer defaults
+        resolver.PopScope(); // pop 81
+        resolver.PushScope(); // depth 81: undeclare default
+        resolver.Declare(""u8, ""u8);
+        resolver.PushScope(); // depth 82 (target)
+        buf.Clear();
+        resolver.WriteInheritedDeclarations(buf, targetDepth: 82).ShouldBe(0);
+        buf.WrittenCount.ShouldBe(0);
+    }
+
+    [Test]
+    public void WriteInheritedDeclarations_Xml11PrefixUndeclaration_Over32Bindings_ShadowsOuterWithoutEmitting()
+    {
+        using var xml11 = new Utf8XmlNamespaceResolver(maxBindings: 256, XmlVersion.Xml11);
+        xml11.PushScope(); // depth 1: 40 prefixed bindings (> LinearInheritedThreshold)
+        for (int i = 0; i < 40; i++)
+            xml11.Declare(string.Create(CultureInfo.InvariantCulture, $"p{i}"), string.Create(CultureInfo.InvariantCulture, $"urn:v1:{i}"));
+
+        xml11.PushScope(); // depth 2: undeclare p5 and p10, rebind p20
+        xml11.Declare("p5"u8, ""u8);
+        xml11.Declare("p10"u8, ""u8);
+        xml11.Declare("p20"u8, "urn:v2:20"u8);
+
+        xml11.PushScope(); // depth 3: rebind p10 after undeclaration
+        xml11.Declare("p10"u8, "urn:v3:10"u8);
+
+        xml11.PushScope(); // depth 4 (target)
+
+        var buf = new ArrayBufferWriter<byte>();
+        int written = xml11.WriteInheritedDeclarations(buf, targetDepth: 4);
+
+        written.ShouldBe(39);
+        string text = Encoding.UTF8.GetString(buf.WrittenSpan);
+        text.ShouldNotContain("xmlns:p5=");
+        text.ShouldNotContain("urn:v1:10");
+        text.ShouldNotContain("urn:v1:20");
+        text.ShouldContain(" xmlns:p20=\"urn:v2:20\"");
+        text.ShouldEndWith(" xmlns:p10=\"urn:v3:10\"");
+    }
+
+    [Test]
+    public void WriteInheritedDeclarations_DescendantExclusion_Over32Bindings()
+    {
+        using var resolver = new Utf8XmlNamespaceResolver();
+        resolver.PushScope(); // depth 1: 40 prefixed + 1 default
+        resolver.Declare(""u8, "urn:def:outer"u8);
+        for (int i = 0; i < 40; i++)
+            resolver.Declare(string.Create(CultureInfo.InvariantCulture, $"p{i}"), string.Create(CultureInfo.InvariantCulture, $"urn:outer:{i}"));
+
+        resolver.PushScope(); // depth 2 (target): shadows only p0
+        resolver.Declare("p0"u8, "urn:local:0"u8);
+
+        resolver.PushScope(); // depth 3 (descendant): shadows everything plus extra prefixes
+        resolver.Declare(""u8, "urn:def:child"u8);
+        for (int i = 0; i < 40; i++)
+            resolver.Declare(string.Create(CultureInfo.InvariantCulture, $"p{i}"), string.Create(CultureInfo.InvariantCulture, $"urn:child:{i}"));
+        for (int i = 0; i < 60; i++)
+            resolver.Declare(string.Create(CultureInfo.InvariantCulture, $"d{i}"), string.Create(CultureInfo.InvariantCulture, $"urn:desc:{i}"));
+
+        var buf = new ArrayBufferWriter<byte>();
+        int written = resolver.WriteInheritedDeclarations(buf, targetDepth: 2);
+
+        written.ShouldBe(40); // default + p1..p39
+        string text = Encoding.UTF8.GetString(buf.WrittenSpan);
+        text.ShouldStartWith(" xmlns=\"urn:def:outer\" xmlns:p1=\"urn:outer:1\"");
+        text.ShouldNotContain("xmlns:p0=");
+        text.ShouldNotContain("urn:child:");
+        text.ShouldNotContain("xmlns:d0=");
+    }
+
+    [Test]
+    public void WriteInheritedDeclarations_LargeScale_IsLinearTimeAndPreservesOrder()
+    {
+        using var resolver = new Utf8XmlNamespaceResolver(maxBindings: 32_768);
+        resolver.PushScope(); // depth 1: 4096 bindings
+        for (int i = 0; i < 4096; i++)
+            resolver.Declare(string.Create(CultureInfo.InvariantCulture, $"p{i}"), string.Create(CultureInfo.InvariantCulture, $"urn:d1:{i}"));
+
+        resolver.PushScope(); // depth 2: redeclare 2048 prefixes + add 2048 new prefixes (total 8192 ancestor bindings)
+        for (int i = 0; i < 2048; i++)
+            resolver.Declare(string.Create(CultureInfo.InvariantCulture, $"p{i}"), string.Create(CultureInfo.InvariantCulture, $"urn:d2:{i}"));
+        for (int i = 4096; i < 6144; i++)
+            resolver.Declare(string.Create(CultureInfo.InvariantCulture, $"p{i}"), string.Create(CultureInfo.InvariantCulture, $"urn:d2:{i}"));
+
+        resolver.PushScope(); // depth 3 (target): 1024 local bindings shadowing p0..p1023
+        for (int i = 0; i < 1024; i++)
+            resolver.Declare(string.Create(CultureInfo.InvariantCulture, $"p{i}"), string.Create(CultureInfo.InvariantCulture, $"urn:local:{i}"));
+
+        var buf = new ArrayBufferWriter<byte>();
+        int written = resolver.WriteInheritedDeclarations(buf, targetDepth: 3);
+
+        // Unshadowed: depth-1 p2048..p4095 (2048) + depth-2 p1024..p2047 (1024) + depth-2 p4096..p6143 (2048) = 5120
+        written.ShouldBe(5120);
+        string text = Encoding.UTF8.GetString(buf.WrittenSpan);
+        text.ShouldStartWith(" xmlns:p2048=\"urn:d1:2048\"");
+        text.ShouldContain(" xmlns:p4095=\"urn:d1:4095\" xmlns:p1024=\"urn:d2:1024\"");
+        text.ShouldEndWith(" xmlns:p6143=\"urn:d2:6143\"");
+        text.ShouldNotContain("xmlns:p0=");
+        text.ShouldNotContain("xmlns:p1023=");
     }
 
     private sealed class Exact4096ChunkingWriter : IBufferWriter<byte>

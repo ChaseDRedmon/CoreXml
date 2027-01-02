@@ -1481,14 +1481,15 @@ public sealed class XmlElementNodeConverter : XmlConverter<XmlElementNode>
             return false;
         }
 
-        // Reject raw XML 1.0 character-reference/entity constructs only if Utf8XmlReader hits an error;
-        // bail out cleanly to Utf8CoreXmlReader on any prefix or reserved namespace URI.
+        // Enforce the same name-length, ordinary-attribute, and namespace-declaration quotas as
+        // Utf8CoreXmlReader so the unprefixed fast path never bypasses serializer limits.
         var readerOpts = new Utf8XmlReaderOptions
         {
             Edition = Xml10Edition.Fifth,
             MaxDepth = remainingMaxDepth,
-            MaxNameLength = int.MaxValue,
-            MaxAttributes = int.MaxValue,
+            MaxNameLength = Internal.Reader.Utf8CoreXmlReader.MaxNameBytes,
+            MaxAttributes = Internal.Reader.Utf8CoreXmlReader.MaxOrdinaryAttributes,
+            MaxNamespaceDeclarations = Internal.Reader.ReaderNamespaceContext.DefaultMaxActiveBindings,
         };
         var reader = new Utf8XmlReader(elementUtf8, isFinalBlock: true, new Utf8XmlReaderState(readerOpts));
         var builder = new XmlElementNode.Builder(remainingMaxDepth, options.MaxCharactersInDocument);

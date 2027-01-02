@@ -17,6 +17,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     private const int InitialByteCapacity = 512;
     private const int InitialBindingCapacity = 16;
     private const int LinearPrefixThreshold = 16;
+    private const int LinearInheritedThreshold = 32;
     private const int InitialAttrCapacity = 16;
     private const int LinearAttrThreshold = 32;
     private const int StackUtf8Threshold = 256;
@@ -838,26 +839,160 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         while (localEnd < count && bindings[localEnd].Depth == targetDepth)
             localEnd++;
 
-        StackBuffer64<int> pickedStorage = default;
-        StackBuffer64<int> seenStorage = default;
-        int[]? rented = ancestorEnd > 64 ? ArrayPool<int>.Shared.Rent(checked(ancestorEnd * 2)) : null;
-        Span<int> picked = rented is not null ? rented.AsSpan(0, ancestorEnd) : pickedStorage.AsSpan();
-        Span<int> seen = rented is not null ? rented.AsSpan(ancestorEnd, ancestorEnd) : seenStorage.AsSpan();
+        if (_prefixedBindingCount == 0)
+        {
+            ref readonly Binding latest = ref bindings[localEnd - 1];
+            if (latest.Depth == targetDepth || latest.UriLength == 0)
+                return 0;
+            WriteDeclaration(destination, default, buffer.AsSpan(latest.ByteStart, latest.UriLength));
+            return 1;
+        }
+
+        if (ancestorEnd <= LinearInheritedThreshold && localEnd - ancestorEnd <= LinearInheritedThreshold)
+            return WriteInheritedDeclarationsLinear(destination, bindings, buffer, ancestorEnd, localEnd);
+
+        return WriteInheritedDeclarationsHashed(destination, bindings, buffer, ancestorEnd, localEnd);
+    }
+
+    private static int WriteInheritedDeclarationsLinear(
+        IBufferWriter<byte> destination,
+        Binding[] bindings,
+        byte[] buffer,
+        int ancestorEnd,
+        int localEnd)
+    {
+        StackBuffer32<int> pickedStorage = default;
+        StackBuffer32<int> seenStorage = default;
+        Span<int> picked = pickedStorage.AsSpan();
+        Span<int> seen = seenStorage.AsSpan();
         int pickedCount = 0;
         int seenCount = 0;
         bool defaultResolved = false;
 
-        try
+        for (int local = ancestorEnd; local < localEnd; local++)
         {
+            if (bindings[local].PrefixLength == 0)
+            {
+                defaultResolved = true;
+                break;
+            }
+        }
+
+        for (int i = ancestorEnd - 1; i >= 0; i--)
+        {
+            ref readonly Binding b = ref bindings[i];
+            if (b.PrefixLength == 0)
+            {
+                if (defaultResolved)
+                    continue;
+                defaultResolved = true;
+                if (b.UriLength > 0)
+                    picked[pickedCount++] = i;
+                continue;
+            }
+
+            ReadOnlySpan<byte> pfx = buffer.AsSpan(b.ByteStart, b.PrefixLength);
+            bool shadowed = false;
             for (int local = ancestorEnd; local < localEnd; local++)
             {
-                if (bindings[local].PrefixLength == 0)
+                ref readonly Binding lb = ref bindings[local];
+                if (lb.PrefixLength == b.PrefixLength &&
+                    lb.PrefixHash == b.PrefixHash &&
+                    buffer.AsSpan(lb.ByteStart, lb.PrefixLength).SequenceEqual(pfx))
                 {
-                    defaultResolved = true;
+                    shadowed = true;
                     break;
                 }
             }
+            if (shadowed)
+                continue;
 
+            for (int s = 0; s < seenCount; s++)
+            {
+                ref readonly Binding sb = ref bindings[seen[s]];
+                if (sb.PrefixLength == b.PrefixLength &&
+                    sb.PrefixHash == b.PrefixHash &&
+                    buffer.AsSpan(sb.ByteStart, sb.PrefixLength).SequenceEqual(pfx))
+                {
+                    shadowed = true;
+                    break;
+                }
+            }
+            if (shadowed)
+                continue;
+
+            seen[seenCount++] = i;
+            if (b.UriLength > 0)
+                picked[pickedCount++] = i;
+        }
+
+        for (int p = pickedCount - 1; p >= 0; p--)
+        {
+            ref readonly Binding b = ref bindings[picked[p]];
+            ReadOnlySpan<byte> pfx = b.PrefixLength == 0 ? default : buffer.AsSpan(b.ByteStart, b.PrefixLength);
+            ReadOnlySpan<byte> uri = b.UriLength == 0 ? default : buffer.AsSpan(b.ByteStart + b.PrefixLength, b.UriLength);
+            WriteDeclaration(destination, pfx, uri);
+        }
+
+        return pickedCount;
+    }
+
+    private int WriteInheritedDeclarationsHashed(
+        IBufferWriter<byte> destination,
+        Binding[] bindings,
+        byte[] buffer,
+        int ancestorEnd,
+        int localEnd)
+    {
+        int maxPrefixedEntries = Math.Min(localEnd, _prefixedBindingCount);
+        long minCapacity = Math.Max(64L, maxPrefixedEntries * 2L);
+        int tableSize = 64;
+        while (tableSize < minCapacity)
+            tableSize = checked(tableSize * 2);
+
+        int totalLength = checked(ancestorEnd + tableSize);
+        int[] rented = ArrayPool<int>.Shared.Rent(totalLength);
+        try
+        {
+            Span<int> picked = rented.AsSpan(0, ancestorEnd);
+            Span<int> buckets = rented.AsSpan(ancestorEnd, tableSize);
+            buckets.Clear();
+            int mask = tableSize - 1;
+            int pickedCount = 0;
+            bool defaultResolved = false;
+
+            // Phase 1: Seed local bindings at targetDepth (O(L)).
+            for (int local = ancestorEnd; local < localEnd; local++)
+            {
+                ref readonly Binding lb = ref bindings[local];
+                if (lb.PrefixLength == 0)
+                {
+                    defaultResolved = true;
+                    continue;
+                }
+
+                ReadOnlySpan<byte> lpfx = buffer.AsSpan(lb.ByteStart, lb.PrefixLength);
+                int slot = lb.PrefixHash & mask;
+                while (true)
+                {
+                    int entry = buckets[slot];
+                    if (entry == 0)
+                    {
+                        buckets[slot] = local + 1;
+                        break;
+                    }
+                    ref readonly Binding eb = ref bindings[entry - 1];
+                    if (eb.PrefixHash == lb.PrefixHash &&
+                        eb.PrefixLength == lb.PrefixLength &&
+                        buffer.AsSpan(eb.ByteStart, eb.PrefixLength).SequenceEqual(lpfx))
+                    {
+                        break;
+                    }
+                    slot = (slot + 1) & mask;
+                }
+            }
+
+            // Phase 2: Walk ancestor bindings innermost-to-outermost (O(A)).
             for (int i = ancestorEnd - 1; i >= 0; i--)
             {
                 ref readonly Binding b = ref bindings[i];
@@ -872,40 +1007,31 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
                 }
 
                 ReadOnlySpan<byte> pfx = buffer.AsSpan(b.ByteStart, b.PrefixLength);
-                bool shadowed = false;
-                for (int local = ancestorEnd; local < localEnd; local++)
+                int slot = b.PrefixHash & mask;
+                while (true)
                 {
-                    ref readonly Binding lb = ref bindings[local];
-                    if (lb.PrefixLength == b.PrefixLength &&
-                        lb.PrefixHash == b.PrefixHash &&
-                        buffer.AsSpan(lb.ByteStart, lb.PrefixLength).SequenceEqual(pfx))
+                    int entry = buckets[slot];
+                    if (entry == 0)
                     {
-                        shadowed = true;
+                        // Record in buckets BEFORE checking UriLength so XML 1.1 prefix undeclarations
+                        // (UriLength == 0) still shadow older ancestor bindings without being emitted.
+                        buckets[slot] = i + 1;
+                        if (b.UriLength > 0)
+                            picked[pickedCount++] = i;
                         break;
                     }
-                }
-                if (shadowed)
-                    continue;
-
-                for (int s = 0; s < seenCount; s++)
-                {
-                    ref readonly Binding sb = ref bindings[seen[s]];
-                    if (sb.PrefixLength == b.PrefixLength &&
-                        sb.PrefixHash == b.PrefixHash &&
-                        buffer.AsSpan(sb.ByteStart, sb.PrefixLength).SequenceEqual(pfx))
+                    ref readonly Binding eb = ref bindings[entry - 1];
+                    if (eb.PrefixHash == b.PrefixHash &&
+                        eb.PrefixLength == b.PrefixLength &&
+                        buffer.AsSpan(eb.ByteStart, eb.PrefixLength).SequenceEqual(pfx))
                     {
-                        shadowed = true;
                         break;
                     }
+                    slot = (slot + 1) & mask;
                 }
-                if (shadowed)
-                    continue;
-
-                seen[seenCount++] = i;
-                if (b.UriLength > 0)
-                    picked[pickedCount++] = i;
             }
 
+            // Phase 3: Emit picked bindings in outermost-to-innermost declaration order.
             for (int p = pickedCount - 1; p >= 0; p--)
             {
                 ref readonly Binding b = ref bindings[picked[p]];
@@ -918,8 +1044,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         }
         finally
         {
-            if (rented is not null)
-                ArrayPool<int>.Shared.Return(rented, clearArray: true);
+            ArrayPool<int>.Shared.Return(rented, clearArray: true);
         }
     }
 
