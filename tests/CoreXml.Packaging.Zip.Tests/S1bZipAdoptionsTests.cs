@@ -381,7 +381,7 @@ public sealed class S1bZipAdoptionsTests
         expectedStream.Write(large96k);
         expectedStream.Write(trailing);
         byte[] expected = expectedStream.ToArray();
-        uint expectedCrc = Crc32Helper.Update(0, expected);
+        uint expectedCrc = CoreXml.Internal.XmlCrc32.Update(0, expected);
 
         using var dest = new MemoryStream();
         using var counting = new CountingWriteStream(dest, leaveOpen: true);

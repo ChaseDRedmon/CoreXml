@@ -40,7 +40,7 @@ public static class As4GzipCodec
             zeroBuffersOnDispose: true,
             maxBytes: maxOutputBytes);
         using Stream outStream = pooled.AsWriteStream(leaveOpen: true);
-        uint crc = As4Crc32.Update(0, input);
+        uint crc = XmlCrc32.Update(0, input);
         uint isize = unchecked((uint)input.Length);
 
         try
@@ -96,7 +96,7 @@ public static class As4GzipCodec
                     while ((read = await input.ReadAsync(buffer.AsMemory(0, ChunkSize), cancellationToken).ConfigureAwait(false)) > 0)
                     {
                         wroteAny = true;
-                        crc = As4Crc32.Update(crc, buffer.AsSpan(0, read));
+                        crc = XmlCrc32.Update(crc, buffer.AsSpan(0, read));
                         isize = unchecked(isize + (uint)read);
                         await deflate.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
                     }
@@ -117,7 +117,7 @@ public static class As4GzipCodec
             }
             finally
             {
-                ZeroingArrayPool.Return(buffer);
+                XmlZeroingArrayPool.Return(buffer);
             }
         }
     }
@@ -197,7 +197,7 @@ public static class As4GzipCodec
                     long compressedSoFar = headerBytes + tail.DeflateBytesFed;
                     CheckCompressionRatio(totalOut, compressedSoFar, maxCompressionRatio);
 
-                    crc = As4Crc32.Update(crc, outBuf.AsSpan(0, read));
+                    crc = XmlCrc32.Update(crc, outBuf.AsSpan(0, read));
                     output.Write(outBuf, 0, read);
                 }
             }
@@ -217,7 +217,7 @@ public static class As4GzipCodec
         }
         finally
         {
-            ZeroingArrayPool.Return(outBuf);
+            XmlZeroingArrayPool.Return(outBuf);
         }
     }
 
@@ -250,7 +250,7 @@ public static class As4GzipCodec
                     long compressedSoFar = headerBytes + tail.DeflateBytesFed;
                     CheckCompressionRatio(totalOut, compressedSoFar, maxCompressionRatio);
 
-                    crc = As4Crc32.Update(crc, outBuf.AsSpan(0, read));
+                    crc = XmlCrc32.Update(crc, outBuf.AsSpan(0, read));
                     await output.WriteAsync(outBuf.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
                 }
             }
@@ -267,7 +267,7 @@ public static class As4GzipCodec
         }
         finally
         {
-            ZeroingArrayPool.Return(outBuf);
+            XmlZeroingArrayPool.Return(outBuf);
         }
     }
 
@@ -708,7 +708,7 @@ public static class As4GzipCodec
         protected override void Dispose(bool disposing)
         {
             if (disposing && Interlocked.Exchange(ref _disposed, 1) == 0)
-                ZeroingArrayPool.Return(_buf);
+                XmlZeroingArrayPool.Return(_buf);
             base.Dispose(disposing);
         }
 

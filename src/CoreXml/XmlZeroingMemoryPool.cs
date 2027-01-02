@@ -1,11 +1,10 @@
 using System.Buffers;
-using CoreXml.Internal;
 
 namespace CoreXml;
 
 /// <summary>
 /// A <see cref="MemoryPool{T}"/> backed by <see cref="ArrayPool{T}.Shared"/> that returns
-/// rented buffers through <see cref="ZeroingArrayPool.Return(byte[])"/> (calling
+/// rented buffers through <see cref="XmlZeroingArrayPool.Return(byte[])"/> (calling
 /// <see cref="System.Security.Cryptography.CryptographicOperations.ZeroMemory"/> before
 /// <c>clearArray: false</c>) so residual payload bytes are zeroed before reuse or drop.
 /// </summary>
@@ -80,7 +79,7 @@ public sealed class XmlZeroingMemoryPool : MemoryPool<byte>
         {
             byte[]? arr = Interlocked.Exchange(ref _array, null);
             if (arr is not null)
-                ZeroingArrayPool.Return(arr, pool);
+                XmlZeroingArrayPool.Return(arr, pool);
         }
     }
 }

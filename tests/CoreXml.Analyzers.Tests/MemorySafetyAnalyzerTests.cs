@@ -460,15 +460,15 @@ public sealed class MemorySafetyAnalyzerTests
     }
 
     [Test]
-    public async Task CXMS001_allows_clearArray_false_only_inside_CoreXml_Internal_ZeroingArrayPool_after_ZeroMemory()
+    public async Task CXMS001_allows_clearArray_false_only_inside_CoreXml_XmlZeroingArrayPool_after_ZeroMemory()
     {
         const string validSource = """
             using System.Buffers;
             using System.Security.Cryptography;
 
-            namespace CoreXml.Internal;
+            namespace CoreXml;
 
-            internal static class ZeroingArrayPool
+            internal static class XmlZeroingArrayPool
             {
                 public static void ReturnUnconditional(byte[] array, ArrayPool<byte> pool)
                 {
@@ -497,14 +497,37 @@ public sealed class MemorySafetyAnalyzerTests
             d.Severity.ShouldBe(DiagnosticSeverity.Error);
         });
 
+        // Legacy CoreXml.Internal.ZeroingArrayPool must no longer call ArrayPool.Return(..., clearArray: false) directly.
+        const string legacyHelperDirectReturn = """
+            using System.Buffers;
+            using System.Security.Cryptography;
+
+            namespace CoreXml.Internal;
+
+            internal static class ZeroingArrayPool
+            {
+                public static void ReturnUnconditional(byte[] array, ArrayPool<byte> pool)
+                {
+                    if (array.Length > 0)
+                        CryptographicOperations.ZeroMemory(array);
+                    pool.Return(array, clearArray: false);
+                }
+            }
+            """;
+
+        ImmutableArray<Diagnostic> legacyDiags = await AnalyzeAsync(legacyHelperDirectReturn, assemblyName: "CoreXml");
+        legacyDiags.Length.ShouldBe(1);
+        legacyDiags[0].Id.ShouldBe(MemorySafetyAnalyzer.ArrayPoolReturnMustClearId);
+        legacyDiags[0].Severity.ShouldBe(DiagnosticSeverity.Error);
+
         const string invalidInHelperSource = """
             using System;
             using System.Buffers;
             using System.Security.Cryptography;
 
-            namespace CoreXml.Internal
+            namespace CoreXml
             {
-            internal static class ZeroingArrayPool
+            internal static class XmlZeroingArrayPool
             {
                 public static void NoZeroMemory(byte[] array, ArrayPool<byte> pool)
                 {
@@ -594,7 +617,7 @@ public sealed class MemorySafetyAnalyzerTests
 
             internal static class Outer
             {
-                internal static class ZeroingArrayPool
+                internal static class XmlZeroingArrayPool
                 {
                     public static void Nested(byte[] array, ArrayPool<byte> pool)
                     {
@@ -606,9 +629,9 @@ public sealed class MemorySafetyAnalyzerTests
 
             }
 
-            namespace CoreXml.Internal.Sub
+            namespace CoreXml.Sub
             {
-                internal static class ZeroingArrayPool
+                internal static class XmlZeroingArrayPool
                 {
                     public static void SubNamespace(byte[] array, ArrayPool<byte> pool)
                     {
@@ -629,7 +652,7 @@ public sealed class MemorySafetyAnalyzerTests
     }
 
     [Test]
-    public async Task CXMS001_allows_char_array_clearArray_false_only_inside_CoreXml_Internal_ZeroingArrayPool_with_full_MemoryMarshal_AsBytes()
+    public async Task CXMS001_allows_char_array_clearArray_false_only_inside_CoreXml_XmlZeroingArrayPool_with_full_MemoryMarshal_AsBytes()
     {
         const string validSource = """
             using System;
@@ -637,9 +660,9 @@ public sealed class MemorySafetyAnalyzerTests
             using System.Runtime.InteropServices;
             using System.Security.Cryptography;
 
-            namespace CoreXml.Internal;
+            namespace CoreXml;
 
-            internal static class ZeroingArrayPool
+            internal static class XmlZeroingArrayPool
             {
                 public static void ReturnCharSpan(char[] array, ArrayPool<char> pool)
                 {
@@ -663,16 +686,16 @@ public sealed class MemorySafetyAnalyzerTests
         wrongAsmDiags.Length.ShouldBe(2);
         wrongAsmDiags.ShouldAllMatch(static d => d.Id.ShouldBe(MemorySafetyAnalyzer.ArrayPoolReturnMustClearId));
 
-        // Partial slice or missing ZeroMemory or different symbol must fail CXMS001 even inside CoreXml.Internal.ZeroingArrayPool.
+        // Partial slice or missing ZeroMemory or different symbol must fail CXMS001 even inside CoreXml.XmlZeroingArrayPool.
         const string invalidSource = """
             using System;
             using System.Buffers;
             using System.Runtime.InteropServices;
             using System.Security.Cryptography;
 
-            namespace CoreXml.Internal;
+            namespace CoreXml;
 
-            internal static class ZeroingArrayPool
+            internal static class XmlZeroingArrayPool
             {
                 public static void SlicedCharSpan(char[] array, ArrayPool<char> pool)
                 {
@@ -782,15 +805,66 @@ public sealed class MemorySafetyAnalyzerTests
     }
 
     [Test]
+    public async Task CXMS005_tracks_XmlEncryptedSpillBuffer_and_XmlMultipartWriter()
+    {
+        const string badSource = """
+            using System.IO;
+            using CoreXml;
+            using CoreXml.Mtom;
+
+            internal static class BadNewPrimitives
+            {
+                internal static void UndisposedSpillAndMultipart(Stream dest)
+                {
+                    var spill = new XmlEncryptedSpillBuffer(64, 1024);
+                    _ = spill.Length;
+
+                    var writer = new XmlMultipartWriter(dest);
+                    _ = writer.Boundary;
+                }
+            }
+            """;
+
+        ImmutableArray<Diagnostic> badDiags = await AnalyzeAsync(badSource);
+        badDiags.Length.ShouldBe(2);
+        badDiags.ShouldAllMatch(static d =>
+        {
+            d.Id.ShouldBe(MemorySafetyAnalyzer.PooledDisposableMustBeDisposedId);
+            d.Severity.ShouldBe(DiagnosticSeverity.Error);
+        });
+
+        const string goodSource = """
+            using System.IO;
+            using System.Threading.Tasks;
+            using CoreXml;
+            using CoreXml.Mtom;
+
+            internal static class GoodNewPrimitives
+            {
+                internal static async Task ProperlyDisposedAsync(Stream dest)
+                {
+                    await using var spill = new XmlEncryptedSpillBuffer(64, 1024);
+                    using var writer = new XmlMultipartWriter(dest);
+                    _ = spill.Length + writer.PartCount;
+                }
+            }
+            """;
+
+        (await AnalyzeAsync(goodSource)).ShouldBeEmpty();
+    }
+
+    [Test]
     public async Task CXMS006_flags_direct_mutable_field_in_pool_Return_and_allows_local_swap_or_readonly_field()
     {
         const string badSource = """
             using System.Buffers;
+            using CoreXml;
             using CoreXml.Internal;
 
             internal sealed class BadPoolOwner
             {
                 private byte[]? _bytes;
+                private byte[]? _publicBytes;
                 private int[]? _ints;
 
                 internal void ReturnDirectly()
@@ -799,6 +873,12 @@ public sealed class MemorySafetyAnalyzerTests
                     {
                         ZeroingArrayPool.Return(_bytes);
                         _bytes = null;
+                    }
+
+                    if (_publicBytes is not null)
+                    {
+                        XmlZeroingArrayPool.Return(_publicBytes);
+                        _publicBytes = null;
                     }
 
                     if (_ints is not null)
@@ -811,7 +891,7 @@ public sealed class MemorySafetyAnalyzerTests
             """;
 
         ImmutableArray<Diagnostic> badDiags = await AnalyzeAsync(badSource);
-        badDiags.Length.ShouldBe(2);
+        badDiags.Length.ShouldBe(3);
         badDiags.ShouldAllMatch(static d =>
         {
             d.Id.ShouldBe(MemorySafetyAnalyzer.PoolReturnMustClearFieldFirstId);
@@ -820,12 +900,14 @@ public sealed class MemorySafetyAnalyzerTests
 
         const string goodSource = """
             using System.Buffers;
+            using CoreXml;
             using CoreXml.Internal;
 
             internal sealed class GoodPoolOwner
             {
                 private readonly int[] _fixed = ArrayPool<int>.Shared.Rent(8);
                 private byte[]? _bytes;
+                private byte[]? _publicBytes;
                 private int[]? _ints;
 
                 internal void ReturnSafely()
@@ -834,6 +916,11 @@ public sealed class MemorySafetyAnalyzerTests
                     _bytes = null;
                     if (bytes is not null)
                         ZeroingArrayPool.Return(bytes);
+
+                    byte[]? publicBytes = _publicBytes;
+                    _publicBytes = null;
+                    if (publicBytes is not null)
+                        XmlZeroingArrayPool.Return(publicBytes);
 
                     int[]? ints = _ints;
                     _ints = null;
@@ -1127,6 +1214,7 @@ public sealed class MemorySafetyAnalyzerTests
 
         const string goodSource = """
             using System.Buffers;
+            using CoreXml;
             using CoreXml.Internal;
 
             internal sealed class GoodRentals
@@ -1151,8 +1239,8 @@ public sealed class MemorySafetyAnalyzerTests
                     }
                     finally
                     {
-                        try { ZeroingArrayPool.Return(a); }
-                        finally { if (b is not null) ZeroingArrayPool.Return(b); }
+                        try { XmlZeroingArrayPool.Return(a); }
+                        finally { if (b is not null) XmlZeroingArrayPool.Return(b); }
                     }
                 }
 
@@ -1168,7 +1256,9 @@ public sealed class MemorySafetyAnalyzerTests
                     byte[] a = ArrayPool<byte>.Shared.Rent(16);
                     ZeroingArrayPool.Return(a);
                     byte[] b = ArrayPool<byte>.Shared.Rent(32);
-                    ZeroingArrayPool.Return(b);
+                    XmlZeroingArrayPool.Return(b);
+                    byte[] c = ArrayPool<byte>.Shared.Rent(64);
+                    XmlZeroingArrayPool.Return(c);
                 }
 
                 internal static void OuterDeclaredInsideTryFinally()

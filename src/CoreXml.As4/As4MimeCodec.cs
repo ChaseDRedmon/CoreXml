@@ -1,8 +1,6 @@
 using System.Buffers;
 using System.Security.Cryptography;
 using CoreXml.Mtom;
-using System.Text;
-using CoreXml.Internal;
 
 namespace CoreXml.As4;
 
@@ -61,7 +59,8 @@ internal sealed class As4ParsedMimePackage : IDisposable, IAsyncDisposable
 }
 
 /// <summary>
-/// Strict streaming SOAP 1.2 + SwA MIME <c>multipart/related</c> reader/writer built on <see cref="XmlMultipartReader"/>.
+/// Strict streaming SOAP 1.2 + SwA MIME <c>multipart/related</c> reader/writer built on
+/// <see cref="XmlMultipartReader"/>, <see cref="XmlMultipartWriter"/>, and <see cref="XmlMultipartContentType"/>.
 /// Enforces out-of-order non-seekable streaming, bounded disk-spill, header CRLF rejection, and <c>Content-ID</c> uniqueness.
 /// </summary>
 internal static class As4MimeCodec
@@ -93,64 +92,39 @@ internal static class As4MimeCodec
     {
         ValidateHeaderValue(contentTypeHeader, "AS4_MIME_CONTENT_TYPE_INJECTION");
 
-        ReadOnlySpan<char> header = contentTypeHeader.AsSpan();
-        bool sawMediaType = false;
-        string? boundary = null;
-        string? start = null;
-        string? type = null;
-
-        foreach (Range segmentRange in header.Split(';'))
+        if (!XmlMultipartContentType.TryParse(
+            contentTypeHeader,
+            out XmlMultipartContentType? parsed,
+            requireMultipartRelated: true,
+            rejectDuplicateParameters: true))
         {
-            ReadOnlySpan<char> seg = header[segmentRange].Trim();
-            if (!sawMediaType)
+            if (XmlMultipartContentType.TryParse(
+                contentTypeHeader,
+                out _,
+                requireMultipartRelated: true,
+                rejectDuplicateParameters: false))
             {
-                sawMediaType = true;
-                if (!seg.Equals("multipart/related", StringComparison.OrdinalIgnoreCase))
-                    throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_INVALID_MULTIPART_TYPE");
-                continue;
+                throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_MIME_PARAM");
             }
 
-            if (seg.IsEmpty)
-                continue;
+            if (!contentTypeHeader.AsSpan().TrimStart().StartsWith("multipart/related", StringComparison.OrdinalIgnoreCase))
+                throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_INVALID_MULTIPART_TYPE");
 
-            int eq = seg.IndexOf('=');
-            if (eq <= 0)
-                throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_MALFORMED_MIME_PARAM");
-
-            ReadOnlySpan<char> name = seg[..eq].Trim();
-            ReadOnlySpan<char> rawVal = seg[(eq + 1)..].Trim();
-            if (rawVal.Length >= 2 && rawVal[0] == '"' && rawVal[^1] == '"')
-                rawVal = rawVal[1..^1];
-            ValidateHeaderValue(rawVal, "AS4_MIME_PARAM_INJECTION");
-
-            if (name.Equals("boundary", StringComparison.OrdinalIgnoreCase))
-            {
-                if (boundary is not null)
-                    throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_MIME_BOUNDARY");
-                boundary = rawVal.ToString();
-            }
-            else if (name.Equals("start", StringComparison.OrdinalIgnoreCase))
-            {
-                if (start is not null)
-                    throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_MIME_START");
-                if (!XmlXopCid.TryNormalizeHeaderContentId(rawVal.ToString(), out string? normStart))
-                    throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_INVALID_MIME_START_CID");
-                start = normStart;
-            }
-            else if (name.Equals("type", StringComparison.OrdinalIgnoreCase))
-            {
-                if (type is not null)
-                    throw As4Exception.Create(As4FailureKind.DuplicateElement, "AS4_DUPLICATE_MIME_TYPE");
-                type = rawVal.ToString();
-            }
+            throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_MALFORMED_MIME_PARAM");
         }
 
-        if (string.IsNullOrEmpty(boundary))
-            throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_MISSING_MIME_BOUNDARY");
-        if (type is not null && !type.StartsWith("application/soap+xml", StringComparison.OrdinalIgnoreCase))
+        string? start = null;
+        if (parsed.Start is not null)
+        {
+            ValidateHeaderValue(parsed.Start, "AS4_MIME_PARAM_INJECTION");
+            if (!parsed.TryGetNormalizedStartContentId(out start))
+                throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_INVALID_MIME_START_CID");
+        }
+
+        if (parsed.Type is not null && !parsed.Type.StartsWith("application/soap+xml", StringComparison.OrdinalIgnoreCase))
             throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_UNEXPECTED_SOAP_MEDIA_TYPE");
 
-        return (boundary, start, type);
+        return (parsed.Boundary, start, parsed.Type);
     }
 
     internal static async ValueTask<As4ParsedMimePackage> ReadPackageAsync(
@@ -291,7 +265,7 @@ internal static class As4MimeCodec
         }
         finally
         {
-            ZeroingArrayPool.Return(copyBuf);
+            XmlZeroingArrayPool.Return(copyBuf);
         }
     }
 
@@ -306,67 +280,64 @@ internal static class As4MimeCodec
         ValidateHeaderValue(boundary, "AS4_MIME_BOUNDARY_INJECTION");
         ValidateHeaderValue(startContentId, "AS4_MIME_START_CID_INJECTION");
 
-        using var headerBuf = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
-
-        WriteBytes(headerBuf, "--"u8);
-        WriteAscii(headerBuf, boundary);
-        WriteBytes(headerBuf, "\r\nContent-ID: <"u8);
-        WriteAscii(headerBuf, startContentId);
-        WriteBytes(headerBuf, ">\r\nContent-Transfer-Encoding: 8bit\r\nContent-Type: application/soap+xml; charset=utf-8\r\n\r\n"u8);
-        await FlushHeaderBufferAsync(headerBuf, output, cancellationToken).ConfigureAwait(false);
-        await output.WriteAsync(soapEnvelopeUtf8, cancellationToken).ConfigureAwait(false);
-
-        for (int i = 0; i < attachments.Count; i++)
+        try
         {
-            (string cid, string ct, As4SpillBuffer payload) = attachments[i];
-            ValidateHeaderValue(cid, "AS4_MIME_CID_INJECTION");
-            ValidateHeaderValue(ct, "AS4_MIME_CT_INJECTION");
+            var writer = new XmlMultipartWriter(output, boundary, leaveOpen: true, zeroBuffersOnDispose: true);
+            await using (writer.ConfigureAwait(false))
+            {
+                await writer.WritePartAsync(
+                    soapEnvelopeUtf8,
+                    contentType: "application/soap+xml; charset=utf-8",
+                    contentId: startContentId,
+                    transferEncoding: XmlMultipartTransferEncoding.EightBit,
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
 
-            WriteBytes(headerBuf, "\r\n--"u8);
-            WriteAscii(headerBuf, boundary);
-            WriteBytes(headerBuf, "\r\nContent-ID: <"u8);
-            WriteAscii(headerBuf, cid);
-            WriteBytes(headerBuf, ">\r\nContent-Transfer-Encoding: binary\r\nContent-Type: "u8);
-            WriteAscii(headerBuf, ct);
-            WriteBytes(headerBuf, "\r\n\r\n"u8);
-            await FlushHeaderBufferAsync(headerBuf, output, cancellationToken).ConfigureAwait(false);
-            await payload.WritePayloadToAsync(output, cancellationToken).ConfigureAwait(false);
+                for (int i = 0; i < attachments.Count; i++)
+                {
+                    (string cid, string ct, As4SpillBuffer payload) = attachments[i];
+                    ValidateHeaderValue(cid, "AS4_MIME_CID_INJECTION");
+                    ValidateHeaderValue(ct, "AS4_MIME_CT_INJECTION");
+
+                    if (payload.TryLeaseWrittenMemory(out IMemoryOwner<byte>? lease))
+                    {
+                        using (lease)
+                        {
+                            await writer.WritePartAsync(
+                                lease.Memory,
+                                contentType: ct,
+                                contentId: cid,
+                                transferEncoding: XmlMultipartTransferEncoding.Binary,
+                                cancellationToken: cancellationToken).ConfigureAwait(false);
+                        }
+                    }
+                    else
+                    {
+                        using Stream partStream = payload.OpenReadStream();
+                        _ = await writer.WritePartAsync(
+                            partStream,
+                            contentType: ct,
+                            contentId: cid,
+                            transferEncoding: XmlMultipartTransferEncoding.Binary,
+                            cancellationToken: cancellationToken).ConfigureAwait(false);
+                    }
+                }
+
+                await writer.CompleteAsync(cancellationToken).ConfigureAwait(false);
+            }
         }
-
-        WriteBytes(headerBuf, "\r\n--"u8);
-        WriteAscii(headerBuf, boundary);
-        WriteBytes(headerBuf, "--\r\n"u8);
-        await FlushHeaderBufferAsync(headerBuf, output, cancellationToken).ConfigureAwait(false);
-        await output.FlushAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
-    }
-
-    private static void WriteBytes(XmlPooledBufferWriter buffer, ReadOnlySpan<byte> bytes)
-    {
-        bytes.CopyTo(buffer.GetSpan(bytes.Length));
-        buffer.Advance(bytes.Length);
-    }
-
-    private static void WriteAscii(XmlPooledBufferWriter buffer, string value)
-    {
-        if (value.Length == 0)
-            return;
-        int written = Encoding.ASCII.GetBytes(value, buffer.GetSpan(value.Length));
-        buffer.Advance(written);
-    }
-
-    private static async ValueTask FlushHeaderBufferAsync(
-        XmlPooledBufferWriter buffer,
-        Stream output,
-        CancellationToken cancellationToken)
-    {
-        await buffer.WriteToAsync(output, cancellationToken).ConfigureAwait(false);
-        buffer.Reset();
+        catch (XmlProcessingException ex)
+        {
+            throw As4Exception.Create(
+                ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded ? As4FailureKind.LimitExceeded : As4FailureKind.InvalidMessage,
+                ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded ? "AS4_LIMIT_MIME" : "AS4_MALFORMED_MIME",
+                ex);
+        }
     }
 
     internal static string BuildContentTypeHeader(string boundary, string startContentId)
     {
         ValidateHeaderValue(boundary, "AS4_MIME_BOUNDARY_INJECTION");
         ValidateHeaderValue(startContentId, "AS4_MIME_START_CID_INJECTION");
-        return $"multipart/related; type=\"application/soap+xml\"; start=\"<{startContentId}>\"; boundary=\"{boundary}\"";
+        return XmlMultipartContentType.FormatMultipartRelated(boundary, "application/soap+xml", startContentId);
     }
 }

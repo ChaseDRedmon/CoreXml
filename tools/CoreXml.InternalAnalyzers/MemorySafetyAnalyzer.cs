@@ -9,7 +9,7 @@ namespace CoreXml.InternalAnalyzers;
 /// <summary>
 /// Repo-internal compile-time Roslyn analyzer enforcing CoreXml production library memory-safety invariants:
 /// <list type="bullet">
-///   <item><c>CXMS001</c>: <c>ArrayPool&lt;byte&gt;.Return</c> and <c>ArrayPool&lt;char&gt;.Return</c> in <c>src/</c> must go through <c>CoreXml.Internal.ZeroingArrayPool.Return</c> (the sole audited helper in assembly <c>CoreXml</c> which wipes full <see cref="byte"/>/<see cref="char"/> arrays via <c>CryptographicOperations.ZeroMemory</c> immediately before returning them with <c>clearArray: false</c>); other <c>ArrayPool&lt;T&gt;.Return</c> calls must explicitly pass <c>clearArray: true</c> (or a non-constant configurable zeroing option).</item>
+///   <item><c>CXMS001</c>: <c>ArrayPool&lt;byte&gt;.Return</c> and <c>ArrayPool&lt;char&gt;.Return</c> in <c>src/</c> must go through <c>CoreXml.XmlZeroingArrayPool.Return</c> (the sole audited helper in assembly <c>CoreXml</c> which wipes full <see cref="byte"/>/<see cref="char"/> arrays via <c>CryptographicOperations.ZeroMemory</c> immediately before returning them with <c>clearArray: false</c>); other <c>ArrayPool&lt;T&gt;.Return</c> calls must explicitly pass <c>clearArray: true</c> (or a non-constant configurable zeroing option).</item>
 ///   <item><c>CXMS002</c>: <c>stackalloc</c> expressions are forbidden in <c>src/</c>; use <c>StackBufferN&lt;T&gt;</c> inline-array <c>ref struct</c> buffers instead.</item>
 ///   <item><c>CXMS003</c>: Arguments to <c>bool zeroBuffersOnDispose</c> parameters in <c>src/</c> must not be constant <c>false</c>.</item>
 ///   <item><c>CXMS004</c>: <c>Regex</c> constructors and static <c>Regex</c> matching methods in <c>src/</c> must specify an explicit <c>TimeSpan</c> match timeout.</item>
@@ -43,6 +43,7 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
         "CoreXml.Utf8XmlStreamWriter+Stage",
         "CoreXml.XmlPooledBufferWriter",
         "CoreXml.XmlZeroingMemoryPool",
+        "CoreXml.XmlEncryptedSpillBuffer",
         "CoreXml.Utf8XmlStreamBuffer",
         "CoreXml.Utf8XmlWriter",
         "CoreXml.XmlStreamBufferWriter",
@@ -50,16 +51,17 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
         "CoreXml.Internal.Utf8ByteArena",
         "CoreXml.Internal.Writer.CoreUtf8XmlWriter",
         "CoreXml.Mtom.XmlMultipartReader",
+        "CoreXml.Mtom.XmlMultipartWriter",
     ];
 
     private static readonly DiagnosticDescriptor s_arrayPoolReturnMustClearRule = new(
         ArrayPoolReturnMustClearId,
-        "ArrayPool.Return must use ZeroingArrayPool for byte[]/char[] or explicitly clear returned arrays",
-        "'{0}' must use CoreXml.Internal.ZeroingArrayPool.Return for byte[]/char[] arrays or explicitly pass 'clearArray: true' for other array types to prevent sensitive data residue in ArrayPool",
+        "ArrayPool.Return must use XmlZeroingArrayPool for byte[]/char[] or explicitly clear returned arrays",
+        "'{0}' must use CoreXml.XmlZeroingArrayPool.Return for byte[]/char[] arrays or explicitly pass 'clearArray: true' for other array types to prevent sensitive data residue in ArrayPool",
         SecurityCategory,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "Production libraries under src/ must route byte[] and char[] pool returns through CoreXml.Internal.ZeroingArrayPool (which calls CryptographicOperations.ZeroMemory before Return(..., clearArray: false)) and must not return other ArrayPool<T> arrays with omitted or constant-false clearArray.");
+        description: "Production libraries under src/ must route byte[] and char[] pool returns through CoreXml.XmlZeroingArrayPool (which calls CryptographicOperations.ZeroMemory before Return(..., clearArray: false)) and must not return other ArrayPool<T> arrays with omitted or constant-false clearArray.");
 
     private static readonly DiagnosticDescriptor s_forbiddenStackAllocRule = new(
         ForbiddenStackAllocId,
@@ -169,7 +171,8 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
 
             INamedTypeSymbol? arrayPoolType = startContext.Compilation.GetTypeByMetadataName("System.Buffers.ArrayPool`1");
             INamedTypeSymbol? memoryPoolType = startContext.Compilation.GetTypeByMetadataName("System.Buffers.MemoryPool`1");
-            INamedTypeSymbol? zeroingArrayPoolType = startContext.Compilation.GetTypeByMetadataName("CoreXml.Internal.ZeroingArrayPool");
+            INamedTypeSymbol? publicZeroingArrayPoolType = startContext.Compilation.GetTypeByMetadataName("CoreXml.XmlZeroingArrayPool");
+            INamedTypeSymbol? legacyZeroingArrayPoolType = startContext.Compilation.GetTypeByMetadataName("CoreXml.Internal.ZeroingArrayPool");
             INamedTypeSymbol? zeroingMemoryPoolType = startContext.Compilation.GetTypeByMetadataName("CoreXml.XmlZeroingMemoryPool");
             INamedTypeSymbol? cryptoOpsType = startContext.Compilation.GetTypeByMetadataName("System.Security.Cryptography.CryptographicOperations");
             INamedTypeSymbol? memoryMarshalType = startContext.Compilation.GetTypeByMetadataName("System.Runtime.InteropServices.MemoryMarshal");
@@ -181,7 +184,7 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
             INamedTypeSymbol? exceptionType = startContext.Compilation.GetTypeByMetadataName("System.Exception");
 
             startContext.RegisterOperationAction(
-                operationContext => AnalyzeInvocation(operationContext, arrayPoolType, zeroingArrayPoolType, cryptoOpsType, memoryMarshalType, memoryExtensionsType, regexType, timeSpanType),
+                operationContext => AnalyzeInvocation(operationContext, arrayPoolType, publicZeroingArrayPoolType, legacyZeroingArrayPoolType, cryptoOpsType, memoryMarshalType, memoryExtensionsType, regexType, timeSpanType),
                 OperationKind.Invocation);
 
             startContext.RegisterOperationAction(
@@ -219,7 +222,7 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
                     AnalyzeDisposeIsolation(blockContext);
 
                     if (arrayPoolType is not null || memoryPoolType is not null)
-                        AnalyzeDualPooledRentals(blockContext, arrayPoolType, memoryPoolType, zeroingArrayPoolType);
+                        AnalyzeDualPooledRentals(blockContext, arrayPoolType, memoryPoolType, publicZeroingArrayPoolType, legacyZeroingArrayPoolType);
                 });
         });
     }
@@ -232,7 +235,8 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
     private static void AnalyzeInvocation(
         OperationAnalysisContext context,
         INamedTypeSymbol? arrayPoolType,
-        INamedTypeSymbol? zeroingArrayPoolType,
+        INamedTypeSymbol? publicZeroingArrayPoolType,
+        INamedTypeSymbol? legacyZeroingArrayPoolType,
         INamedTypeSymbol? cryptoOpsType,
         INamedTypeSymbol? memoryMarshalType,
         INamedTypeSymbol? memoryExtensionsType,
@@ -245,9 +249,8 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
         CheckZeroBuffersOnDispose(context, target, invocation.Arguments);
 
         if (target.IsStatic &&
-            zeroingArrayPoolType is not null &&
             string.Equals(target.Name, "Return", StringComparison.Ordinal) &&
-            SymbolEqualityComparer.Default.Equals(target.ContainingType, zeroingArrayPoolType))
+            IsZeroingArrayPoolType(target.ContainingType, publicZeroingArrayPoolType, legacyZeroingArrayPoolType))
         {
             CheckPoolReturnNotDirectMutableField(context, invocation, target);
         }
@@ -330,10 +333,10 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
         if (!string.Equals(context.Compilation.AssemblyName, "CoreXml", StringComparison.Ordinal))
             return false;
 
-        if (context.ContainingSymbol is not IMethodSymbol { ContainingType: { Name: "ZeroingArrayPool", Arity: 0, ContainingType: null } containingType })
+        if (context.ContainingSymbol is not IMethodSymbol { ContainingType: { Name: "XmlZeroingArrayPool", Arity: 0, ContainingType: null } containingType })
             return false;
 
-        if (!string.Equals(containingType.ContainingNamespace?.ToDisplayString(), "CoreXml.Internal", StringComparison.Ordinal))
+        if (!string.Equals(containingType.ContainingNamespace?.ToDisplayString(), "CoreXml", StringComparison.Ordinal))
             return false;
 
         if (target.Parameters[0].Type is not IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Byte or SpecialType.System_Char } arrayType)
@@ -1313,18 +1316,27 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
 
     // --- CXMS009: Unguarded sequential pooled rentals in same block ---
 
+    private static bool IsZeroingArrayPoolType(
+        INamedTypeSymbol? containingType,
+        INamedTypeSymbol? publicZeroingArrayPoolType,
+        INamedTypeSymbol? legacyZeroingArrayPoolType) =>
+        containingType is not null &&
+        ((publicZeroingArrayPoolType is not null && SymbolEqualityComparer.Default.Equals(containingType, publicZeroingArrayPoolType)) ||
+         (legacyZeroingArrayPoolType is not null && SymbolEqualityComparer.Default.Equals(containingType, legacyZeroingArrayPoolType)));
+
     private static void AnalyzeDualPooledRentals(
         OperationBlockAnalysisContext context,
         INamedTypeSymbol? arrayPoolType,
         INamedTypeSymbol? memoryPoolType,
-        INamedTypeSymbol? zeroingArrayPoolType)
+        INamedTypeSymbol? publicZeroingArrayPoolType,
+        INamedTypeSymbol? legacyZeroingArrayPoolType)
     {
         if (context.OwningSymbol is IMethodSymbol { MethodKind: MethodKind.Constructor })
             return;
 
         foreach (IOperation root in context.OperationBlocks)
         {
-            WalkBlocksForDualRentals(root, arrayPoolType, memoryPoolType, zeroingArrayPoolType, context);
+            WalkBlocksForDualRentals(root, arrayPoolType, memoryPoolType, publicZeroingArrayPoolType, legacyZeroingArrayPoolType, context);
         }
     }
 
@@ -1332,7 +1344,8 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
         IOperation op,
         INamedTypeSymbol? arrayPoolType,
         INamedTypeSymbol? memoryPoolType,
-        INamedTypeSymbol? zeroingArrayPoolType,
+        INamedTypeSymbol? publicZeroingArrayPoolType,
+        INamedTypeSymbol? legacyZeroingArrayPoolType,
         OperationBlockAnalysisContext context)
     {
         if (op is IBlockOperation block)
@@ -1352,7 +1365,7 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
                 if (stmt is IUsingDeclarationOperation or IUsingOperation)
                     continue;
 
-                if (TryExtractReleasedRentalSymbol(stmt, arrayPoolType, zeroingArrayPoolType, out ISymbol? releasedSymbol) &&
+                if (TryExtractReleasedRentalSymbol(stmt, arrayPoolType, publicZeroingArrayPoolType, legacyZeroingArrayPoolType, out ISymbol? releasedSymbol) &&
                     releasedSymbol is not null)
                 {
                     activeUnguarded.Remove(releasedSymbol);
@@ -1408,7 +1421,7 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
         {
             if (child is IAnonymousFunctionOperation)
                 continue;
-            WalkBlocksForDualRentals(child, arrayPoolType, memoryPoolType, zeroingArrayPoolType, context);
+            WalkBlocksForDualRentals(child, arrayPoolType, memoryPoolType, publicZeroingArrayPoolType, legacyZeroingArrayPoolType, context);
         }
     }
 
@@ -1485,7 +1498,8 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
     private static bool TryExtractReleasedRentalSymbol(
         IOperation statement,
         INamedTypeSymbol? arrayPoolType,
-        INamedTypeSymbol? zeroingArrayPoolType,
+        INamedTypeSymbol? publicZeroingArrayPoolType,
+        INamedTypeSymbol? legacyZeroingArrayPoolType,
         out ISymbol? symbol)
     {
         IOperation current = statement;
@@ -1523,13 +1537,12 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
                 return true;
             }
 
-            // ArrayPool<T>.Return(sym, ...) or ZeroingArrayPool.Return(sym, ...)
+            // ArrayPool<T>.Return(sym, ...) or XmlZeroingArrayPool.Return(sym, ...) / ZeroingArrayPool.Return(sym, ...)
             if (string.Equals(inv.TargetMethod.Name, "Return", StringComparison.Ordinal))
             {
                 bool isPoolReturn =
                     (inv.TargetMethod.IsStatic &&
-                     zeroingArrayPoolType is not null &&
-                     SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType, zeroingArrayPoolType)) ||
+                     IsZeroingArrayPoolType(inv.TargetMethod.ContainingType, publicZeroingArrayPoolType, legacyZeroingArrayPoolType)) ||
                     (!inv.TargetMethod.IsStatic &&
                      arrayPoolType is not null &&
                      DerivesFromOpenGeneric(inv.TargetMethod.ContainingType, arrayPoolType));

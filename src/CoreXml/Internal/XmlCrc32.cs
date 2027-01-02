@@ -1,16 +1,18 @@
 using System.Buffers.Binary;
+using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.Arm;
 using System.Runtime.Intrinsics.X86;
 
-namespace CoreXml.As4;
+namespace CoreXml.Internal;
 
 /// <summary>
-/// Zero-dependency, NativeAOT-safe IEEE 802.3 CRC-32 (RFC 1952) using Arm CRC32, x86 PCLMULQDQ+SSE4.1,
-/// and Slicing-by-8 fallback.
+/// Zero-dependency, NativeAOT-safe IEEE 802.3 CRC-32 (RFC 1952 / ZIP) using ARM CRC32,
+/// x86 PCLMULQDQ+SSE4.1, and Slicing-by-8 fallback.
 /// </summary>
-internal static class As4Crc32
+[EditorBrowsable(EditorBrowsableState.Never)]
+public static class XmlCrc32
 {
     private const uint Polynomial = 0xEDB88320u;
     private static readonly uint[] s_tables = BuildSlicingBy8Tables();
@@ -40,7 +42,11 @@ internal static class As4Crc32
         return tables;
     }
 
-    internal static uint Update(uint crc, ReadOnlySpan<byte> data)
+    /// <summary>Computes the IEEE 802.3 CRC-32 checksum of <paramref name="data"/>.</summary>
+    public static uint Compute(ReadOnlySpan<byte> data) => Update(0u, data);
+
+    /// <summary>Incrementally updates an IEEE 802.3 CRC-32 checksum with <paramref name="data"/>.</summary>
+    public static uint Update(uint crc, ReadOnlySpan<byte> data)
     {
         if (data.IsEmpty)
             return crc;
@@ -63,7 +69,7 @@ internal static class As4Crc32
         return ~c;
     }
 
-    private static uint UpdateSlicingBy8(uint crc, ReadOnlySpan<byte> data)
+    internal static uint UpdateSlicingBy8(uint crc, ReadOnlySpan<byte> data)
     {
         uint[] t = s_tables;
         uint c = ~crc;
@@ -127,7 +133,8 @@ internal static class As4Crc32
         return ~c;
     }
 
-    // IEEE 802.3 reflected CRC-32 folding using PCLMULQDQ (requires data.Length >= 64 and little-endian).
+    // IEEE 802.3 reflected CRC-32 folding using PCLMULQDQ (Intel whitepaper algorithm).
+    // Requires data.Length >= 64 and little-endian byte order.
     private static uint UpdatePclmulqdq(uint crc, ReadOnlySpan<byte> data)
     {
         Vector128<ulong> k1k2 = Vector128.Create(0x0000000154442BD4UL, 0x00000001C6E41596UL);
@@ -152,6 +159,7 @@ internal static class As4Crc32
             offset += 64;
         }
 
+        // Fold 4 vectors (512 bits) down to 1 vector (128 bits).
         x1 ^= Fold(x0, k3k4);
         x2 ^= Fold(x1, k3k4);
         x3 ^= Fold(x2, k3k4);
@@ -163,6 +171,7 @@ internal static class As4Crc32
             offset += 16;
         }
 
+        // Reduce 128 bits -> 64 bits.
         Vector128<ulong> r = Pclmulqdq.CarrylessMultiply(acc, k3k4, 0x10);
         acc = Sse2.ShiftRightLogical128BitLane(acc.AsByte(), 8).AsUInt64() ^ r;
 
@@ -170,6 +179,7 @@ internal static class As4Crc32
         Vector128<ulong> t2 = Sse2.ShiftRightLogical128BitLane(acc.AsByte(), 4).AsUInt64();
         acc = t2 ^ Pclmulqdq.CarrylessMultiply(t1, k5k0, 0x00);
 
+        // Barrett reduction 64 bits -> 32 bits.
         t1 = Pclmulqdq.CarrylessMultiply(acc & mask32, poly, 0x10);
         t1 = Pclmulqdq.CarrylessMultiply(t1 & mask32, poly, 0x00);
         uint c = Sse41.Extract((acc ^ t1).AsUInt32(), 1);

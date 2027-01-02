@@ -89,10 +89,10 @@ public static partial class SoapAttachmentProcessor
             throw new ArgumentException("RootContentId cannot be empty.", nameof(options));
 
         string boundary = string.IsNullOrWhiteSpace(options.Boundary)
-            ? "stx-att-" + Guid.NewGuid().ToString("N")
+            ? XmlMultipartContentType.CreateBoundary("stx-att")
             : options.Boundary.Trim();
-        if (boundary.Length > 128 || ContainsMimeControlOrQuote(boundary))
-            throw new ArgumentException("Boundary contains invalid characters or exceeds 128 characters.", nameof(options));
+        if (!XmlMultipartContentType.IsValidBoundary(boundary))
+            throw new ArgumentException("Boundary must be 1 to 70 valid RFC 2046 characters.", nameof(options));
 
         // Stage outbound attachment streams once (so non-seekable streams can be hashed then emitted/encrypted safely).
         var stagedInputs = new List<StagedAttachment>(attachments.Count);
@@ -281,30 +281,38 @@ public static partial class SoapAttachmentProcessor
                 for (int i = 0; i < stagedInputs.Count; i++) emitOrder.Add(i);
             }
 
-            if (options.PlaceAttachmentsBeforeRoot)
+            var multipartWriter = new XmlMultipartWriter(destination, boundary, leaveOpen: true, zeroBuffersOnDispose: true);
+            await using (multipartWriter.ConfigureAwait(false))
             {
-                for (int i = 0; i < emitOrder.Count; i++)
-                    await WriteAttachmentPartAsync(destination, boundary, stagedInputs[emitOrder[i]], cancellationToken).ConfigureAwait(false);
-                await WriteRootPartAsync(destination, boundary, rootCid, rootPartType, finalSoap, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                await WriteRootPartAsync(destination, boundary, rootCid, rootPartType, finalSoap, cancellationToken).ConfigureAwait(false);
-                for (int i = 0; i < emitOrder.Count; i++)
-                    await WriteAttachmentPartAsync(destination, boundary, stagedInputs[emitOrder[i]], cancellationToken).ConfigureAwait(false);
-            }
+                if (options.PlaceAttachmentsBeforeRoot)
+                {
+                    for (int i = 0; i < emitOrder.Count; i++)
+                        await WriteAttachmentPartAsync(multipartWriter, stagedInputs[emitOrder[i]], cancellationToken).ConfigureAwait(false);
+                    await multipartWriter.WritePartAsync(
+                        finalSoap,
+                        rootPartType,
+                        rootCid,
+                        XmlMultipartTransferEncoding.EightBit,
+                        cancellationToken: cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await multipartWriter.WritePartAsync(
+                        finalSoap,
+                        rootPartType,
+                        rootCid,
+                        XmlMultipartTransferEncoding.EightBit,
+                        cancellationToken: cancellationToken).ConfigureAwait(false);
+                    for (int i = 0; i < emitOrder.Count; i++)
+                        await WriteAttachmentPartAsync(multipartWriter, stagedInputs[emitOrder[i]], cancellationToken).ConfigureAwait(false);
+                }
 
-            using (var closingBuf = new XmlPooledBufferWriter(boundary.Length + 8, zeroBuffersOnDispose: true))
-            {
-                closingBuf.Write("--"u8);
-                WriteAsciiString(closingBuf, boundary);
-                closingBuf.Write("--\r\n"u8);
-                await closingBuf.WriteToAsync(destination, cancellationToken).ConfigureAwait(false);
+                await multipartWriter.CompleteAsync(cancellationToken).ConfigureAwait(false);
             }
 
             return options.Profile.Model == SoapAttachmentSecurityModel.MtomXopBinaryOptimized
-                ? $"multipart/related; type=\"{XopMediaType}\"; start=\"<{rootCid}>\"; boundary=\"{boundary}\"; start-info=\"{Soap12MediaType}\""
-                : $"multipart/related; type=\"{Soap12MediaType}\"; start=\"<{rootCid}>\"; boundary=\"{boundary}\"";
+                ? XmlMultipartContentType.FormatMultipartRelated(boundary, XopMediaType, rootCid, Soap12MediaType)
+                : XmlMultipartContentType.FormatMultipartRelated(boundary, Soap12MediaType, rootCid);
         }
         finally
         {
