@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Globalization;
 using System.Text;
 using CoreXml.Schema.Model;
@@ -113,144 +112,21 @@ public sealed class XmlSchemaSet
     private static byte[] ReadBoundedStream(Stream utf8Schema, long maxBytes, string? schemaLocation)
     {
         int effectiveMax = (int)Math.Min(maxBytes, Array.MaxLength);
-        int initialCap = 4096;
+        int initialCap = Math.Min(4096, effectiveMax);
 
         if (utf8Schema.CanSeek)
         {
             long remaining = utf8Schema.Length - utf8Schema.Position;
             if (remaining > effectiveMax)
                 throw CreateLimitException(maxBytes, schemaLocation);
-            if (remaining == 0)
-            {
-                // Still probe 1 byte in case a seekable stream reports stale Length or grows.
-                byte probeByte = 0;
-                Span<byte> probe = new(ref probeByte);
-                int extra = utf8Schema.Read(probe);
-                if (extra == 0)
-                    return [];
-                return ReadRemainingPooled(utf8Schema, probe[0], effectiveMax, maxBytes, schemaLocation);
-            }
             if (remaining > 0)
-            {
-                // Single-copy fast path for seekable streams with known bounded length.
-                int expected = (int)remaining;
-                byte[] exact = new byte[expected];
-                int totalRead = 0;
-                while (totalRead < expected)
-                {
-                    int n = utf8Schema.Read(exact, totalRead, expected - totalRead);
-                    if (n == 0)
-                        return totalRead == 0 ? [] : exact.AsSpan(0, totalRead).ToArray();
-                    totalRead += n;
-                }
-
-                // Check for any bytes beyond the originally reported Length.
-                byte tailProbeByte = 0;
-                Span<byte> tailProbe = new(ref tailProbeByte);
-                if (utf8Schema.Read(tailProbe) == 0)
-                    return exact;
-                if (totalRead >= effectiveMax)
-                    throw CreateLimitException(maxBytes, schemaLocation);
-
-                return ReadContinuationPooled(utf8Schema, exact, tailProbe[0], effectiveMax, maxBytes, schemaLocation);
-            }
+                initialCap = (int)remaining;
         }
 
-        byte[] rented = ArrayPool<byte>.Shared.Rent(Math.Min(initialCap, effectiveMax));
-        int total = 0;
-        byte eofProbeByte = 0;
-        Span<byte> eofProbe = new(ref eofProbeByte);
-        try
-        {
-            while (true)
-            {
-                if (total == effectiveMax)
-                {
-                    if (utf8Schema.Read(eofProbe) > 0)
-                        throw CreateLimitException(maxBytes, schemaLocation);
-                    break;
-                }
-
-                if (total == rented.Length)
-                {
-                    int nextSize = (int)Math.Min(effectiveMax, Math.Max((long)rented.Length * 2, 4096L));
-                    byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
-                    rented.AsSpan(0, total).CopyTo(grown);
-                    CoreXml.Internal.ZeroingArrayPool.Return(rented);
-                    rented = grown;
-                }
-
-                int maxRead = Math.Min(rented.Length - total, effectiveMax - total);
-                int read = utf8Schema.Read(rented, total, maxRead);
-                if (read == 0)
-                    break;
-                total += read;
-            }
-
-            return total == 0 ? [] : rented.AsSpan(0, total).ToArray();
-        }
-        finally
-        {
-            CoreXml.Internal.ZeroingArrayPool.Return(rented);
-        }
-    }
-
-    private static byte[] ReadRemainingPooled(Stream stream, byte firstByte, int effectiveMax, long maxBytes, string? schemaLocation)
-    {
-        if (effectiveMax < 1)
+        using var writer = new XmlPooledBufferWriter(initialCap, zeroBuffersOnDispose: true, maxBytes: effectiveMax);
+        if (!writer.TryReadFrom(utf8Schema))
             throw CreateLimitException(maxBytes, schemaLocation);
-        byte[] prefix = [firstByte];
-        return ReadContinuationPooled(stream, prefix, extraByte: null, effectiveMax, maxBytes, schemaLocation);
-    }
-
-    private static byte[] ReadContinuationPooled(Stream stream, byte[] alreadyRead, byte? extraByte, int effectiveMax, long maxBytes, string? schemaLocation)
-    {
-        int startLen = alreadyRead.Length + (extraByte.HasValue ? 1 : 0);
-        if (startLen > effectiveMax)
-            throw CreateLimitException(maxBytes, schemaLocation);
-
-        int initCap = (int)Math.Min(effectiveMax, Math.Max((long)startLen * 2, 4096L));
-        byte[] rented = ArrayPool<byte>.Shared.Rent(initCap);
-        int total = alreadyRead.Length;
-        byte eofProbeByte = 0;
-        Span<byte> eofProbe = new(ref eofProbeByte);
-        try
-        {
-            alreadyRead.AsSpan().CopyTo(rented);
-            if (extraByte.HasValue)
-                rented[total++] = extraByte.Value;
-
-            while (true)
-            {
-                if (total == effectiveMax)
-                {
-                    if (stream.Read(eofProbe) > 0)
-                        throw CreateLimitException(maxBytes, schemaLocation);
-                    break;
-                }
-
-                if (total == rented.Length)
-                {
-                    int nextSize = (int)Math.Min(effectiveMax, Math.Max((long)rented.Length * 2, 4096L));
-                    byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
-                    rented.AsSpan(0, total).CopyTo(grown);
-                    CoreXml.Internal.ZeroingArrayPool.Return(rented);
-                    rented = grown;
-                }
-
-                int maxRead = Math.Min(rented.Length - total, effectiveMax - total);
-                int read = stream.Read(rented, total, maxRead);
-                if (read == 0)
-                    break;
-                total += read;
-            }
-
-            return rented.AsSpan(0, total).ToArray();
-        }
-        finally
-        {
-            CoreXml.Internal.ZeroingArrayPool.Return(rented);
-        }
+        return writer.ToArray();
     }
 
     private static XmlSchemaException CreateLimitException(long maxBytes, string? schemaLocation) =>

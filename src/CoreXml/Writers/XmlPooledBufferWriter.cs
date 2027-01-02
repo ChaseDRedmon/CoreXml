@@ -1,7 +1,9 @@
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.IO.Pipelines;
 using System.Security.Cryptography;
-using CoreXml.Internal;
+using System.Text;
+using System.Text.Unicode;
 
 namespace CoreXml;
 
@@ -304,11 +306,11 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
     private void ReturnDeferred(byte[]? single, List<byte[]>? many)
     {
         if (single is not null)
-            ZeroingArrayPool.Return(single, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
+            XmlZeroingArrayPool.Return(single, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
         if (many is not null)
         {
             for (int i = 0; i < many.Count; i++)
-                ZeroingArrayPool.Return(many[i], _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
+                XmlZeroingArrayPool.Return(many[i], _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
         }
     }
 
@@ -398,12 +400,24 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
     /// Reads <paramref name="stream"/> into this writer up to <see cref="MaxBytes"/>.
     /// Returns <see langword="false"/> if the stream exceeds <see cref="MaxBytes"/> (resetting the writer and zeroing buffers when <see cref="ZeroBuffersOnDispose"/> is enabled).
     /// </summary>
-    public bool TryReadFrom(Stream stream)
+    public bool TryReadFrom(Stream stream) => TryReadFrom(stream, CancellationToken.None);
+
+    /// <summary>
+    /// Reads <paramref name="stream"/> into this writer up to <see cref="MaxBytes"/>, observing <paramref name="cancellationToken"/>
+    /// before reading, between chunks, and before the final end-of-stream probe.
+    /// Returns <see langword="false"/> if the stream exceeds <see cref="MaxBytes"/> (resetting the writer and zeroing buffers when <see cref="ZeroBuffersOnDispose"/> is enabled).
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">This writer has been disposed.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="stream"/> is not readable.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    public bool TryReadFrom(Stream stream, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_buffer is null, this);
         ArgumentNullException.ThrowIfNull(stream);
         if (!stream.CanRead)
             ThrowHelper.ThrowArgumentException("Stream must be readable.", nameof(stream));
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (stream.CanSeek)
         {
@@ -418,6 +432,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
 
         while (_written < _maxBytes)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             int budget = _maxBytes - _written;
             int request = Math.Min(budget, 4096);
             Span<byte> dest = GetSpan(request);
@@ -427,20 +442,141 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
             int read = stream.Read(dest[..toRead]);
             if (read == 0)
                 return true;
+            if (read < 0 || read > toRead)
+            {
+                Reset();
+                MarkMaxBytesExceeded();
+                return false;
+            }
             Advance(read);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         byte probeByte = 0;
         Span<byte> probe = new(ref probeByte);
-        int extra = stream.Read(probe);
-        if (_zeroBuffersOnDispose)
-            ZeroMemory(probe);
+        int extra;
+        try
+        {
+            extra = stream.Read(probe);
+        }
+        finally
+        {
+            if (_zeroBuffersOnDispose)
+                ZeroMemory(probe);
+        }
         if (extra == 0)
             return true;
 
         Reset();
         MarkMaxBytesExceeded();
         return false;
+    }
+
+    /// <summary>
+    /// Encodes <paramref name="chars"/> as strict UTF-8 directly into this writer without allocating an intermediate array,
+    /// enforcing both <paramref name="maxBytes"/> and <see cref="MaxBytes"/>.
+    /// </summary>
+    /// <param name="chars">The UTF-16 character span to encode.</param>
+    /// <param name="maxBytes">
+    /// Optional per-call maximum UTF-8 byte count permitted to be written. Defaults to <see cref="int.MaxValue"/>.
+    /// </param>
+    /// <returns>The number of UTF-8 bytes written for <paramref name="chars"/>.</returns>
+    /// <remarks>
+    /// Writes are atomic with respect to <see cref="WrittenCount"/>: if encoding fails due to invalid UTF-16 surrogates
+    /// or exceeding the byte limit, any partially written bytes from this call are rolled back (and zeroed when
+    /// <see cref="ZeroBuffersOnDispose"/> is <see langword="true"/>) before throwing.
+    /// </remarks>
+    /// <exception cref="ObjectDisposedException">This writer has been disposed.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxBytes"/> is negative.</exception>
+    /// <exception cref="EncoderFallbackException"><paramref name="chars"/> contains an unpaired UTF-16 surrogate.</exception>
+    /// <exception cref="XmlProcessingException">
+    /// Thrown with <see cref="XmlProcessingFailureKind.MaxSizeExceeded"/> if encoding <paramref name="chars"/>
+    /// would exceed <paramref name="maxBytes"/> or <see cref="MaxBytes"/>.
+    /// </exception>
+    public int WriteStrictUtf8(ReadOnlySpan<char> chars, int maxBytes = int.MaxValue)
+    {
+        ObjectDisposedException.ThrowIf(_disposed || _buffer is null, this);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxBytes);
+
+        if (chars.IsEmpty)
+            return 0;
+
+        int effectiveLimit = Math.Min(maxBytes, _maxBytes - _written);
+        // Every valid UTF-16 sequence encodes to at least chars.Length UTF-8 bytes (1->1, 1->2, 1->3, 2->4).
+        if (chars.Length > effectiveLimit)
+            ThrowMaxBytesExceeded();
+
+        int startWritten = _written;
+        int totalWritten = 0;
+        ReadOnlySpan<char> remaining = chars;
+        int minHint = 0;
+
+        while (!remaining.IsEmpty)
+        {
+            int budget = effectiveLimit - totalWritten;
+            if (budget <= 0)
+            {
+                RollbackPartialWrite(startWritten);
+                ThrowMaxBytesExceeded();
+            }
+
+            int hint = Math.Min(Math.Max(Math.Max(remaining.Length, 4), minHint), Math.Min(budget, 65536));
+            Span<byte> dest = GetSpan(hint);
+            bool reachedBudget = dest.Length >= budget;
+            Span<byte> target = dest.Length > budget ? dest[..budget] : dest;
+
+            OperationStatus status = Utf8.FromUtf16(
+                remaining,
+                target,
+                out int read,
+                out int written,
+                replaceInvalidSequences: false,
+                isFinalBlock: true);
+
+            if (written > 0)
+            {
+                Advance(written);
+                totalWritten += written;
+            }
+
+            remaining = remaining[read..];
+
+            switch (status)
+            {
+                case OperationStatus.Done:
+                    return totalWritten;
+
+                case OperationStatus.InvalidData:
+                case OperationStatus.NeedMoreData:
+                    RollbackPartialWrite(startWritten);
+                    throw new EncoderFallbackException("Input contains invalid UTF-16 surrogate sequences.");
+
+                case OperationStatus.DestinationTooSmall:
+                    if (totalWritten >= effectiveLimit || reachedBudget)
+                    {
+                        RollbackPartialWrite(startWritten);
+                        ThrowMaxBytesExceeded();
+                    }
+                    minHint = Math.Max(target.Length + 4, (int)Math.Min((long)remaining.Length * 3, 65536));
+                    break;
+            }
+        }
+
+        return totalWritten;
+    }
+
+    private void RollbackPartialWrite(int startWritten)
+    {
+        byte[]? buf = _buffer;
+        if (buf is not null && _zeroBuffersOnDispose)
+        {
+            int clearEnd = Math.Min(Math.Max(_highWaterMark, _written), buf.Length);
+            if (clearEnd > startWritten)
+                ZeroMemory(buf.AsSpan(startWritten, clearEnd - startWritten));
+        }
+        _written = startWritten;
+        if (_highWaterMark > startWritten)
+            _highWaterMark = startWritten;
     }
 
     /// <summary>Asynchronously reads <paramref name="stream"/> into this writer up to <see cref="MaxBytes"/>, returning <see langword="false"/> if exceeded.</summary>
@@ -489,7 +625,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         }
         finally
         {
-            ZeroingArrayPool.Return(probe, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
+            XmlZeroingArrayPool.Return(probe, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
         }
     }
 
@@ -827,6 +963,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
 
     private void MarkMaxBytesExceeded() => Volatile.Write(ref _maxBytesExceeded, true);
 
+    [DoesNotReturn]
     private void ThrowMaxBytesExceeded()
     {
         MarkMaxBytesExceeded();
@@ -874,11 +1011,11 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         finally
         {
             if (!adopted)
-                ZeroingArrayPool.Return(grown, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
+                XmlZeroingArrayPool.Return(grown, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
         }
 
         if (toReturnImmediately is not null)
-            ZeroingArrayPool.Return(toReturnImmediately, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
+            XmlZeroingArrayPool.Return(toReturnImmediately, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
     }
 
     /// <inheritdoc />

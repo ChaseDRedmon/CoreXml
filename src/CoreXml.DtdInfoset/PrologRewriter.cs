@@ -560,47 +560,19 @@ internal static class PrologRewriter
 
     private static (EncodingKind Kind, int BomLength) DetectEncoding(ReadOnlySpan<byte> bytes)
     {
-        if (bytes.Length >= 4)
+        if (XmlEncoding.IsEbcdicXmlDeclaration(bytes))
         {
-            if ((bytes[0] == 0x00 && bytes[1] == 0x00 && bytes[2] == 0xFE && bytes[3] == 0xFF) ||
-                (bytes[0] == 0xFF && bytes[1] == 0xFE && bytes[2] == 0x00 && bytes[3] == 0x00) ||
-                (bytes[0] == 0x00 && bytes[1] == 0x00 && bytes[2] == 0x00 && bytes[3] == 0x3C) ||
-                (bytes[0] == 0x3C && bytes[1] == 0x00 && bytes[2] == 0x00 && bytes[3] == 0x00) ||
-                (bytes[0] == 0x4C && bytes[1] == 0x6F && bytes[2] == 0xA7 && bytes[3] == 0x94))
-            {
-                return (EncodingKind.Unknown, 0);
-            }
+            return (EncodingKind.Unknown, 0);
         }
 
-        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+        XmlDetectedEncoding detected = XmlEncoding.DetectEncoding(bytes);
+        return detected switch
         {
-            return (EncodingKind.Utf8, 3);
-        }
-
-        if (bytes.Length >= 2)
-        {
-            if (bytes[0] == 0xFF && bytes[1] == 0xFE)
-            {
-                return (EncodingKind.Utf16Le, 2);
-            }
-
-            if (bytes[0] == 0xFE && bytes[1] == 0xFF)
-            {
-                return (EncodingKind.Utf16Be, 2);
-            }
-
-            if (bytes[0] == 0x3C && bytes[1] == 0x00)
-            {
-                return (EncodingKind.Utf16Le, 0);
-            }
-
-            if (bytes[0] == 0x00 && bytes[1] == 0x3C)
-            {
-                return (EncodingKind.Utf16Be, 0);
-            }
-        }
-
-        return (EncodingKind.Utf8, 0);
+            XmlDetectedEncoding.Utf8 or XmlDetectedEncoding.Utf8WithBom => (EncodingKind.Utf8, XmlEncoding.GetPreambleLength(detected)),
+            XmlDetectedEncoding.Utf16LittleEndian or XmlDetectedEncoding.Utf16LittleEndianWithBom => (EncodingKind.Utf16Le, XmlEncoding.GetPreambleLength(detected)),
+            XmlDetectedEncoding.Utf16BigEndian or XmlDetectedEncoding.Utf16BigEndianWithBom => (EncodingKind.Utf16Be, XmlEncoding.GetPreambleLength(detected)),
+            _ => (EncodingKind.Unknown, 0),
+        };
     }
 
     private readonly ref struct ByteUnitSource(ReadOnlySpan<byte> payload, int baseOffset, EncodingKind encoding)

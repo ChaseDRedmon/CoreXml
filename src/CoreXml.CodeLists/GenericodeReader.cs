@@ -1,9 +1,7 @@
-using System.Buffers;
 using System.Collections.Frozen;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
-using System.Text.Unicode;
 
 namespace CoreXml.CodeLists;
 
@@ -51,7 +49,6 @@ public static class GenericodeReader
     {
         ArgumentNullException.ThrowIfNull(xml);
         CodeListOptions opts = (options ?? new CodeListOptions()).ValidateAndClone();
-        int maxByteCount = Encoding.UTF8.GetMaxByteCount(xml.Length);
         if (xml.Length > opts.MaxBytes)
         {
             throw new CodeListsException(
@@ -59,23 +56,29 @@ public static class GenericodeReader
                 CodeListsFailureKind.LimitExceeded);
         }
 
-        byte[] rented = ArrayPool<byte>.Shared.Rent(maxByteCount);
+        int pooledMax = (int)Math.Min(opts.MaxBytes, Array.MaxLength);
+        int initialCapacity = Math.Min(Math.Max(xml.Length, 256), pooledMax);
+        using var writer = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true, maxBytes: pooledMax);
         try
         {
-            if (Utf8.FromUtf16(xml.AsSpan(), rented, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
-            {
-                string msg = opts.PrivacySafeDiagnostics
-                    ? "Malformed genericode XML document."
-                    : "Malformed genericode XML document: Invalid UTF-16 surrogate in XML input.";
-                throw new CodeListsException(msg, CodeListsFailureKind.SyntaxError);
-            }
-
-            return Read(rented.AsSpan(0, written), opts);
+            _ = writer.WriteStrictUtf8(xml.AsSpan(), pooledMax);
         }
-        finally
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
         {
-            CoreXml.Internal.ZeroingArrayPool.Return(rented);
+            throw new CodeListsException(
+                string.Create(CultureInfo.InvariantCulture, $"Genericode document exceeds MaxBytes ({opts.MaxBytes})."),
+                CodeListsFailureKind.LimitExceeded,
+                opts.PrivacySafeDiagnostics ? null : ex);
         }
+        catch (EncoderFallbackException ex)
+        {
+            string msg = opts.PrivacySafeDiagnostics
+                ? "Malformed genericode XML document."
+                : "Malformed genericode XML document: Invalid UTF-16 surrogate in XML input.";
+            throw new CodeListsException(msg, CodeListsFailureKind.SyntaxError, opts.PrivacySafeDiagnostics ? null : ex);
+        }
+
+        return Read(writer.WrittenSpan, opts);
     }
 
     /// <summary>Parses a genericode 1.0 document from a UTF-8 stream into an immutable <see cref="CodeListTable"/>.</summary>

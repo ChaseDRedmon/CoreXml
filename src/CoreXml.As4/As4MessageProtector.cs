@@ -417,7 +417,7 @@ public static class As4MessageProtector
                                         zeroBuffersOnDispose: true,
                                         maxPlaintextBytes);
                                     using Stream src = sourceSpill.OpenReadStream();
-                                    if (!pooledPlaintext.TryReadFrom(src))
+                                    if (!pooledPlaintext.TryReadFrom(src, cancellationToken))
                                         throw As4Exception.Create(As4FailureKind.LimitExceeded, "AS4_LIMIT_ARRAY_SIZE");
                                     plaintextSpan = pooledPlaintext.WrittenSpan;
                                 }

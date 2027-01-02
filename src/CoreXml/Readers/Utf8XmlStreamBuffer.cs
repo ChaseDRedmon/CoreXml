@@ -293,51 +293,17 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
             return false;
         }
 
-        byte[] buf = _buffer!;
+        if (!TryPrepareBufferForFill(out byte[] buf, out int capacity))
+            return false;
 
-        if (_offset > 0)
-        {
-            if (_count > 0)
-                buf.AsSpan(_offset, _count).CopyTo(buf);
-            _offset = 0;
-        }
-
-        int capacity = Math.Min(buf.Length, _maxBufferBytes);
-        if (_count == capacity)
-        {
-            if (capacity >= _maxBufferBytes)
-            {
-                _limitReached = true;
-                return false;
-            }
-
-            long doubled = (long)buf.Length * 2;
-            int maxAlloc = Math.Min(_maxBufferBytes, Array.MaxLength);
-            int nextSize = (int)Math.Min(doubled, maxAlloc);
-            if (nextSize <= capacity)
-            {
-                _limitReached = true;
-                return false;
-            }
-
-            byte[] grown = _pool.Rent(nextSize);
-            if (_count > 0)
-                buf.AsSpan(0, _count).CopyTo(grown);
-
-            ZeroingArrayPool.Return(buf, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
-            _buffer = buf = grown;
-            capacity = Math.Min(buf.Length, _maxBufferBytes);
-        }
-
-        _limitReached = false;
         int initialCount = _count;
         int minRequired = Math.Min(minBytes, capacity);
-        bool useBackoff = !_advancedSinceLastFill && initialCount >= Internal.XmlStreamingRetryState.MinBackoffBytes;
+        bool useBackoff = !_advancedSinceLastFill && initialCount >= XmlStreamingRetryState.MinBackoffBytes;
         _advancedSinceLastFill = false;
 
-        Internal.XmlIncompleteWaitKind waitKind = useBackoff
-            ? Internal.XmlStreamingRetryGuard.ClassifyIncompleteToken(buf.AsSpan(0, initialCount))
-            : Internal.XmlIncompleteWaitKind.None;
+        XmlIncompleteWaitKind waitKind = useBackoff
+            ? XmlStreamingRetryGuard.ClassifyIncompleteToken(buf.AsSpan(0, initialCount))
+            : XmlIncompleteWaitKind.None;
         int target = useBackoff
             ? (int)Math.Min(capacity, Math.Max(minRequired, initialCount * 2L))
             : minRequired;
@@ -389,11 +355,182 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
             }
             if (_count >= target)
                 break;
-            if (useBackoff && _count >= minRequired && Internal.XmlStreamingRetryGuard.HasClosingDelimiter(buf.AsSpan(0, _count), prevCount, waitKind))
+            if (useBackoff && _count >= minRequired && XmlStreamingRetryGuard.HasClosingDelimiter(buf.AsSpan(0, _count), prevCount, waitKind))
                 break;
         }
 
         return totalRead > 0;
+    }
+
+    /// <summary>
+    /// Asynchronously compacts unread bytes, doubles the buffer up to <see cref="MaxBufferBytes"/> if full,
+    /// and reads from the underlying stream into the free tail (performing a single
+    /// <see cref="Stream.ReadAsync(Memory{byte}, CancellationToken)"/> call unless coalescing reads during
+    /// incomplete-token retry backoff).
+    /// </summary>
+    /// <param name="cancellationToken">A token to cancel the asynchronous read operation.</param>
+    /// <returns>
+    /// <see langword="true"/> if at least one byte was read from the stream;
+    /// <see langword="false"/> if EOF was reached, <see cref="IsBufferLimitReached"/> is <see langword="true"/>,
+    /// or <see cref="IsTotalBytesLimitReached"/> is <see langword="true"/>.
+    /// </returns>
+    /// <exception cref="ObjectDisposedException">This buffer has been disposed.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    public ValueTask<bool> TryFillAsync(CancellationToken cancellationToken = default) =>
+        TryFillAsync(minBytes: 0, cancellationToken);
+
+    /// <summary>
+    /// Asynchronously compacts unread bytes, doubles the buffer up to <see cref="MaxBufferBytes"/> if full,
+    /// and reads from the underlying stream until at least <paramref name="minBytes"/> unread bytes
+    /// are buffered, the buffer capacity is filled, or EOF is reached.
+    /// </summary>
+    /// <param name="minBytes">
+    /// Target minimum unread byte count before returning. <c>0</c> performs a single
+    /// <see cref="Stream.ReadAsync(Memory{byte}, CancellationToken)"/> call (unless coalescing reads during
+    /// incomplete-token retry backoff); <see cref="int.MaxValue"/> fills all free space.
+    /// </param>
+    /// <param name="cancellationToken">A token to cancel the asynchronous read operation.</param>
+    /// <returns>
+    /// <see langword="true"/> if at least one byte was read from the stream;
+    /// <see langword="false"/> if EOF was reached, <see cref="IsBufferLimitReached"/> is <see langword="true"/>,
+    /// or <see cref="IsTotalBytesLimitReached"/> is <see langword="true"/>.
+    /// </returns>
+    /// <exception cref="ObjectDisposedException">This buffer has been disposed.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="minBytes"/> is negative.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    public ValueTask<bool> TryFillAsync(int minBytes, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (minBytes < 0)
+            ThrowHelper.ThrowArgumentOutOfRangeException(nameof(minBytes));
+        if (cancellationToken.IsCancellationRequested)
+            return ValueTask.FromCanceled<bool>(cancellationToken);
+        if (_eof || _stream is null || _totalLimitReached)
+            return ValueTask.FromResult(false);
+
+        return TryFillAsyncCore(minBytes, cancellationToken);
+    }
+
+    private async ValueTask<bool> TryFillAsyncCore(int minBytes, CancellationToken cancellationToken)
+    {
+        if (_maxTotalBytes < long.MaxValue && _bytesRead >= _maxTotalBytes)
+        {
+            _limitReached = false;
+            await ProbeForTotalLimitAsync(cancellationToken).ConfigureAwait(false);
+            return false;
+        }
+
+        if (!TryPrepareBufferForFill(out byte[] buf, out int capacity))
+            return false;
+
+        int initialCount = _count;
+        int minRequired = Math.Min(minBytes, capacity);
+        bool useBackoff = !_advancedSinceLastFill && initialCount >= XmlStreamingRetryState.MinBackoffBytes;
+        _advancedSinceLastFill = false;
+
+        XmlIncompleteWaitKind waitKind = useBackoff
+            ? XmlStreamingRetryGuard.ClassifyIncompleteToken(buf.AsSpan(0, initialCount))
+            : XmlIncompleteWaitKind.None;
+        int target = useBackoff
+            ? (int)Math.Min(capacity, Math.Max(minRequired, initialCount * 2L))
+            : minRequired;
+        int totalRead = 0;
+        while (_count < capacity)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            int free = capacity - _count;
+            int maxToRead;
+            if (_maxTotalBytes == long.MaxValue)
+            {
+                maxToRead = free;
+            }
+            else
+            {
+                long remaining = _maxTotalBytes - _bytesRead;
+                if (remaining <= 0)
+                    break;
+                maxToRead = remaining >= free ? free : (int)(remaining + 1);
+            }
+
+            int read = await _stream!.ReadAsync(buf.AsMemory(_count, maxToRead), cancellationToken).ConfigureAwait(false);
+            if (read == 0)
+            {
+                _eof = true;
+                break;
+            }
+
+            if (_maxTotalBytes < long.MaxValue && read > _maxTotalBytes - _bytesRead)
+            {
+                if (_zeroBuffersOnDispose)
+                    CryptographicOperations.ZeroMemory(buf.AsSpan(_count, read));
+                _totalLimitReached = true;
+                _limitReached = false;
+                return false;
+            }
+
+            int prevCount = _count;
+            _count += read;
+            _bytesRead += read;
+            totalRead += read;
+            if (_maxTotalBytes < long.MaxValue && _bytesRead >= _maxTotalBytes)
+            {
+                if (minBytes > _count && await ProbeForTotalLimitAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    _limitReached = false;
+                    return false;
+                }
+                break;
+            }
+            if (_count >= target)
+                break;
+            if (useBackoff && _count >= minRequired && XmlStreamingRetryGuard.HasClosingDelimiter(buf.AsSpan(0, _count), prevCount, waitKind))
+                break;
+        }
+
+        return totalRead > 0;
+    }
+
+    private bool TryPrepareBufferForFill(out byte[] buf, out int capacity)
+    {
+        buf = _buffer!;
+
+        if (_offset > 0)
+        {
+            if (_count > 0)
+                buf.AsSpan(_offset, _count).CopyTo(buf);
+            _offset = 0;
+        }
+
+        capacity = Math.Min(buf.Length, _maxBufferBytes);
+        if (_count == capacity)
+        {
+            if (capacity >= _maxBufferBytes)
+            {
+                _limitReached = true;
+                return false;
+            }
+
+            long doubled = (long)buf.Length * 2;
+            int maxAlloc = Math.Min(_maxBufferBytes, Array.MaxLength);
+            int nextSize = (int)Math.Min(doubled, maxAlloc);
+            if (nextSize <= capacity)
+            {
+                _limitReached = true;
+                return false;
+            }
+
+            byte[] grown = _pool.Rent(nextSize);
+            if (_count > 0)
+                buf.AsSpan(0, _count).CopyTo(grown);
+
+            byte[] oldBuf = buf;
+            _buffer = buf = grown;
+            XmlZeroingArrayPool.Return(oldBuf, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
+            capacity = Math.Min(buf.Length, _maxBufferBytes);
+        }
+
+        _limitReached = false;
+        return true;
     }
 
     private bool ProbeForTotalLimit()
@@ -413,6 +550,27 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
         return true;
     }
 
+    private async ValueTask<bool> ProbeForTotalLimitAsync(CancellationToken cancellationToken)
+    {
+        byte[] probe = _pool.Rent(1);
+        try
+        {
+            int extra = await _stream!.ReadAsync(probe.AsMemory(0, 1), cancellationToken).ConfigureAwait(false);
+            if (extra == 0)
+            {
+                _eof = true;
+                return false;
+            }
+
+            _totalLimitReached = true;
+            return true;
+        }
+        finally
+        {
+            XmlZeroingArrayPool.Return(probe, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
+        }
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {
@@ -427,7 +585,7 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
         if (buf is not null)
         {
             _buffer = null;
-            ZeroingArrayPool.Return(buf, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
+            XmlZeroingArrayPool.Return(buf, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
         }
         if (!_leaveOpen)
             _stream?.Dispose();

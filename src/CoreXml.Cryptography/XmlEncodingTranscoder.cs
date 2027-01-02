@@ -48,7 +48,7 @@ internal static class XmlEncodingTranscoder
                 replacementDeclaredEncoding: "utf-8",
                 rewriteOnlyUtf16Declaration: true);
 
-            ValidateUtf16Declaration(detected, originalDeclaredEncoding, writer.WrittenSpan);
+            XmlEncoding.ValidateUtf16Declaration(detected, originalDeclaredEncoding.AsSpan(), writer.WrittenSpan);
             return writer;
         }
         catch (Exception ex) when (ex is DecoderFallbackException or FormatException or NotSupportedException)
@@ -66,41 +66,6 @@ internal static class XmlEncodingTranscoder
             writer.Dispose();
             throw;
         }
-    }
-
-    private static void ValidateUtf16Declaration(
-        XmlDetectedEncoding detected,
-        string? originalDeclaredEncoding,
-        ReadOnlySpan<byte> writtenUtf8)
-    {
-        bool isBomless = detected is XmlDetectedEncoding.Utf16LittleEndian or XmlDetectedEncoding.Utf16BigEndian;
-        bool isLe = detected is XmlDetectedEncoding.Utf16LittleEndian or XmlDetectedEncoding.Utf16LittleEndianWithBom;
-
-        if (originalDeclaredEncoding is not null)
-        {
-            if (isBomless && string.Equals(originalDeclaredEncoding, "utf-16", StringComparison.OrdinalIgnoreCase))
-                throw new FormatException("Generic UTF-16 requires a matching byte-order mark.");
-            if (isLe && string.Equals(originalDeclaredEncoding, "utf-16be", StringComparison.OrdinalIgnoreCase))
-                throw new NotSupportedException($"XML encoding declaration is incompatible with detected {detected} byte stream.");
-            if (!isLe && string.Equals(originalDeclaredEncoding, "utf-16le", StringComparison.OrdinalIgnoreCase))
-                throw new NotSupportedException($"XML encoding declaration is incompatible with detected {detected} byte stream.");
-            return;
-        }
-
-        if (writtenUtf8.Length > 5 &&
-            writtenUtf8.StartsWith("<?xml"u8) &&
-            writtenUtf8[5] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
-        {
-            int limit = Math.Min(writtenUtf8.Length, 4096);
-            int end = writtenUtf8[..limit].IndexOf("?>"u8);
-            if (end < 0)
-                throw new FormatException("XML declaration is unterminated or exceeds the maximum supported length.");
-            if (end > 5 && XmlEncoding.TryExtractXmlDeclarationEncoding(writtenUtf8[..(end + 2)], out _))
-                throw new NotSupportedException($"XML encoding declaration is incompatible with detected {detected} byte stream.");
-        }
-
-        if (isBomless)
-            throw new FormatException("This byte signature requires an explicit encoding declaration.");
     }
 
     internal static byte[] EncodeSignedUtf8ToDetectedEncoding(

@@ -85,30 +85,22 @@ public sealed class CoreXmlInputFormatter : TextInputFormatter
         // MVC canonicalizes aliases via Encoding.GetEncoding. Keep explicit
         // endianness and support Windows-1252 without a global code-page provider.
         string? mediaType = context.HttpContext.Request.ContentType;
-        if (XmlFormatterEncoding.TryGetCharset(mediaType, out ReadOnlySpan<char> charset)
+        if (XmlEncoding.TryExtractContentTypeCharset(mediaType.AsSpan(), out ReadOnlySpan<char> charset)
             && !charset.Equals("utf-8", StringComparison.OrdinalIgnoreCase)
-            && !charset.Equals("utf8", StringComparison.OrdinalIgnoreCase))
+            && !charset.Equals("utf8", StringComparison.OrdinalIgnoreCase)
+            && XmlEncoding.TryResolveTransportCharset(charset, out Encoding? resolved, out XmlTransportCharsetKind kind))
         {
-            string? canonical = charset.Equals("utf-16le", StringComparison.OrdinalIgnoreCase) ? "utf-16le"
-                : charset.Equals("utf-16be", StringComparison.OrdinalIgnoreCase) ? "utf-16be"
-                : charset.Equals("windows-1252", StringComparison.OrdinalIgnoreCase) ? "windows-1252"
-                : charset.Equals("cp1252", StringComparison.OrdinalIgnoreCase) ? "cp1252"
-                : null;
-            if (canonical is not null
-                && XmlEncoding.TryResolveTransportCharset(canonical, out Encoding? resolved, out XmlTransportCharsetKind kind))
+            int codePage = kind switch
             {
-                int codePage = kind switch
-                {
-                    XmlTransportCharsetKind.Utf16LittleEndian => 1200,
-                    XmlTransportCharsetKind.Utf16BigEndian => 1201,
-                    _ when _options.AllowLatin1AndWindows1252 && resolved?.CodePage == 1252 => 1252,
-                    _ => 0,
-                };
-                if (codePage != 0)
-                {
-                    foreach (var supported in SupportedEncodings)
-                        if (supported.CodePage == codePage) return ReadRequestBodyAsync(context, supported);
-                }
+                XmlTransportCharsetKind.Utf16LittleEndian => 1200,
+                XmlTransportCharsetKind.Utf16BigEndian => 1201,
+                _ when _options.AllowLatin1AndWindows1252 && resolved?.CodePage == 1252 => 1252,
+                _ => 0,
+            };
+            if (codePage != 0)
+            {
+                foreach (var supported in SupportedEncodings)
+                    if (supported.CodePage == codePage) return ReadRequestBodyAsync(context, supported);
             }
         }
         return base.ReadRequestBodyAsync(context);

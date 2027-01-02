@@ -33,6 +33,8 @@ CoreXml.Mtom.XmlMultipartWriter.XmlMultipartWriter(System.IO.Stream! output, str
 CoreXml.Utf8XmlNamespaceResolver.WriteInheritedDeclarations(System.Buffers.IBufferWriter<byte>! destination, int targetDepth) -> int
 CoreXml.Utf8XmlStreamBuffer.IsTotalBytesLimitReached.get -> bool
 CoreXml.Utf8XmlStreamBuffer.MaxTotalBytes.get -> long
+CoreXml.Utf8XmlStreamBuffer.TryFillAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+CoreXml.Utf8XmlStreamBuffer.TryFillAsync(int minBytes, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
 CoreXml.Utf8XmlStreamBuffer.Utf8XmlStreamBuffer(System.IO.Stream! stream, int initialBufferSize = 65536, int maxBufferBytes = 16777216, bool leaveOpen = true, bool zeroBuffersOnDispose = true, long maxTotalBytes = 9223372036854775807) -> void
 CoreXml.XmlConfinedFileEntry
 CoreXml.XmlConfinedFileEntry.Deconstruct(out string! FullPath, out string! RelativePath, out System.IO.FileInfo! FileInfo, out int Depth) -> void
@@ -94,6 +96,8 @@ CoreXml.XmlPathConfinementStatus.MaxDepthExceeded = 23 -> CoreXml.XmlPathConfine
 CoreXml.XmlPathConfinementStatus.MaxEntriesExceeded = 24 -> CoreXml.XmlPathConfinementStatus
 CoreXml.XmlPathConfinementStatus.VanishedEntry = 22 -> CoreXml.XmlPathConfinementStatus
 CoreXml.XmlPooledBufferWriter.MaxBytesExceeded.get -> bool
+CoreXml.XmlPooledBufferWriter.TryReadFrom(System.IO.Stream! stream, System.Threading.CancellationToken cancellationToken) -> bool
+CoreXml.XmlPooledBufferWriter.WriteStrictUtf8(System.ReadOnlySpan<char> chars, int maxBytes = 2147483647) -> int
 CoreXml.XmlProcessingFailureKind.UnsupportedXmlVersion = 7 -> CoreXml.XmlProcessingFailureKind
 CoreXml.XmlStreamBufferWriter.Abort() -> void
 CoreXml.XmlStreamBufferWriter.IsAborted.get -> bool
@@ -126,8 +130,17 @@ static CoreXml.XmlConfinedFileEntry.operator !=(CoreXml.XmlConfinedFileEntry lef
 static CoreXml.XmlConfinedFileEntry.operator ==(CoreXml.XmlConfinedFileEntry left, CoreXml.XmlConfinedFileEntry right) -> bool
 static CoreXml.XmlDirectoryWalkOptions.operator !=(CoreXml.XmlDirectoryWalkOptions left, CoreXml.XmlDirectoryWalkOptions right) -> bool
 static CoreXml.XmlDirectoryWalkOptions.operator ==(CoreXml.XmlDirectoryWalkOptions left, CoreXml.XmlDirectoryWalkOptions right) -> bool
+static CoreXml.XmlEncoding.GetPreambleLength(CoreXml.XmlDetectedEncoding encoding) -> int
+static CoreXml.XmlEncoding.IsEbcdicXmlDeclaration(System.ReadOnlySpan<byte> xmlBytes) -> bool
 static CoreXml.XmlEncoding.TrimLeadingBomAndXmlDeclaration(System.ReadOnlySpan<byte> xmlUtf8) -> System.ReadOnlySpan<byte>
+static CoreXml.XmlEncoding.TryExtractContentTypeCharset(System.ReadOnlySpan<char> contentType, out System.ReadOnlySpan<char> charset) -> bool
 static CoreXml.XmlEncoding.TryExtractXmlDeclarationEncoding(System.ReadOnlySpan<byte> xmlUtf8, out System.ReadOnlySpan<byte> encodingName) -> bool
+static CoreXml.XmlEncoding.TryExtractXmlDeclarationVersion(System.ReadOnlySpan<byte> xmlUtf8, out System.ReadOnlySpan<byte> version) -> bool
+static CoreXml.XmlEncoding.TryExtractXmlDeclarationVersion(System.ReadOnlySpan<char> xml, out System.ReadOnlySpan<char> version) -> bool
+static CoreXml.XmlEncoding.TryParseXmlDeclarationVersion(System.Buffers.ReadOnlySequence<byte> declarationData, out CoreXml.XmlVersion version) -> bool
+static CoreXml.XmlEncoding.TryParseXmlDeclarationVersion(System.ReadOnlySpan<byte> declarationData, out CoreXml.XmlVersion version) -> bool
+static CoreXml.XmlEncoding.TryResolveTransportCharset(System.ReadOnlySpan<char> charset, out System.Text.Encoding? encoding, out CoreXml.XmlTransportCharsetKind kind) -> bool
+static CoreXml.XmlEncoding.ValidateUtf16Declaration(CoreXml.XmlDetectedEncoding detected, System.ReadOnlySpan<char> originalDeclaredEncoding, System.ReadOnlySpan<byte> transcodedUtf8) -> void
 static CoreXml.XmlPathConfinement.WalkConfinedFiles(string! canonicalRoot, System.Action<CoreXml.XmlConfinedFileEntry>! onFile, CoreXml.XmlDirectoryWalkOptions options = default(CoreXml.XmlDirectoryWalkOptions), System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> CoreXml.XmlPathConfinementResult
 static CoreXml.XmlTelemetry.FormatFailureKind(CoreXml.XmlProcessingFailureKind failureKind) -> string!
 static CoreXml.XmlZeroingArrayPool.Return(byte[]! array) -> void

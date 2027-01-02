@@ -237,8 +237,12 @@ internal abstract class XmlSource : TranscodeSession
                 }
                 if (reader.TokenType is XmlTokenType.Comment or XmlTokenType.ProcessingInstruction or XmlTokenType.XmlDeclaration)
                 {
-                    if (reader.TokenType == XmlTokenType.XmlDeclaration && IsXml11DeclarationData(reader.ValueSpan))
+                    if (reader.TokenType == XmlTokenType.XmlDeclaration &&
+                        XmlEncoding.TryParseXmlDeclarationVersion(reader.ValueSpan, out XmlVersion xmlVersion) &&
+                        xmlVersion == XmlVersion.Xml11)
+                    {
                         throw new InvalidDataException("XML 1.1 declarations are not supported.");
+                    }
                     if (_depth == 0 && RequireBareElement) throw new InvalidDataException("Unexpected markup outside the element.");
                     continue;
                 }
@@ -315,26 +319,6 @@ internal abstract class XmlSource : TranscodeSession
             ArgumentException => new InvalidDataException("Invalid XML name or character for JSON output."),
             _ => new InvalidDataException("XML transcoding exceeds configured limits or violates wire constraints."),
         };
-
-    private static bool IsXml11DeclarationData(ReadOnlySpan<byte> data)
-    {
-        if (!data.StartsWith("version"u8))
-            return false;
-        int i = 7;
-        while (i < data.Length && data[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
-            i++;
-        if (i >= data.Length || data[i] != (byte)'=')
-            return false;
-        i++;
-        while (i < data.Length && data[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
-            i++;
-        if (i + 4 >= data.Length)
-            return false;
-        byte q = data[i];
-        if (q is not ((byte)'"' or (byte)'\''))
-            return false;
-        return data[i + 1] == (byte)'1' && data[i + 2] == (byte)'.' && data[i + 3] == (byte)'1' && data[i + 4] == q;
-    }
 
     public override void Dispose()
     {
