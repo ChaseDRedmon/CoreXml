@@ -20,5 +20,5 @@ internal static class CoreXmlValidation
         return null;
     }
 
-    internal static bool IsValidRootType(Type type) => XmlSerializer.IsValidRootType(type);
+    internal static bool IsValidRootType(Type type) => XmlSerializerOptions.IsValidRootType(type);
 }

@@ -973,22 +973,9 @@ public static partial class XmlSerializer
         return ReadRoot(reader, type, options, typeInfo);
     }
 
-    /// <summary>
-    /// Returns <see langword="true"/> when <paramref name="type"/> is non-null and can be used as an XML serialization root type
-    /// (excluding <see cref="void"/>, by-ref, pointer, ref-struct/by-ref-like, function-pointer, and open generic types).
-    /// </summary>
-    public static bool IsValidRootType([NotNullWhen(true)] Type? type) =>
-        type is not null
-        && type != typeof(void)
-        && !type.IsByRef
-        && !type.IsPointer
-        && !type.IsByRefLike
-        && !type.IsFunctionPointer
-        && !type.ContainsGenericParameters;
-
     internal static Type ValidateRootType(Type type)
     {
-        if (!IsValidRootType(type))
+        if (!XmlSerializerOptions.IsValidRootType(type))
             ThrowHelper.ThrowNotSupportedException($"'{type}' cannot be used as an XML metadata root.");
         return type;
     }

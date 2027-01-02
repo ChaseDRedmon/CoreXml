@@ -202,7 +202,7 @@ public sealed class XmlContent : HttpContent
         xml = null;
         if (_context is null || _context.GetType().IsDefined(typeof(XmlSerializableAttribute), inherit: false))
             return false;
-        if (!Serializer.IsValidRootType(ObjectType))
+        if (!XmlSerializerOptions.IsValidRootType(ObjectType))
         {
             throw new NotSupportedException($"'{ObjectType}' cannot be used as an XML metadata root.");
         }

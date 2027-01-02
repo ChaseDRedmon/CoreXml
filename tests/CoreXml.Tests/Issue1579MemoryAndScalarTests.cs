@@ -380,18 +380,18 @@ public sealed class Issue1579MemoryAndScalarTests
     }
 
     [Test]
-    public void XmlSerializer_IsValidRootType_MatchesAllGuards()
+    public void XmlSerializerOptions_IsValidRootType_MatchesAllGuards()
     {
-        XmlSerializer.IsValidRootType(null).ShouldBeFalse();
-        XmlSerializer.IsValidRootType(typeof(void)).ShouldBeFalse();
-        XmlSerializer.IsValidRootType(typeof(int).MakeByRefType()).ShouldBeFalse();
-        XmlSerializer.IsValidRootType(typeof(int).MakePointerType()).ShouldBeFalse();
-        XmlSerializer.IsValidRootType(typeof(ReadOnlySpan<byte>)).ShouldBeFalse();
-        XmlSerializer.IsValidRootType(typeof(List<>)).ShouldBeFalse();
+        XmlSerializerOptions.IsValidRootType(null).ShouldBeFalse();
+        XmlSerializerOptions.IsValidRootType(typeof(void)).ShouldBeFalse();
+        XmlSerializerOptions.IsValidRootType(typeof(int).MakeByRefType()).ShouldBeFalse();
+        XmlSerializerOptions.IsValidRootType(typeof(int).MakePointerType()).ShouldBeFalse();
+        XmlSerializerOptions.IsValidRootType(typeof(ReadOnlySpan<byte>)).ShouldBeFalse();
+        XmlSerializerOptions.IsValidRootType(typeof(List<>)).ShouldBeFalse();
 
-        XmlSerializer.IsValidRootType(typeof(int)).ShouldBeTrue();
-        XmlSerializer.IsValidRootType(typeof(string)).ShouldBeTrue();
-        XmlSerializer.IsValidRootType(typeof(List<int>)).ShouldBeTrue();
+        XmlSerializerOptions.IsValidRootType(typeof(int)).ShouldBeTrue();
+        XmlSerializerOptions.IsValidRootType(typeof(string)).ShouldBeTrue();
+        XmlSerializerOptions.IsValidRootType(typeof(List<int>)).ShouldBeTrue();
     }
 
     private static (string LocalName, string? Attr, string Text) ReadElementText(CoreXmlReader reader)

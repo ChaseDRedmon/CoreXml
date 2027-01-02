@@ -579,6 +579,19 @@ public sealed class XmlSerializerOptions
         if (_isReadOnly) throw new InvalidOperationException("Options are read-only after their first use.");
     }
 
+    /// <summary>
+    /// Returns <see langword="true"/> when <paramref name="type"/> is non-null and can be used as an XML serialization root type
+    /// (excluding <see cref="void"/>, by-ref, pointer, ref-struct/by-ref-like, function-pointer, and open generic types).
+    /// </summary>
+    public static bool IsValidRootType([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] Type? type) =>
+        type is not null
+        && type != typeof(void)
+        && !type.IsByRef
+        && !type.IsPointer
+        && !type.IsByRefLike
+        && !type.IsFunctionPointer
+        && !type.ContainsGenericParameters;
+
     /// <summary>Gets the selected immutable definition, freezing these options and caching success or failure.</summary>
     /// <remarks>This is definition lookup, not converter/binding approval. Resolver and discovery code may run;
     /// no model-operation delegates are dispatched by the lookup engine. Definitions do not acquire an options owner.</remarks>

@@ -18,7 +18,7 @@ public sealed class TrimWarningTests
     public void All_serializer_boundaries_keep_the_existing_warning_pair_and_family_surface()
     {
         var methods = typeof(Serializer).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly);
-        methods.Length.ShouldBe(143);
+        methods.Length.ShouldBe(142);
         var asyncMethods = methods.Where(m => m.GetParameters()[^1].ParameterType == typeof(CancellationToken)).ToArray();
         asyncMethods.Length.ShouldBe(40);
         NUnit.Framework.Assert.That(asyncMethods.Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal), Is.EqualTo(new[]
@@ -36,15 +36,14 @@ public sealed class TrimWarningTests
                 "SerializeAsyncEnumerable", "SerializeAsyncEnumerable", "SerializeAsyncEnumerable"
             }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
         var synchronous = methods.Except(asyncMethods).ToArray();
-        synchronous.Length.ShouldBe(103);
+        synchronous.Length.ShouldBe(102);
         synchronous.Count(m => m.GetParameters()[^1].ParameterType == typeof(XmlSerializerOptions)).ShouldBe(41);
         synchronous.Count(m => m.GetParameters()[^1].ParameterType == typeof(XmlSerializerContext)).ShouldBe(41);
         synchronous.Count(m => typeof(XmlTypeInfo).IsAssignableFrom(m.GetParameters()[^1].ParameterType)).ShouldBe(20);
-        synchronous.Count(m => string.Equals(m.Name, nameof(Serializer.IsValidRootType), StringComparison.Ordinal)).ShouldBe(1);
         methods.ShouldAllMatch(m =>
         {
             bool isContextRoute = m.GetParameters().Any(p => p.ParameterType == typeof(XmlSerializerContext));
-            if (isContextRoute || string.Equals(m.Name, nameof(Serializer.IsValidRootType), StringComparison.Ordinal))
+            if (isContextRoute)
             {
                 m.GetCustomAttributes<RequiresUnreferencedCodeAttribute>().ShouldBeEmpty();
                 m.GetCustomAttributes<RequiresDynamicCodeAttribute>().ShouldBeEmpty();

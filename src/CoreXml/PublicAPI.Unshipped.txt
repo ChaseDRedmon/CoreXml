@@ -138,7 +138,7 @@ static CoreXml.XmlScalar.TryParseInt32(System.ReadOnlySpan<byte> utf8Lexical, ou
 static CoreXml.XmlScalar.TryParseInt32(System.ReadOnlySpan<char> lexical, out int value) -> bool
 static CoreXml.XmlScalar.TryParseUInt32(System.ReadOnlySpan<byte> utf8Lexical, out uint value) -> bool
 static CoreXml.XmlScalar.TryParseUInt32(System.ReadOnlySpan<char> lexical, out uint value) -> bool
-static CoreXml.XmlSerializer.IsValidRootType(System.Type? type) -> bool
+static CoreXml.XmlSerializerOptions.IsValidRootType(System.Type? type) -> bool
 static CoreXml.XmlTelemetry.FormatFailureKind(CoreXml.XmlProcessingFailureKind failureKind) -> string!
 static CoreXml.XmlZeroingArrayPool.Return(byte[]! array) -> void
 static CoreXml.XmlZeroingArrayPool.Return(byte[]! array, System.Buffers.ArrayPool<byte>! pool) -> void
