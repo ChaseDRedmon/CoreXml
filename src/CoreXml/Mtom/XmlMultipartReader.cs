@@ -112,6 +112,48 @@ public sealed class XmlMultipartSection
 
     /// <summary>Gets the raw <c>Content-Transfer-Encoding</c> header value if present.</summary>
     public string? ContentTransferEncoding => Headers.TryGetValue("Content-Transfer-Encoding", out string? v) ? v : null;
+
+    /// <summary>
+    /// Returns a readable <see cref="Stream"/> over the decoded body of this MIME section according to its
+    /// <c>Content-Transfer-Encoding</c> header, optionally enforcing a maximum decoded byte limit.
+    /// </summary>
+    /// <param name="maxDecodedBytes">
+    /// Optional hard limit on decoded bytes emitted from the returned stream. Throws
+    /// <see cref="XmlProcessingException"/> with <see cref="XmlProcessingFailureKind.MaxSizeExceeded"/>
+    /// before emitting bytes beyond this limit.
+    /// </param>
+    /// <returns>
+    /// For absent, empty, <c>binary</c>, <c>8bit</c>, or <c>7bit</c> transfer encodings, returns <see cref="Body"/>
+    /// (or a bounded wrapper when <paramref name="maxDecodedBytes"/> is specified). For <c>base64</c>, returns
+    /// a strict streaming RFC 2045 Base64 decoding stream.
+    /// </returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxDecodedBytes"/> is negative.</exception>
+    /// <exception cref="XmlProcessingException">
+    /// The <c>Content-Transfer-Encoding</c> header specifies an unsupported transfer encoding.
+    /// </exception>
+    public Stream GetDecodedBodyStream(long? maxDecodedBytes = null)
+    {
+        if (maxDecodedBytes is long limit)
+            ArgumentOutOfRangeException.ThrowIfNegative(limit, nameof(maxDecodedBytes));
+
+        string? cte = ContentTransferEncoding;
+        if (string.IsNullOrWhiteSpace(cte) ||
+            string.Equals(cte, "binary", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(cte, "8bit", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(cte, "7bit", StringComparison.OrdinalIgnoreCase))
+        {
+            return maxDecodedBytes is long maxBytes
+                ? new BoundedReadStream(Body, maxBytes)
+                : Body;
+        }
+
+        if (string.Equals(cte, "base64", StringComparison.OrdinalIgnoreCase))
+            return new StreamingBase64DecodeStream(Body, maxDecodedBytes);
+
+        throw new XmlProcessingException(
+            $"Unsupported MIME Content-Transfer-Encoding '{cte}'.",
+            XmlProcessingFailureKind.Unspecified);
+    }
 }
 
 /// <summary>
@@ -130,7 +172,8 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
         Matched,
     }
 
-    private readonly Stream _input;
+    private readonly Stream? _input;
+    private ReadOnlyMemory<byte> _memoryInput;
     private readonly ArrayPool<byte> _pool;
     private readonly byte[] _dashBoundary;
     private readonly XmlMultipartReaderOptions _options;
@@ -185,12 +228,46 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
         _buffer = _pool.Rent(Math.Max(ScanBufferSize, (_dashBoundary.Length * 4) + 1024));
     }
 
+    /// <summary>Initializes a new <see cref="XmlMultipartReader"/> over an in-memory <see cref="ReadOnlyMemory{T}"/> buffer.</summary>
+    /// <param name="input">In-memory bytes containing the MIME multipart body. The reader never mutates or zeroes this buffer.</param>
+    /// <param name="boundary">MIME boundary token (without leading <c>--</c>).</param>
+    /// <param name="options">Optional quota and security options.</param>
+    public XmlMultipartReader(
+        ReadOnlyMemory<byte> input,
+        string boundary,
+        XmlMultipartReaderOptions? options = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(boundary);
+        if (!IsValidBoundary(boundary))
+            throw new ArgumentException("MIME multipart boundary is invalid or exceeds maximum permitted length (256).", nameof(boundary));
+
+        _input = null;
+        _memoryInput = input;
+        _pool = ArrayPool<byte>.Shared;
+        _dashBoundary = Encoding.ASCII.GetBytes("--" + boundary);
+        _options = options?.Clone() ?? new XmlMultipartReaderOptions();
+        _leaveOpen = true;
+        _buffer = null;
+        _pos = 0;
+        _filled = input.Length;
+        _eof = true;
+    }
+
     internal static bool IsValidBoundary([NotNullWhen(true)] string? boundary) =>
         !string.IsNullOrEmpty(boundary) &&
         boundary.Length <= 256 &&
         !boundary.AsSpan().ContainsAnyExceptInRange('\x20', '\x7E');
 
+    internal bool IsMemoryBacked => _input is null;
+
     private int Available => _filled - _pos;
+
+    private ReadOnlySpan<byte> AvailableSpan =>
+        _input is null
+            ? _memoryInput.Span[_pos.._filled]
+            : _buffer.AsSpan(_pos, _filled - _pos);
+
+    private int CurrentBufferCapacity => _buffer?.Length ?? _filled;
 
     /// <summary>Reads the next MIME section synchronously, or returns <see langword="null"/> at the closing boundary.</summary>
     public XmlMultipartSection? ReadNextSection()
@@ -212,7 +289,8 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                 SkipPreambleSync();
 
             EnsureFilledSync(2);
-            if (Available >= 2 && _buffer![_pos] == (byte)'-' && _buffer[_pos + 1] == (byte)'-')
+            ReadOnlySpan<byte> closeProbe = AvailableSpan;
+            if (closeProbe.Length >= 2 && closeProbe[0] == (byte)'-' && closeProbe[1] == (byte)'-')
             {
                 Consume(2);
                 _reachedFinalBoundary = true;
@@ -263,7 +341,8 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                 await SkipPreambleAsync(cancellationToken).ConfigureAwait(false);
 
             await EnsureFilledAsync(2, cancellationToken).ConfigureAwait(false);
-            if (Available >= 2 && _buffer![_pos] == (byte)'-' && _buffer[_pos + 1] == (byte)'-')
+            ReadOnlySpan<byte> closeProbe = AvailableSpan;
+            if (closeProbe.Length >= 2 && closeProbe[0] == (byte)'-' && closeProbe[1] == (byte)'-')
             {
                 Consume(2);
                 _reachedFinalBoundary = true;
@@ -292,6 +371,30 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
         }
     }
 
+    internal bool TryReadMemorySectionBody(XmlMultipartSection section, out ReadOnlySpan<byte> bodySpan)
+    {
+        if (_input is not null)
+        {
+            bodySpan = default;
+            return false;
+        }
+
+        EnterOperation();
+        try
+        {
+            SectionBodyStream? active = _activeBody;
+            if (active is null || !ReferenceEquals(section.Body, active))
+                ThrowHelper.ThrowInvalidOperationException("This MIME section body stream is no longer active because the reader has advanced.");
+
+            bodySpan = active.ReadAllMemoryBodySpan();
+            return true;
+        }
+        finally
+        {
+            ExitOperation();
+        }
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {
@@ -299,7 +402,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             return;
         Interlocked.Increment(ref _sectionGeneration);
         TryReturnBuffer();
-        if (!_leaveOpen)
+        if (!_leaveOpen && _input is not null)
             _input.Dispose();
     }
 
@@ -310,7 +413,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             return;
         Interlocked.Increment(ref _sectionGeneration);
         TryReturnBuffer();
-        if (!_leaveOpen)
+        if (!_leaveOpen && _input is not null)
             await _input.DisposeAsync().ConfigureAwait(false);
     }
 
@@ -346,6 +449,13 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                 _pos = 0;
                 _filled = 0;
             }
+            else if (_input is null)
+            {
+                // Release caller-owned ReadOnlyMemory<byte> without mutating or zeroing it.
+                _memoryInput = default;
+                _pos = 0;
+                _filled = 0;
+            }
         }
         finally
         {
@@ -358,7 +468,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
         if (count <= 0)
             return;
         _pos += count;
-        if (_pos == _filled)
+        if (_input is not null && _pos == _filled)
         {
             _pos = 0;
             _filled = 0;
@@ -387,7 +497,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
         while (_filled < target && !_eof)
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-            int n = _input.Read(buf, _filled, buf.Length - _filled);
+            int n = _input!.Read(buf, _filled, buf.Length - _filled);
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             if (n == 0)
             {
@@ -412,7 +522,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
         while (_filled < target && !_eof)
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-            int n = await _input.ReadAsync(buf.AsMemory(_filled, buf.Length - _filled), cancellationToken).ConfigureAwait(false);
+            int n = await _input!.ReadAsync(buf.AsMemory(_filled, buf.Length - _filled), cancellationToken).ConfigureAwait(false);
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             if (n == 0)
             {
@@ -530,7 +640,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                 }
 
                 int safe = ComputeBodyEnd(avail, idx);
-                if (safe > 0 || avail.Length < _buffer!.Length)
+                if (safe > 0 || avail.Length < CurrentBufferCapacity)
                 {
                     safePrefixLength = safe;
                     return BoundaryMatchResult.NeedMoreData;
@@ -577,7 +687,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
         while (true)
         {
             EnsureFilledSync(_dashBoundary.Length + 4);
-            ReadOnlySpan<byte> avail = _buffer.AsSpan(_pos, Available);
+            ReadOnlySpan<byte> avail = AvailableSpan;
             BoundaryMatchResult result = TryFindBoundary(avail, atLineStart, out int idx, out int safe);
 
             if (result == BoundaryMatchResult.Matched)
@@ -624,7 +734,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
         while (true)
         {
             await EnsureFilledAsync(_dashBoundary.Length + 4, cancellationToken).ConfigureAwait(false);
-            ReadOnlySpan<byte> avail = _buffer.AsSpan(_pos, Available);
+            ReadOnlySpan<byte> avail = AvailableSpan;
             BoundaryMatchResult result = TryFindBoundary(avail, atLineStart, out int idx, out int safe);
 
             if (result == BoundaryMatchResult.Matched)
@@ -673,7 +783,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             if (Available == 0)
                 throw new XmlProcessingException("Unexpected end of stream after MIME boundary.", XmlProcessingFailureKind.Unspecified);
 
-            byte b = _buffer![_pos];
+            byte b = AvailableSpan[0];
             if (b is (byte)' ' or (byte)'\t')
             {
                 paddingSkipped++;
@@ -689,7 +799,8 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             if (b == (byte)'\r')
             {
                 EnsureFilledSync(2);
-                if (Available >= 2 && _buffer[_pos + 1] == (byte)'\n') Consume(2);
+                ReadOnlySpan<byte> afterCr = AvailableSpan;
+                if (afterCr.Length >= 2 && afterCr[1] == (byte)'\n') Consume(2);
                 else Consume(1);
                 return;
             }
@@ -712,7 +823,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             if (Available == 0)
                 throw new XmlProcessingException("Unexpected end of stream after MIME boundary.", XmlProcessingFailureKind.Unspecified);
 
-            byte b = _buffer![_pos];
+            byte b = AvailableSpan[0];
             if (b is (byte)' ' or (byte)'\t')
             {
                 paddingSkipped++;
@@ -728,7 +839,8 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             if (b == (byte)'\r')
             {
                 await EnsureFilledAsync(2, cancellationToken).ConfigureAwait(false);
-                if (Available >= 2 && _buffer[_pos + 1] == (byte)'\n') Consume(2);
+                ReadOnlySpan<byte> afterCr = AvailableSpan;
+                if (afterCr.Length >= 2 && afterCr[1] == (byte)'\n') Consume(2);
                 else Consume(1);
                 return;
             }
@@ -749,7 +861,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             if (Available < 4)
                 EnsureFilledSync(4);
 
-            ReadOnlySpan<byte> avail = _buffer.AsSpan(_pos, Available);
+            ReadOnlySpan<byte> avail = AvailableSpan;
             int endPos = FindHeaderTerminator(avail, allowEmptyHeader: headerBuf.WrittenCount == 0, out int termLen);
             if (endPos >= 0)
             {
@@ -781,7 +893,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                 Consume(safe);
             }
 
-            EnsureFilledSync(Math.Min(_buffer!.Length, Math.Max(4, Available + 1)));
+            EnsureFilledSync(Math.Min(CurrentBufferCapacity, Math.Max(4, Available + 1)));
         }
 
         return ParseHeaderBlock(headerBuf.WrittenSpan, _options.MaxHeadersPerPart, _options.RejectDuplicateHeaders, _options.ZeroBuffersOnDispose, _pool);
@@ -795,7 +907,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             if (Available < 4)
                 await EnsureFilledAsync(4, cancellationToken).ConfigureAwait(false);
 
-            ReadOnlySpan<byte> avail = _buffer.AsSpan(_pos, Available);
+            ReadOnlySpan<byte> avail = AvailableSpan;
             int endPos = FindHeaderTerminator(avail, allowEmptyHeader: headerBuf.WrittenCount == 0, out int termLen);
             if (endPos >= 0)
             {
@@ -827,7 +939,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                 Consume(safe);
             }
 
-            await EnsureFilledAsync(Math.Min(_buffer!.Length, Math.Max(4, Available + 1)), cancellationToken).ConfigureAwait(false);
+            await EnsureFilledAsync(Math.Min(CurrentBufferCapacity, Math.Max(4, Available + 1)), cancellationToken).ConfigureAwait(false);
         }
 
         return ParseHeaderBlock(headerBuf.WrittenSpan, _options.MaxHeadersPerPart, _options.RejectDuplicateHeaders, _options.ZeroBuffersOnDispose, _pool);
@@ -883,10 +995,12 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                 int nl = rem.IndexOf((byte)'\n');
                 ReadOnlySpan<byte> line = nl >= 0 ? rem[..nl] : rem;
                 pos = nl >= 0 ? pos + nl + 1 : headerBytes.Length;
-                if (!line.IsEmpty && line[^1] == (byte)'\r')
+                if (nl >= 0 && !line.IsEmpty && line[^1] == (byte)'\r')
                     line = line[..^1];
                 if (line.IsEmpty)
                     continue;
+                if (line.ContainsAny((byte)'\r', (byte)'\n', (byte)'\0'))
+                    throw new XmlProcessingException("MIME part header line contains forbidden CR, LF, or NUL character.", XmlProcessingFailureKind.Unspecified);
 
                 if (line[0] is (byte)' ' or (byte)'\t')
                 {
@@ -983,8 +1097,12 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             ReadOnlySpan<byte> rawName = TrimHeaderValueBytes(line[..colon]);
             if (rawName.IsEmpty)
                 throw new XmlProcessingException("Malformed MIME part header line.", XmlProcessingFailureKind.Unspecified);
+            if (rawName.ContainsAny((byte)'\r', (byte)'\n', (byte)'\0'))
+                throw new XmlProcessingException("MIME part header name contains forbidden CR, LF, or NUL character.", XmlProcessingFailureKind.Unspecified);
 
             ReadOnlySpan<byte> rawVal = TrimHeaderValueBytes(line[(colon + 1)..]);
+            if (rawVal.ContainsAny((byte)'\r', (byte)'\n', (byte)'\0'))
+                throw new XmlProcessingException("MIME part header value contains forbidden CR, LF, or NUL character.", XmlProcessingFailureKind.Unspecified);
 
             string name = DecodeCommonHeaderName(rawName);
             string value = DecodeCommonHeaderValue(rawVal);
@@ -1092,7 +1210,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                 while (true)
                 {
                     owner.EnsureFilledSync(owner._dashBoundary.Length + 4);
-                    ReadOnlySpan<byte> avail = owner._buffer.AsSpan(owner._pos, owner.Available);
+                    ReadOnlySpan<byte> avail = owner.AvailableSpan;
                     BoundaryMatchResult result = owner.TryFindBoundary(avail, _atLineStart, out int bIdx, out int safe);
 
                     if (result == BoundaryMatchResult.Matched)
@@ -1163,7 +1281,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                 {
                     await owner.EnsureFilledAsync(owner._dashBoundary.Length + 4, cancellationToken).ConfigureAwait(false);
                     EnsureActive();
-                    ReadOnlySpan<byte> avail = owner._buffer.AsSpan(owner._pos, owner.Available);
+                    ReadOnlySpan<byte> avail = owner.AvailableSpan;
                     BoundaryMatchResult result = owner.TryFindBoundary(avail, _atLineStart, out int bIdx, out int safe);
 
                     if (result == BoundaryMatchResult.Matched)
@@ -1218,7 +1336,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             while (!_ended)
             {
                 owner.EnsureFilledSync(owner._dashBoundary.Length + 4);
-                ReadOnlySpan<byte> avail = owner._buffer.AsSpan(owner._pos, owner.Available);
+                ReadOnlySpan<byte> avail = owner.AvailableSpan;
                 BoundaryMatchResult result = owner.TryFindBoundary(avail, _atLineStart, out int bIdx, out int safe);
 
                 if (result == BoundaryMatchResult.Matched)
@@ -1251,7 +1369,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             while (!_ended)
             {
                 await owner.EnsureFilledAsync(owner._dashBoundary.Length + 4, cancellationToken).ConfigureAwait(false);
-                ReadOnlySpan<byte> avail = owner._buffer.AsSpan(owner._pos, owner.Available);
+                ReadOnlySpan<byte> avail = owner.AvailableSpan;
                 BoundaryMatchResult result = owner.TryFindBoundary(avail, _atLineStart, out int bIdx, out int safe);
 
                 if (result == BoundaryMatchResult.Matched)
@@ -1277,6 +1395,26 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                     await owner.EnsureFilledAsync(owner.Available + 1, cancellationToken).ConfigureAwait(false);
                 }
             }
+        }
+
+        internal ReadOnlySpan<byte> ReadAllMemoryBodySpan()
+        {
+            EnsureActive();
+            if (_ended)
+                return default;
+
+            ReadOnlySpan<byte> avail = owner.AvailableSpan;
+            BoundaryMatchResult result = owner.TryFindBoundary(avail, _atLineStart, out int bIdx, out int safe);
+            if (result != BoundaryMatchResult.Matched)
+                throw new XmlProcessingException("Unexpected end of stream before closing MIME boundary.", XmlProcessingFailureKind.Unspecified);
+
+            if (safe > 0)
+                Charge(safe);
+
+            ReadOnlySpan<byte> body = safe > 0 ? avail[..safe] : default;
+            owner.Consume(bIdx + owner._dashBoundary.Length);
+            _ended = true;
+            return body;
         }
 
         private void Charge(int count)

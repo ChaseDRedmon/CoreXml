@@ -453,6 +453,68 @@ public static class XmlScalar
         return float.TryParse(lexical, FloatNumberStyles, CultureInfo.InvariantCulture, out value);
     }
 
+    /// <summary>Parses a strict XSD signed 32-bit integer (<c>xs:int</c>) lexical value from UTF-8 bytes.</summary>
+    public static bool TryParseInt32(ReadOnlySpan<byte> utf8Lexical, out int value)
+    {
+        if (utf8Lexical.IsEmpty)
+        {
+            value = 0;
+            return false;
+        }
+        if (Utf8Parser.TryParse(utf8Lexical, out value, out int consumed) && consumed == utf8Lexical.Length)
+            return true;
+        value = 0;
+        return false;
+    }
+
+    /// <summary>Parses a strict XSD signed 32-bit integer (<c>xs:int</c>) lexical value from characters.</summary>
+    public static bool TryParseInt32(ReadOnlySpan<char> lexical, out int value)
+    {
+        if (lexical.IsEmpty || lexical[^1] == '\0')
+        {
+            value = 0;
+            return false;
+        }
+        return int.TryParse(lexical, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value);
+    }
+
+    /// <summary>Parses a strict XSD unsigned 32-bit integer (<c>xs:unsignedInt</c>, accepting optional leading <c>'+'</c>) lexical value from UTF-8 bytes.</summary>
+    public static bool TryParseUInt32(ReadOnlySpan<byte> utf8Lexical, out uint value)
+    {
+        if (utf8Lexical.IsEmpty)
+        {
+            value = 0;
+            return false;
+        }
+        if (utf8Lexical[0] == (byte)'+')
+        {
+            utf8Lexical = utf8Lexical[1..];
+            if (utf8Lexical.IsEmpty || utf8Lexical[0] is < (byte)'0' or > (byte)'9')
+            {
+                value = 0;
+                return false;
+            }
+        }
+        if (Utf8Parser.TryParse(utf8Lexical, out value, out int consumed) && consumed == utf8Lexical.Length)
+            return true;
+        value = 0;
+        return false;
+    }
+
+    /// <summary>Parses a strict XSD unsigned 32-bit integer (<c>xs:unsignedInt</c>, accepting optional leading <c>'+'</c>) lexical value from characters.</summary>
+    public static bool TryParseUInt32(ReadOnlySpan<char> lexical, out uint value)
+    {
+        if (lexical.IsEmpty || lexical[^1] == '\0')
+        {
+            value = 0;
+            return false;
+        }
+        // Strip optional '+' manually so NumberStyles.None keeps rejecting "-0".
+        if (lexical[0] == '+')
+            lexical = lexical[1..];
+        return uint.TryParse(lexical, NumberStyles.None, CultureInfo.InvariantCulture, out value);
+    }
+
     /// <summary>Parses a strict XSD signed integer (<c>xs:long</c>) lexical value from UTF-8 bytes.</summary>
     public static bool TryParseInt64(ReadOnlySpan<byte> utf8Lexical, out long value)
     {

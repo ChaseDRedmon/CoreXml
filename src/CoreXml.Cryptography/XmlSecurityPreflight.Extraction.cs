@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -58,6 +57,7 @@ internal ref struct PreflightExtractionState
     public bool CaptureMissingNamespaces;
     public bool HasSignatureParentSelector;
     public bool AllowReferenceTypeAttribute;
+    public bool AllowExternalStrReference;
     public IXmlCustomSignatureProvider? CustomSignatureProvider;
     public IXmlKeyAgreementProvider? KeyAgreementProvider;
     public ReadOnlySpan<(byte[] Prefix, byte[] Uri)> InheritedNamespaces;
@@ -300,7 +300,7 @@ public static partial class XmlSecurityPreflight
                     ex.ElementStart = elemStart;
                     ex.TargetQNameUtf8 = arena.GetSpan(elemQNameSlice).ToArray();
                     if (ex.CaptureMissingNamespaces)
-                        ex.MissingAncestorDeclUtf8 = BuildMissingAncestorDeclUtf8(nsResolver, nsDeclCountBeforeElem, depth);
+                        ex.MissingAncestorDeclUtf8 = BuildMissingAncestorDeclUtf8(nsResolver, depth);
                 }
                 break;
             }
@@ -1415,102 +1415,14 @@ public static partial class XmlSecurityPreflight
 
     private static byte[]? BuildMissingAncestorDeclUtf8(
         Utf8XmlNamespaceResolver nsResolver,
-        int nsDeclCountBeforeElem,
         int targetDepth)
     {
-        int totalCount = nsResolver.BindingCount;
-        if (nsDeclCountBeforeElem <= 0)
+        if (nsResolver.BindingCount == 0 || targetDepth <= 1)
             return null;
 
-        StackBuffer64<int> pickedStorage = default;
-        Span<int> picked = nsDeclCountBeforeElem <= 64 ? pickedStorage.AsSpan() : new int[nsDeclCountBeforeElem];
-        int pickedCount = 0;
-        int maxNameLen = 1024;
-
-        for (int i = nsDeclCountBeforeElem - 1; i >= 0; i--)
-        {
-            nsResolver.GetBinding(i, out int depth, out ReadOnlySpan<byte> pfx, out ReadOnlySpan<byte> uri);
-            if (depth >= targetDepth)
-                continue;
-            if (pfx.IsEmpty && uri.IsEmpty)
-                continue;
-
-            bool shadowed = false;
-            for (int local = nsDeclCountBeforeElem; local < totalCount; local++)
-            {
-                nsResolver.GetBinding(local, out _, out ReadOnlySpan<byte> localPfx, out _);
-                if (pfx.SequenceEqual(localPfx))
-                {
-                    shadowed = true;
-                    break;
-                }
-            }
-            if (shadowed)
-                continue;
-
-            for (int p = 0; p < pickedCount; p++)
-            {
-                nsResolver.GetBinding(picked[p], out _, out ReadOnlySpan<byte> prevPfx, out _);
-                if (pfx.SequenceEqual(prevPfx))
-                {
-                    shadowed = true;
-                    break;
-                }
-            }
-            if (!shadowed)
-            {
-                picked[pickedCount++] = i;
-                int nameLen = pfx.IsEmpty ? 5 : 6 + pfx.Length;
-                if (nameLen > maxNameLen)
-                    maxNameLen = nameLen;
-            }
-        }
-
-        if (pickedCount == 0)
-            return null;
-
-        using var buffer = new XmlPooledBufferWriter((int)Math.Min(pickedCount * 48L, 65536L), zeroBuffersOnDispose: true);
-        StackBuffer128<byte> stackNameBufStorage = default;
-        Span<byte> stackNameBuf = stackNameBufStorage.AsSpan();
-        using (var xmlWriter = new Utf8XmlWriter(buffer, new XmlWriterOptions
-        {
-            MaxDepth = 1,
-            MaxNameLength = maxNameLen,
-            MaxAttributes = pickedCount,
-            MaxDocumentBytes = long.MaxValue,
-            NamespaceMode = true,
-        }))
-        {
-            xmlWriter.StartElementUtf8("_"u8);
-            for (int i = pickedCount - 1; i >= 0; i--)
-            {
-                nsResolver.GetBinding(picked[i], out _, out ReadOnlySpan<byte> pfx, out ReadOnlySpan<byte> uri);
-                if (pfx.IsEmpty)
-                {
-                    xmlWriter.AttributeUtf8("xmlns"u8, uri);
-                }
-                else
-                {
-                    int nameByteLen = 6 + pfx.Length;
-                    byte[]? rentedName = nameByteLen > stackNameBuf.Length ? ArrayPool<byte>.Shared.Rent(nameByteLen) : null;
-                    Span<byte> nameBuf = rentedName is not null ? rentedName.AsSpan(0, nameByteLen) : stackNameBuf[..nameByteLen];
-                    try
-                    {
-                        "xmlns:"u8.CopyTo(nameBuf);
-                        pfx.CopyTo(nameBuf[6..]);
-                        xmlWriter.AttributeUtf8(nameBuf, uri);
-                    }
-                    finally
-                    {
-                        if (rentedName is not null)
-                            ZeroingArrayPool.Return(rentedName);
-                    }
-                }
-            }
-            xmlWriter.EndElement();
-            xmlWriter.Complete();
-        }
-        return buffer.WrittenSpan[2..^2].ToArray();
+        using var buffer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
+        int written = nsResolver.WriteInheritedDeclarations(buffer, targetDepth);
+        return written == 0 ? null : buffer.WrittenSpan.ToArray();
     }
 
     internal static string[]? ParseAndValidatePrefixListUtf8(ReadOnlySpan<byte> utf8)

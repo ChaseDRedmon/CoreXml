@@ -1,6 +1,5 @@
 using System.Buffers;
 using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using CoreXml.Cryptography;
 using System.Text;
@@ -327,39 +326,22 @@ public static class Saml2HttpRedirectBinding
 
     private static byte[] SignDetachedQuery(ReadOnlySpan<byte> signedBytes, XmlSignatureAlgorithm algorithm, XmlSigningCredentials credentials)
     {
-        HashAlgorithmName hash = GetHashAlgorithmName(algorithm);
+        if (!XmlSignatureCrypto.IsRsaAlgorithm(algorithm) && !XmlSignatureCrypto.IsEcdsaAlgorithm(algorithm))
+            throw Saml2Exception.Create(Saml2FailureKind.UnsupportedAlgorithm, "CXML_SAML2_DISALLOWED_SIGALG");
         try
         {
-            if (IsRsaAlgorithm(algorithm))
-            {
-                using RSA? ownedRsa = credentials.RsaPrivateKey is null ? credentials.Certificate?.GetRSAPrivateKey() : null;
-                RSA rsa = credentials.RsaPrivateKey ?? ownedRsa ?? throw Saml2Exception.Create(Saml2FailureKind.UnsupportedAlgorithm, "CXML_SAML2_SIGNING_KEY_UNAVAILABLE");
-                if (rsa.KeySize < 2048)
-                    throw Saml2Exception.Create(Saml2FailureKind.UnsupportedAlgorithm, "CXML_SAML2_KEY_SIZE_TOO_SMALL");
-                return rsa.SignData(signedBytes, hash, GetRsaPadding(algorithm));
-            }
-
-            if (IsEcdsaAlgorithm(algorithm))
-            {
-                using ECDsa? ownedEc = credentials.EcdsaPrivateKey is null ? credentials.Certificate?.GetECDsaPrivateKey() : null;
-                ECDsa ecdsa = credentials.EcdsaPrivateKey ?? ownedEc ?? throw Saml2Exception.Create(Saml2FailureKind.UnsupportedAlgorithm, "CXML_SAML2_SIGNING_KEY_UNAVAILABLE");
-                if (!IsEcdsaCurveMatching(ecdsa, algorithm))
-                    throw Saml2Exception.Create(Saml2FailureKind.UnsupportedAlgorithm, "CXML_SAML2_KEY_CURVE_MISMATCH");
-                int expectedLen = GetExpectedEcdsaSignatureLength(algorithm);
-                byte[] sig = new byte[expectedLen];
-                if (!ecdsa.TrySignData(signedBytes, sig, hash, DSASignatureFormat.IeeeP1363FixedFieldConcatenation, out int written) || written != expectedLen)
-                {
-                    CryptographicOperations.ZeroMemory(sig);
-                    throw Saml2Exception.Create(Saml2FailureKind.AuthenticationFailed, "CXML_SAML2_SIGN_FAILED");
-                }
-                return sig;
-            }
-
-            throw Saml2Exception.Create(Saml2FailureKind.UnsupportedAlgorithm, "CXML_SAML2_DISALLOWED_SIGALG");
+            return XmlSignatureCrypto.SignData(signedBytes, algorithm, credentials);
         }
-        catch (CryptographicException ex)
+        catch (XmlSecurityException ex)
         {
-            throw Saml2Exception.Create(Saml2FailureKind.AuthenticationFailed, "CXML_SAML2_SIGN_FAILED", ex);
+            throw ex.FailureCode switch
+            {
+                "CXML_SEC_SIGNING_KEY_UNAVAILABLE" => Saml2Exception.Create(Saml2FailureKind.UnsupportedAlgorithm, "CXML_SAML2_SIGNING_KEY_UNAVAILABLE", ex),
+                "CXML_SEC_KEY_SIZE_TOO_SMALL" => Saml2Exception.Create(Saml2FailureKind.UnsupportedAlgorithm, "CXML_SAML2_KEY_SIZE_TOO_SMALL", ex),
+                "CXML_SEC_KEY_CURVE_MISMATCH" => Saml2Exception.Create(Saml2FailureKind.UnsupportedAlgorithm, "CXML_SAML2_KEY_CURVE_MISMATCH", ex),
+                "CXML_SEC_UNSUPPORTED_SIGNATURE_ALG" => Saml2Exception.Create(Saml2FailureKind.UnsupportedAlgorithm, "CXML_SAML2_DISALLOWED_SIGALG", ex),
+                _ => Saml2Exception.Create(Saml2FailureKind.AuthenticationFailed, "CXML_SAML2_SIGN_FAILED", ex),
+            };
         }
     }
 
@@ -395,13 +377,13 @@ public static class Saml2HttpRedirectBinding
                 continue;
 
             anyTrusted = true;
-            if (!IsCertificateKeyCompatibleWithAlgorithm(candidate, algorithm))
+            if (!XmlSignatureCrypto.IsCertificateKeyCompatible(candidate, algorithm))
                 continue;
 
             if (++verificationAttempts > limits.MaxCandidateVerificationAttempts)
                 throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_CANDIDATE_KEY_LIMIT");
 
-            if (VerifyDetachedSignatureWithCert(signedBytes, signatureBytes, algorithm, candidate))
+            if (XmlSignatureCrypto.VerifyData(signedBytes, signatureBytes, algorithm, candidate, minimumRsaKeySizeBits: 2048))
                 return decision.Signer;
         }
 
@@ -410,121 +392,11 @@ public static class Saml2HttpRedirectBinding
             anyTrusted ? "CXML_SAML2_SIGNATURE_INVALID" : "CXML_SAML2_UNTRUSTED_SIGNER");
     }
 
-    private static bool IsCertificateKeyCompatibleWithAlgorithm(X509Certificate2 certificate, XmlSignatureAlgorithm algorithm)
-    {
-        string? oid = certificate.PublicKey.Oid?.Value;
-        if (IsRsaAlgorithm(algorithm))
-        {
-            bool isPss = algorithm is XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512;
-            return string.Equals(oid, "1.2.840.113549.1.1.1", StringComparison.Ordinal) ||
-                   (isPss && string.Equals(oid, "1.2.840.113549.1.1.10", StringComparison.Ordinal));
-        }
-
-        if (IsEcdsaAlgorithm(algorithm))
-            return string.Equals(oid, "1.2.840.10045.2.1", StringComparison.Ordinal);
-
-        return true;
-    }
-
-    private static bool VerifyDetachedSignatureWithCert(
-        ReadOnlySpan<byte> signedBytes,
-        ReadOnlySpan<byte> signatureBytes,
-        XmlSignatureAlgorithm algorithm,
-        X509Certificate2 certificate)
-    {
-        HashAlgorithmName hash = GetHashAlgorithmName(algorithm);
-        try
-        {
-            if (IsRsaAlgorithm(algorithm))
-            {
-                using RSA? rsa = certificate.GetRSAPublicKey();
-                if (rsa is null || rsa.KeySize < 2048 || signatureBytes.Length != (rsa.KeySize + 7) >> 3)
-                    return false;
-                return rsa.VerifyData(signedBytes, signatureBytes, hash, GetRsaPadding(algorithm));
-            }
-
-            if (IsEcdsaAlgorithm(algorithm))
-            {
-                using ECDsa? ecdsa = certificate.GetECDsaPublicKey();
-                if (ecdsa is null || !IsEcdsaCurveMatching(ecdsa, algorithm))
-                    return false;
-                if (signatureBytes.Length != GetExpectedEcdsaSignatureLength(algorithm))
-                    return false;
-                return ecdsa.VerifyData(signedBytes, signatureBytes, hash, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
-            }
-
-            return false;
-        }
-        catch (CryptographicException)
-        {
-            return false;
-        }
-    }
-
-    private static bool IsRsaAlgorithm(XmlSignatureAlgorithm algorithm) =>
-        algorithm is XmlSignatureAlgorithm.RsaSha256
-            or XmlSignatureAlgorithm.RsaSha384
-            or XmlSignatureAlgorithm.RsaSha512
-            or XmlSignatureAlgorithm.RsaPssSha256
-            or XmlSignatureAlgorithm.RsaPssSha384
-            or XmlSignatureAlgorithm.RsaPssSha512;
-
-    private static bool IsEcdsaAlgorithm(XmlSignatureAlgorithm algorithm) =>
-        algorithm is XmlSignatureAlgorithm.EcdsaSha256
-            or XmlSignatureAlgorithm.EcdsaSha384
-            or XmlSignatureAlgorithm.EcdsaSha512;
-
-    private static RSASignaturePadding GetRsaPadding(XmlSignatureAlgorithm algorithm) => algorithm switch
-    {
-        XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512 => RSASignaturePadding.Pkcs1,
-        XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512 => RSASignaturePadding.Pss,
-        _ => throw Saml2Exception.Create(Saml2FailureKind.UnsupportedAlgorithm, "CXML_SAML2_DISALLOWED_SIGALG"),
-    };
-
-    private static HashAlgorithmName GetHashAlgorithmName(XmlSignatureAlgorithm algorithm) => algorithm switch
-    {
-        XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.EcdsaSha256 => HashAlgorithmName.SHA256,
-        XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.EcdsaSha384 => HashAlgorithmName.SHA384,
-        XmlSignatureAlgorithm.RsaSha512 or XmlSignatureAlgorithm.RsaPssSha512 or XmlSignatureAlgorithm.EcdsaSha512 => HashAlgorithmName.SHA512,
-        _ => throw Saml2Exception.Create(Saml2FailureKind.UnsupportedAlgorithm, "CXML_SAML2_DISALLOWED_SIGALG"),
-    };
-
-    private static int GetExpectedEcdsaSignatureLength(XmlSignatureAlgorithm algorithm) => algorithm switch
-    {
-        XmlSignatureAlgorithm.EcdsaSha256 => 64,
-        XmlSignatureAlgorithm.EcdsaSha384 => 96,
-        XmlSignatureAlgorithm.EcdsaSha512 => 132,
-        _ => throw Saml2Exception.Create(Saml2FailureKind.UnsupportedAlgorithm, "CXML_SAML2_DISALLOWED_SIGALG"),
-    };
-
-    private static bool IsEcdsaCurveMatching(ECDsa ecdsa, XmlSignatureAlgorithm algorithm)
-    {
-        (int expectedBits, string expectedOid) = algorithm switch
-        {
-            XmlSignatureAlgorithm.EcdsaSha256 => (256, ECCurve.NamedCurves.nistP256.Oid.Value!),
-            XmlSignatureAlgorithm.EcdsaSha384 => (384, ECCurve.NamedCurves.nistP384.Oid.Value!),
-            XmlSignatureAlgorithm.EcdsaSha512 => (521, ECCurve.NamedCurves.nistP521.Oid.Value!),
-            _ => (-1, string.Empty),
-        };
-        if (ecdsa.KeySize != expectedBits)
-            return false;
-        ECParameters p = ecdsa.ExportParameters(includePrivateParameters: false);
-        return p.Curve.IsNamed && string.Equals(p.Curve.Oid?.Value, expectedOid, StringComparison.Ordinal);
-    }
-
     private static bool TryMapRedirectSigAlg(string uri, out XmlSignatureAlgorithm algorithm)
     {
         // Permanently reject rsa-sha1, dsa-sha1, md5, and unknown URIs.
         if (XmlSecurityAlgorithmUris.TryParseSignatureAlgorithm(uri, out algorithm) &&
-            algorithm is XmlSignatureAlgorithm.RsaSha256
-                or XmlSignatureAlgorithm.RsaSha384
-                or XmlSignatureAlgorithm.RsaSha512
-                or XmlSignatureAlgorithm.RsaPssSha256
-                or XmlSignatureAlgorithm.RsaPssSha384
-                or XmlSignatureAlgorithm.RsaPssSha512
-                or XmlSignatureAlgorithm.EcdsaSha256
-                or XmlSignatureAlgorithm.EcdsaSha384
-                or XmlSignatureAlgorithm.EcdsaSha512)
+            (XmlSignatureCrypto.IsRsaAlgorithm(algorithm) || XmlSignatureCrypto.IsEcdsaAlgorithm(algorithm)))
         {
             return true;
         }
@@ -535,15 +407,7 @@ public static class Saml2HttpRedirectBinding
 
     private static bool TryGetRedirectSigAlgUri(XmlSignatureAlgorithm algorithm, out string uri)
     {
-        if (algorithm is XmlSignatureAlgorithm.RsaSha256
-            or XmlSignatureAlgorithm.RsaSha384
-            or XmlSignatureAlgorithm.RsaSha512
-            or XmlSignatureAlgorithm.RsaPssSha256
-            or XmlSignatureAlgorithm.RsaPssSha384
-            or XmlSignatureAlgorithm.RsaPssSha512
-            or XmlSignatureAlgorithm.EcdsaSha256
-            or XmlSignatureAlgorithm.EcdsaSha384
-            or XmlSignatureAlgorithm.EcdsaSha512)
+        if (XmlSignatureCrypto.IsRsaAlgorithm(algorithm) || XmlSignatureCrypto.IsEcdsaAlgorithm(algorithm))
         {
             uri = XmlSecurityAlgorithmUris.GetUri(algorithm);
             return true;
@@ -569,49 +433,15 @@ public static class Saml2HttpRedirectBinding
     {
         if (base64.Length > maxBytes)
             throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_BASE64_BYTES");
+        if (!Utf8XmlBase64Decoder.HasCanonicalPaddingBits(base64.AsSpan()))
+            throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_BASE64");
         try
         {
-            byte[] decoded = Convert.FromBase64String(base64);
-            if (!HasCanonicalBase64Padding(base64.AsSpan()))
-                throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_BASE64");
-            return decoded;
+            return Convert.FromBase64String(base64);
         }
         catch (FormatException ex)
         {
             throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_BASE64", ex);
         }
-    }
-
-    internal static bool HasCanonicalBase64Padding(ReadOnlySpan<char> base64)
-    {
-        int nonWsLen = 0;
-        char last1 = '\0';
-        char last2 = '\0';
-        char last3 = '\0';
-        for (int i = 0; i < base64.Length; i++)
-        {
-            char c = base64[i];
-            if (!char.IsWhiteSpace(c))
-            {
-                nonWsLen++;
-                last3 = last2;
-                last2 = last1;
-                last1 = c;
-            }
-        }
-
-        if (nonWsLen == 0)
-            return true;
-        if (nonWsLen < 4 || (nonWsLen & 3) != 0)
-            return false;
-        if (last1 != '=')
-            return true;
-        if (last2 == '=')
-            return last3 is 'A' or 'Q' or 'g' or 'w';
-
-        return last2 is 'A' or 'E' or 'I' or 'M'
-            or 'Q' or 'U' or 'Y' or 'c'
-            or 'g' or 'k' or 'o' or 's'
-            or 'w' or '0' or '4' or '8';
     }
 }

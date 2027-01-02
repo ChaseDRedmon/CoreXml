@@ -282,9 +282,9 @@ internal sealed class XmlTranscodingReadStream : Stream
 
         _disposed = true;
         _output = default;
-        if (_input is not null) ZeroingArrayPool.Return(_input);
-        if (_chars is not null) ZeroingArrayPool.Return(_chars);
-        if (_encoded is not null) ZeroingArrayPool.Return(_encoded);
+        byte[]? input = _input;
+        char[]? chars = _chars;
+        byte[]? encoded = _encoded;
         _input = _encoded = null;
         _chars = null;
         _source = Stream.Null;
@@ -292,6 +292,21 @@ internal sealed class XmlTranscodingReadStream : Stream
         _decoder = null;
         _offset = _start = _end = 0;
         _initialized = _eof = _complete = false;
+        try
+        {
+            if (input is not null) ZeroingArrayPool.Return(input);
+        }
+        finally
+        {
+            try
+            {
+                if (chars is not null) ZeroingArrayPool.Return(chars);
+            }
+            finally
+            {
+                if (encoded is not null) ZeroingArrayPool.Return(encoded);
+            }
+        }
         base.Dispose(disposing);
         if (PoolOnDispose) t_spare ??= this;
     }

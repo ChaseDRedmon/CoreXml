@@ -106,13 +106,16 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_faulted || _completed)
                 ThrowHelper.ThrowInvalidOperationException(_faulted ? "The writer is faulted." : "The writer is completed.");
-            _writer.AddInheritedNamespace(prefix, namespaceUri);
-        }
-        catch
-        {
-            _faulted = true;
-            _stage.Dispose();
-            throw;
+            try
+            {
+                _writer.AddInheritedNamespace(prefix, namespaceUri);
+            }
+            catch
+            {
+                _faulted = true;
+                _stage.Dispose();
+                throw;
+            }
         }
         finally { Volatile.Write(ref _busy, 0); }
     }
@@ -127,13 +130,16 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_faulted || _completed)
                 ThrowHelper.ThrowInvalidOperationException(_faulted ? "The writer is faulted." : "The writer is completed.");
-            _writer.AddInheritedNamespaceUtf8(prefixUtf8, namespaceUriUtf8);
-        }
-        catch
-        {
-            _faulted = true;
-            _stage.Dispose();
-            throw;
+            try
+            {
+                _writer.AddInheritedNamespaceUtf8(prefixUtf8, namespaceUriUtf8);
+            }
+            catch
+            {
+                _faulted = true;
+                _stage.Dispose();
+                throw;
+            }
         }
         finally { Volatile.Write(ref _busy, 0); }
     }
@@ -204,9 +210,15 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
         {
             if (_disposed) return;
             _disposed = true;
-            _stage.Dispose();
-            _writer.Dispose();
             _destination = null!;
+            try
+            {
+                _stage.Dispose();
+            }
+            finally
+            {
+                _writer.Dispose();
+            }
         }
         finally { Volatile.Write(ref _busy, 0); }
     }
@@ -603,11 +615,13 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
             if (needed <= _bytes.Length - Count) return;
             int target = Math.Min(_capacity, Math.Max(4096, Math.Max(_bytes.Length * 2, Count + needed)));
             byte[] next = _pool.Rent(target);
-            if (Count > 0) _bytes.AsSpan(0, Count).CopyTo(next);
-            if (_pooled) ZeroingArrayPool.Return(_bytes, _pool);
+            byte[] old = _bytes;
+            bool wasPooled = _pooled;
+            if (Count > 0) old.AsSpan(0, Count).CopyTo(next);
             _bytes = next;
             _pooled = true;
             _highWaterMark = Count;
+            if (wasPooled) ZeroingArrayPool.Return(old, _pool);
         }
         public void Dispose()
         {

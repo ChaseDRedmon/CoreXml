@@ -18,10 +18,14 @@ public sealed class Med1SchematronHardeningTests
         var resolver = new DictionarySchematronIncludeResolver();
         ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => resolver.Add("inc.sch", "\uFEFF<assert xmlns='http://purl.oclc.org/dsdl/schematron' test='true()'>ok</assert>"));
 
-        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => SchematronSchema.Compile("\uFEFF" + ValidSchematron));
+        SchematronException compileEx = ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() => SchematronSchema.Compile("\uFEFF" + ValidSchematron));
+        compileEx.FailureCode.ShouldBe("CXML_SCH_XML_SYNTAX");
+        compileEx.InnerException.ShouldBeOfType<FormatException>();
 
         SchematronSchema schema = SchematronSchema.Compile(ValidSchematron);
-        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => schema.Validate("\uFEFF<r/>"));
+        SchematronException valEx = ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() => schema.Validate("\uFEFF<r/>"));
+        valEx.FailureCode.ShouldBe("CXML_SCH_XML_SYNTAX");
+        valEx.InnerException.ShouldBeOfType<FormatException>();
 
         byte[] bomDoc = [0xEF, 0xBB, 0xBF, .. "<r/>"u8];
         schema.Validate(bomDoc).IsValid.ShouldBeTrue();

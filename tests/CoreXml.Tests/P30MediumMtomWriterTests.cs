@@ -119,27 +119,48 @@ public sealed class P30MediumMtomWriterTests
     }
     [TestCase(false)]
     [TestCase(true)]
-    public async Task NonSeekableStreamContainingBoundary_ThrowsXmlProcessingException(bool asyncWrite)
+    public async Task NonSeekableStreamContainingBoundary_Base64EncodesAndRoundTripsWithoutSplitting(bool asyncWrite)
     {
         const string boundary = "p30-nonseek-boundary-9999";
         byte[] payload = Encoding.UTF8.GetBytes($"abc--{boundary}\r\nforged");
 
         using var wire = new MemoryStream();
-        using var writer = new XmlMtomPackageWriter(wire, startInfo: "application/soap+xml", boundary: boundary, leaveOpen: true);
-        string cid = writer.RegisterAttachment(new NonSeekableStream(payload, maxChunk: 4), "application/octet-stream");
-        byte[] rootXml = BuildRootSoapXml(cid);
+        string contentType;
+        byte[] rootXml;
+        using (var writer = new XmlMtomPackageWriter(wire, startInfo: "application/soap+xml", boundary: boundary, leaveOpen: true))
+        {
+            string cid = writer.RegisterAttachment(new NonSeekableStream(payload, maxChunk: 4), "application/octet-stream");
+            rootXml = BuildRootSoapXml(cid);
 
-        if (asyncWrite)
-        {
-            await using Stream root = await writer.OpenRootXmlStreamAsync();
-            await root.WriteAsync(rootXml);
-            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () => await writer.CompleteAsync());
+            if (asyncWrite)
+            {
+                await using Stream root = await writer.OpenRootXmlStreamAsync();
+                await root.WriteAsync(rootXml);
+                await writer.CompleteAsync();
+            }
+            else
+            {
+                using (Stream root = writer.OpenRootXmlStream())
+                    root.Write(rootXml);
+                writer.Complete();
+            }
+            contentType = writer.ContentTypeHeader;
         }
-        else
+
+        string wireText = Encoding.UTF8.GetString(wire.ToArray());
+        wireText.ShouldContain("Content-Transfer-Encoding: base64", Shouldly.Case.Insensitive);
+        wireText.ShouldNotContain("forged", Shouldly.Case.Sensitive);
+
+        wire.Position = 0;
+        using XmlMtomPackageReader reader = XmlMtomPackageReader.Read(wire, contentType);
+        reader.RootXmlBytes.ToArray().ShouldBe(rootXml);
+        string readCid = reader.AttachmentContentIds.ShouldHaveSingleItem();
+        reader.Resolver.TryOpenAttachment(readCid, out Stream? attStream).ShouldBeTrue();
+        using (attStream!)
+        using (var decoded = new MemoryStream())
         {
-            using (Stream root = writer.OpenRootXmlStream())
-                root.Write(rootXml);
-            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => writer.Complete());
+            await attStream!.CopyToAsync(decoded);
+            decoded.ToArray().ShouldBe(payload);
         }
     }
 

@@ -34,6 +34,9 @@ public sealed class CvaOptions
     /// <summary>Gets or sets the maximum permitted <c>Include</c> nesting depth (default 8).</summary>
     public int MaxIncludeDepth { get; set; } = 8;
 
+    /// <summary>Gets or sets the maximum total number of <c>Include</c> documents processed across a compilation (default 64).</summary>
+    public int MaxIncludedDocuments { get; set; } = 64;
+
     /// <summary>Gets or sets the XPath version policy (default <see cref="CvaXPathVersion.Auto"/>).</summary>
     public CvaXPathVersion XPathVersion { get; set; } = CvaXPathVersion.Auto;
 
@@ -51,7 +54,7 @@ public sealed class CvaOptions
 
     internal CvaOptions ValidateAndClone()
     {
-        if (MaxBytes <= 0 || MaxDepth <= 0 || MaxValueLists <= 0 || MaxContexts <= 0 || MaxIncludeDepth <= 0)
+        if (MaxBytes <= 0 || MaxDepth <= 0 || MaxValueLists <= 0 || MaxContexts <= 0 || MaxIncludeDepth <= 0 || MaxIncludedDocuments <= 0)
             throw new CodeListsException("CvaOptions limits must all be positive.", CodeListsFailureKind.InvalidDocument);
 
         return new CvaOptions
@@ -61,6 +64,7 @@ public sealed class CvaOptions
             MaxValueLists = MaxValueLists,
             MaxContexts = MaxContexts,
             MaxIncludeDepth = MaxIncludeDepth,
+            MaxIncludedDocuments = MaxIncludedDocuments,
             XPathVersion = XPathVersion,
             XPath1Options = XPath1Options,
             XPath2Options = XPath2Options,

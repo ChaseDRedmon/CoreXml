@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using CoreXml.Cryptography;
 using CoreXml.Cryptography.XAdES;
 using CoreXml.Dom;
@@ -14,7 +15,7 @@ public static class En16931Validator
 {
     /// <summary>Validates UTF-8 XML against the EN 16931 semantic model.</summary>
     public static EInvoicingValidationResult Validate(ReadOnlySpan<byte> utf8Xml, EInvoicingValidationOptions? options = null) =>
-        ValidateCore(utf8Xml, EInvoicingProfile.En16931, requireXRechnung302: false, options);
+        ValidateCore(utf8Xml, EInvoicingProfile.En16931, requireXRechnung302: false, options, cancellationToken: options?.CancellationToken ?? default);
 
     /// <summary>Validates an XML string against the EN 16931 semantic model.</summary>
     public static EInvoicingValidationResult Validate(string xml, EInvoicingValidationOptions? options = null) =>
@@ -26,10 +27,10 @@ public static class En16931Validator
         ArgumentNullException.ThrowIfNull(document);
         EInvoicingValidationOptions effective = options ?? new EInvoicingValidationOptions();
         effective.Validate();
-        return ValidateDocument(document, EInvoicingProfile.En16931, requireXRechnung302: false, effective, xadesResult: null, asicResult: null);
+        return ValidateDocument(document, EInvoicingProfile.En16931, requireXRechnung302: false, effective, xadesResult: null, asicResult: null, effective.CancellationToken);
     }
 
-    /// <summary>Verifies an enveloped or detached XAdES signature and validates the underlying EN 16931 XML invoice.</summary>
+    /// <summary>Verifies an enveloped XAdES signature and validates the verified canonical EN 16931 XML invoice payload.</summary>
     public static EInvoicingValidationResult ValidateSignedXml(
         ReadOnlySpan<byte> signedUtf8Xml,
         IXmlSignerTrustPolicy trustPolicy,
@@ -40,6 +41,7 @@ public static class En16931Validator
         EInvoicingValidationOptions effective = options ?? new EInvoicingValidationOptions();
         effective.Validate();
         cancellationToken.ThrowIfCancellationRequested();
+        effective.CancellationToken.ThrowIfCancellationRequested();
 
         var findings = new FindingCollector(effective.MaxFindings);
         if (signedUtf8Xml.Length > effective.MaxInputBytes)
@@ -48,14 +50,25 @@ public static class En16931Validator
             return new EInvoicingValidationResult(EInvoicingProfile.En16931, findings.Findings, truncated: findings.Truncated);
         }
 
+        if (effective.XadesOptions?.ExpectedPackaging is { } requestedPackaging &&
+            requestedPackaging != XadesPackaging.Enveloped)
+        {
+            findings.Add("SIG-VERIFY", EInvoicingSeverity.Error, "/", "XAdES signature verification failed.");
+            return new EInvoicingValidationResult(EInvoicingProfile.En16931, findings.Findings, truncated: findings.Truncated);
+        }
+
+        XadesVerificationOptions xadesOptions = CloneXadesOptionsForEnveloped(effective.XadesOptions);
+
+        using CancellationTokenSource? linkedCts = LinkCancellationTokens(effective.CancellationToken, cancellationToken, out CancellationToken combinedToken);
+
         XadesVerificationResult xadesResult;
         try
         {
-            xadesResult = XadesVerifier.Verify(signedUtf8Xml, trustPolicy, effective.XadesOptions, cancellationToken);
+            xadesResult = XadesVerifier.Verify(signedUtf8Xml, trustPolicy, xadesOptions, combinedToken);
         }
-        catch (XmlSecurityException ex)
+        catch (XmlSecurityException)
         {
-            findings.Add("SIG-VERIFY", EInvoicingSeverity.Error, "/", $"XAdES signature verification failed: {ex.FailureCode}: {ex.Message}");
+            findings.Add("SIG-VERIFY", EInvoicingSeverity.Error, "/", "XAdES signature verification failed.");
             return new EInvoicingValidationResult(EInvoicingProfile.En16931, findings.Findings, truncated: findings.Truncated);
         }
         catch (Exception ex) when (ex is XmlProcessingException or FormatException)
@@ -64,7 +77,75 @@ public static class En16931Validator
             return new EInvoicingValidationResult(EInvoicingProfile.En16931, findings.Findings, truncated: findings.Truncated);
         }
 
-        return ValidateCore(signedUtf8Xml, EInvoicingProfile.En16931, requireXRechnung302: false, effective, xadesResult, asicResult: null);
+        if (xadesResult.VerifiedTargetXmlUtf8.IsEmpty)
+        {
+            findings.Add("SIG-VERIFY", EInvoicingSeverity.Error, "/", "XAdES signature verification failed.");
+            return new EInvoicingValidationResult(EInvoicingProfile.En16931, findings.Findings, truncated: findings.Truncated);
+        }
+
+        if (xadesResult.VerifiedTargetXmlUtf8.Length > effective.MaxInputBytes)
+        {
+            findings.Add("XML-LIMIT", EInvoicingSeverity.Error, "/", string.Create(CultureInfo.InvariantCulture, $"Input size exceeds MaxInputBytes ({effective.MaxInputBytes})."));
+            return new EInvoicingValidationResult(EInvoicingProfile.En16931, findings.Findings, xadesResult: xadesResult, truncated: findings.Truncated);
+        }
+
+        // Validate strictly the verified canonical slice (NEVER raw signedUtf8Xml with unsigned sibling/Signature/Object nodes).
+        return ValidateCore(
+            xadesResult.VerifiedTargetXmlUtf8.Span,
+            EInvoicingProfile.En16931,
+            requireXRechnung302: false,
+            effective,
+            xadesResult,
+            asicResult: null,
+            combinedToken);
+    }
+
+    private static XadesVerificationOptions CloneXadesOptionsForEnveloped(XadesVerificationOptions? source)
+    {
+        if (source is null)
+            return new XadesVerificationOptions { ExpectedPackaging = XadesPackaging.Enveloped };
+
+        return new XadesVerificationOptions
+        {
+            AllowedSignatureAlgorithmUris = source.AllowedSignatureAlgorithmUris,
+            CryptoProviders = source.CryptoProviders,
+            AllowedEcCurves = source.AllowedEcCurves,
+            MinimumLevel = source.MinimumLevel,
+            ExpectedPackaging = XadesPackaging.Enveloped,
+            AllowedSignatureAlgorithms = source.AllowedSignatureAlgorithms,
+            AllowedDigestAlgorithms = source.AllowedDigestAlgorithms,
+            AllowedCanonicalizationAlgorithms = source.AllowedCanonicalizationAlgorithms,
+            MinimumRsaKeySizeBits = source.MinimumRsaKeySizeBits,
+            TimestampTrustPolicy = source.TimestampTrustPolicy,
+            TimestampTrustValidator = source.TimestampTrustValidator,
+            RevocationTrustPolicy = source.RevocationTrustPolicy,
+            RequireRevocationSignatures = source.RequireRevocationSignatures,
+            EvaluationTimeUtc = source.EvaluationTimeUtc,
+            Limits = source.Limits,
+            AuditCallback = source.AuditCallback,
+        };
+    }
+
+    private static CancellationTokenSource? LinkCancellationTokens(
+        CancellationToken first,
+        CancellationToken second,
+        out CancellationToken combined)
+    {
+        if (!first.CanBeCanceled)
+        {
+            combined = second;
+            return null;
+        }
+
+        if (!second.CanBeCanceled)
+        {
+            combined = first;
+            return null;
+        }
+
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(first, second);
+        combined = linked.Token;
+        return linked;
     }
 
     /// <summary>Verifies an ASiC-E or ASiC-S container and validates the contained XML invoice entry.</summary>
@@ -79,17 +160,22 @@ public static class En16931Validator
         ArgumentNullException.ThrowIfNull(trustPolicy);
         EInvoicingValidationOptions effective = options ?? new EInvoicingValidationOptions();
         effective.Validate();
-        cancellationToken.ThrowIfCancellationRequested();
+
+        using CancellationTokenSource? linkedCts = LinkCancellationTokens(effective.CancellationToken, cancellationToken, out CancellationToken combinedToken);
 
         var findings = new FindingCollector(effective.MaxFindings);
+        AsicContainerReader? reader = null;
+        byte[]? entryBytes = null;
         try
         {
-            using AsicContainerReader reader = AsicContainerReader.Open(asicStream, effective.AsicOptions, leaveOpen);
-            AsicVerificationResult asicResult = reader.Verify(trustPolicy, cancellationToken);
+            combinedToken.ThrowIfCancellationRequested();
+            reader = AsicContainerReader.Open(asicStream, effective.AsicOptions, leaveOpen);
+            AsicVerificationResult asicResult = reader.Verify(trustPolicy, combinedToken);
 
             AsicVerifiedEntry? invoiceEntry = null;
             for (int i = 0; i < asicResult.Entries.Count; i++)
             {
+                combinedToken.ThrowIfCancellationRequested();
                 AsicVerifiedEntry candidate = asicResult.Entries[i];
                 if (candidate.Path.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
                 {
@@ -104,20 +190,29 @@ public static class En16931Validator
                 return new EInvoicingValidationResult(EInvoicingProfile.En16931, findings.Findings, asicResult: asicResult, truncated: findings.Truncated);
             }
 
-            byte[] entryBytes = reader.ReadVerifiedEntryBytes(invoiceEntry.Path);
+            entryBytes = reader.ReadVerifiedEntryBytes(invoiceEntry.Path);
             if (entryBytes.Length > effective.MaxInputBytes)
             {
-                findings.Add("XML-LIMIT", EInvoicingSeverity.Error, invoiceEntry.Path, string.Create(CultureInfo.InvariantCulture, $"Verified XML entry exceeds MaxInputBytes ({effective.MaxInputBytes})."));
+                findings.Add("XML-LIMIT", EInvoicingSeverity.Error, "/", string.Create(CultureInfo.InvariantCulture, $"Verified XML entry exceeds MaxInputBytes ({effective.MaxInputBytes})."));
                 return new EInvoicingValidationResult(EInvoicingProfile.En16931, findings.Findings, asicResult: asicResult, truncated: findings.Truncated);
             }
 
             XadesVerificationResult? firstXades = asicResult.SignatureResults.Count > 0 ? asicResult.SignatureResults[0] : null;
-            return ValidateCore(entryBytes, EInvoicingProfile.En16931, requireXRechnung302: false, effective, firstXades, asicResult);
+            return ValidateCore(entryBytes, EInvoicingProfile.En16931, requireXRechnung302: false, effective, firstXades, asicResult, combinedToken);
         }
-        catch (AsicException ex)
+        catch (AsicException)
         {
-            findings.Add("ASIC-VERIFY", EInvoicingSeverity.Error, ex.EntryPath ?? "/", $"ASiC container verification failed: {ex.FailureCode}: {ex.Message}");
+            findings.Add("ASIC-VERIFY", EInvoicingSeverity.Error, "/", "ASiC container verification failed.");
             return new EInvoicingValidationResult(EInvoicingProfile.En16931, findings.Findings, truncated: findings.Truncated);
+        }
+        finally
+        {
+            if (entryBytes is not null)
+                CryptographicOperations.ZeroMemory(entryBytes);
+            if (reader is not null)
+                reader.Dispose();
+            else if (!leaveOpen)
+                asicStream.Dispose();
         }
     }
 
@@ -151,7 +246,7 @@ public static class En16931Validator
             return new EInvoicingValidationResult(profile, findings.Findings, truncated: findings.Truncated);
         }
 
-        return ValidateCore(utf8, profile, requireXRechnung302, effective);
+        return ValidateCore(utf8, profile, requireXRechnung302, effective, cancellationToken: effective.CancellationToken);
     }
 
     internal static EInvoicingValidationResult ValidateCore(
@@ -160,11 +255,13 @@ public static class En16931Validator
         bool requireXRechnung302,
         EInvoicingValidationOptions? options,
         XadesVerificationResult? xadesResult = null,
-        AsicVerificationResult? asicResult = null)
+        AsicVerificationResult? asicResult = null,
+        CancellationToken cancellationToken = default)
     {
         EInvoicingValidationOptions effective = options ?? new EInvoicingValidationOptions();
         effective.Validate();
-        effective.CancellationToken.ThrowIfCancellationRequested();
+        using CancellationTokenSource? linkedCts = LinkCancellationTokens(effective.CancellationToken, cancellationToken, out CancellationToken combinedToken);
+        combinedToken.ThrowIfCancellationRequested();
 
         var findings = new FindingCollector(effective.MaxFindings);
         if (utf8Xml.Length > effective.MaxInputBytes)
@@ -191,7 +288,7 @@ public static class En16931Validator
 
         using (document)
         {
-            return ValidateDocument(document, profile, requireXRechnung302, effective, xadesResult, asicResult);
+            return ValidateDocument(document, profile, requireXRechnung302, effective, xadesResult, asicResult, combinedToken);
         }
     }
 
@@ -201,9 +298,11 @@ public static class En16931Validator
         bool requireXRechnung302,
         EInvoicingValidationOptions options,
         XadesVerificationResult? xadesResult,
-        AsicVerificationResult? asicResult)
+        AsicVerificationResult? asicResult,
+        CancellationToken cancellationToken = default)
     {
-        options.CancellationToken.ThrowIfCancellationRequested();
+        using CancellationTokenSource? linkedCts = LinkCancellationTokens(options.CancellationToken, cancellationToken, out CancellationToken combinedToken);
+        combinedToken.ThrowIfCancellationRequested();
         var findings = new FindingCollector(options.MaxFindings);
         XmlElementView root = document.RootElement;
         string ns = root.NamespaceUri;
@@ -211,13 +310,13 @@ public static class En16931Validator
 
         if (profile == EInvoicingProfile.FatturaPa122)
         {
-            return ValidateFatturaPaDocument(root, options, findings, xadesResult, asicResult);
+            return ValidateFatturaPaDocument(root, options, findings, xadesResult, asicResult, combinedToken);
         }
 
         if (profile == EInvoicingProfile.FacturXCiiD22B ||
             (profile == EInvoicingProfile.En16931 && string.Equals(ns, EInvoicingConstants.CiiRsmNamespace, StringComparison.Ordinal)))
         {
-            return ValidateCiiDocument(document, root, profile, options, findings, xadesResult, asicResult);
+            return ValidateCiiDocument(document, root, profile, options, findings, xadesResult, asicResult, combinedToken);
         }
 
         bool isInvoice = string.Equals(ns, EInvoicingConstants.UblInvoiceNamespace, StringComparison.Ordinal) &&
@@ -227,11 +326,11 @@ public static class En16931Validator
 
         if (!isInvoice && !isCreditNote)
         {
-            findings.Add("EN16931-ROOT", EInvoicingSeverity.Error, $"/{local}", $"Unsupported root element '{{{ns}}}{local}' for profile {profile}.");
+            findings.Add("EN16931-ROOT", EInvoicingSeverity.Error, "/", "Unsupported root element for the selected e-invoicing profile.");
             return new EInvoicingValidationResult(profile, findings.Findings, xadesResult: xadesResult, asicResult: asicResult, truncated: findings.Truncated);
         }
 
-        return ValidateUblDocument(document, root, isCreditNote, profile, requireXRechnung302, options, findings, xadesResult, asicResult);
+        return ValidateUblDocument(document, root, isCreditNote, profile, requireXRechnung302, options, findings, xadesResult, asicResult, combinedToken);
     }
 
     private static EInvoicingValidationResult ValidateUblDocument(
@@ -243,7 +342,8 @@ public static class En16931Validator
         EInvoicingValidationOptions options,
         FindingCollector findings,
         XadesVerificationResult? xadesResult,
-        AsicVerificationResult? asicResult)
+        AsicVerificationResult? asicResult,
+        CancellationToken cancellationToken)
     {
         string rootPath = isCreditNote ? "/CreditNote" : "/Invoice";
         const string cbc = EInvoicingConstants.UblCbcNamespace;
@@ -278,7 +378,7 @@ public static class En16931Validator
 
         foreach (XmlElementView line in root.EnumerateElements(lineName, cac))
         {
-            options.CancellationToken.ThrowIfCancellationRequested();
+            cancellationToken.ThrowIfCancellationRequested();
             lineCount++;
             if (lineCount > options.MaxLines)
             {
@@ -293,12 +393,12 @@ public static class En16931Validator
 
             if (!EInvoicingDecimalEngine.TryParseExactDecimal(qtyText, out _))
             {
-                findings.Add("BR-22", EInvoicingSeverity.Error, $"{GetLinePath()}/{qtyName}", $"Line quantity '{qtyText}' is not a valid decimal.");
+                findings.Add("BR-22", EInvoicingSeverity.Error, $"{GetLinePath()}/{qtyName}", "Line quantity is not a valid decimal.");
             }
 
             if (!EInvoicingDecimalEngine.TryParseExactDecimal(lineAmtText, out decimal lineAmt))
             {
-                findings.Add("BR-24", EInvoicingSeverity.Error, $"{GetLinePath()}/LineExtensionAmount", $"Line net amount '{lineAmtText}' is not a valid decimal.");
+                findings.Add("BR-24", EInvoicingSeverity.Error, $"{GetLinePath()}/LineExtensionAmount", "Line net amount is not a valid decimal.");
                 lineSumValid = false;
             }
             else if (!EInvoicingDecimalEngine.TryAdd(lineSum, lineAmt, out lineSum))
@@ -330,6 +430,7 @@ public static class En16931Validator
         bool acValid = true;
         foreach (XmlElementView ac in root.EnumerateElements("AllowanceCharge", cac))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             string? isChargeText = EInvoicingDecimalEngine.GetSingleChildText(ac, "ChargeIndicator", cbc, $"{rootPath}/AllowanceCharge", "UBL-DUP-AC", findings, out _);
             string? amtText = EInvoicingDecimalEngine.GetSingleChildText(ac, "Amount", cbc, $"{rootPath}/AllowanceCharge", "UBL-DUP-AC", findings, out _);
             if (!bool.TryParse(isChargeText, out bool isCharge) || !EInvoicingDecimalEngine.TryParseExactDecimal(amtText, out decimal acAmt))
@@ -364,6 +465,7 @@ public static class En16931Validator
         var seenTaxCurrencies = new HashSet<string>(StringComparer.Ordinal);
         foreach (XmlElementView taxTotal in root.EnumerateElements("TaxTotal", cac))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             taxTotalCount++;
             if (taxTotalCount > 2)
             {
@@ -381,12 +483,12 @@ public static class En16931Validator
             if (!seenTaxCurrencies.Add(ttCurrency))
             {
                 findings.Add("UBL-DUP-HEADER", EInvoicingSeverity.Error, $"{rootPath}/TaxTotal",
-                    ttCurrency.Length > 0 ? $"Duplicate TaxTotal for currency '{ttCurrency}'." : "Duplicate TaxTotal without currencyID.");
+                    ttCurrency.Length > 0 ? "Duplicate TaxTotal for the same currency." : "Duplicate TaxTotal without currencyID.");
             }
 
             if (!EInvoicingDecimalEngine.TryParseExactDecimal(ttAmtText, out decimal ttAmt))
             {
-                findings.Add("BR-CO-14", EInvoicingSeverity.Error, $"{rootPath}/TaxTotal/TaxAmount", $"TaxAmount '{ttAmtText}' is not a valid decimal.");
+                findings.Add("BR-CO-14", EInvoicingSeverity.Error, $"{rootPath}/TaxTotal/TaxAmount", "TaxAmount is not a valid decimal.");
                 continue;
             }
 
@@ -402,6 +504,7 @@ public static class En16931Validator
 
                 foreach (XmlElementView sub in taxTotal.EnumerateElements("TaxSubtotal", cac))
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (taxTotalCount == 1) subtotalCount++;
                     localSubtotals++;
                     if (taxTotalCount == 1 && subtotalCount > options.MaxTaxSubtotals)
@@ -437,7 +540,7 @@ public static class En16931Validator
                         bool hasValidPct = pctCount == 0 || EInvoicingDecimalEngine.TryParseExactDecimal(pctText, out pct);
                         if (!hasValidPct)
                         {
-                            findings.Add("BR-CO-17", EInvoicingSeverity.Error, $"{subPath}/TaxCategory/Percent", $"VAT rate '{pctText}' is not a valid decimal.");
+                            findings.Add("BR-CO-17", EInvoicingSeverity.Error, $"{subPath}/TaxCategory/Percent", "VAT rate is not a valid decimal.");
                             continue;
                         }
 
@@ -448,7 +551,7 @@ public static class En16931Validator
                         else if (Math.Abs(subTax - expectedVat) > options.DecimalTolerance)
                         {
                             findings.Add("BR-CO-17", EInvoicingSeverity.Error, subPath,
-                                string.Create(CultureInfo.InvariantCulture, $"TaxSubtotal TaxAmount {subTax:F2} does not match exact half-to-even VAT {expectedVat:F2} ({taxable:F2} * {pct}%)."));
+                                "TaxSubtotal TaxAmount does not match exact half-to-even VAT.");
                         }
 
                         if (string.Equals(catId, "S", StringComparison.Ordinal) && pct <= 0m)
@@ -457,7 +560,7 @@ public static class En16931Validator
                         }
                         else if (catId is "Z" or "E" && (pct != 0m || subTax != 0m))
                         {
-                            findings.Add(string.Equals(catId, "Z", StringComparison.Ordinal) ? "BR-Z-09" : "BR-E-09", EInvoicingSeverity.Error, subPath, $"VAT category '{catId}' requires 0% rate and 0.00 tax amount.");
+                            findings.Add(string.Equals(catId, "Z", StringComparison.Ordinal) ? "BR-Z-09" : "BR-E-09", EInvoicingSeverity.Error, subPath, "Zero-rated or exempt VAT category requires 0% rate and zero tax amount.");
                         }
 
                         if (!string.IsNullOrEmpty(catId) &&
@@ -473,7 +576,7 @@ public static class En16931Validator
                                 _ => "BR-CO-17",
                             };
                             findings.Add(ruleId, EInvoicingSeverity.Error, $"{subPath}/TaxableAmount",
-                                string.Create(CultureInfo.InvariantCulture, $"TaxSubtotal TaxableAmount {taxable:F2} does not equal sum of line net amounts {catLineSum:F2} for category '{catId}'."));
+                                "TaxSubtotal TaxableAmount does not equal sum of line net amounts for the tax category.");
                         }
                     }
                 }
@@ -481,7 +584,7 @@ public static class En16931Validator
                 if (localSubtotals > 0 && subtotalsValid && Math.Abs(ttAmt - subtotalTaxSum) > options.DecimalTolerance)
                 {
                     findings.Add("BR-CO-14", EInvoicingSeverity.Error, $"{rootPath}/TaxTotal/TaxAmount",
-                        string.Create(CultureInfo.InvariantCulture, $"Total TaxAmount {ttAmt:F2} does not equal sum of TaxSubtotals {subtotalTaxSum:F2}."));
+                        "Total TaxAmount does not equal sum of TaxSubtotals.");
                 }
             }
         }
@@ -518,7 +621,7 @@ public static class En16931Validator
                 else if (acValid && Math.Abs(allowTot - EInvoicingDecimalEngine.RoundHalfToEven2(docAllowances)) > options.DecimalTolerance)
                 {
                     findings.Add("BR-CO-11", EInvoicingSeverity.Error, $"{lmtPath}/AllowanceTotalAmount",
-                        string.Create(CultureInfo.InvariantCulture, $"AllowanceTotalAmount {allowTot:F2} does not equal sum of document allowances {docAllowances:F2}."));
+                        "AllowanceTotalAmount does not equal sum of document allowances.");
                 }
             }
 
@@ -533,7 +636,7 @@ public static class En16931Validator
                 else if (acValid && Math.Abs(chargeTot - EInvoicingDecimalEngine.RoundHalfToEven2(docCharges)) > options.DecimalTolerance)
                 {
                     findings.Add("BR-CO-12", EInvoicingSeverity.Error, $"{lmtPath}/ChargeTotalAmount",
-                        string.Create(CultureInfo.InvariantCulture, $"ChargeTotalAmount {chargeTot:F2} does not equal sum of document charges {docCharges:F2}."));
+                        "ChargeTotalAmount does not equal sum of document charges.");
                 }
             }
 
@@ -556,7 +659,7 @@ public static class En16931Validator
             if (hasLineExt && lineSumValid && Math.Abs(lmtLineExt - EInvoicingDecimalEngine.RoundHalfToEven2(lineSum)) > options.DecimalTolerance)
             {
                 findings.Add("BR-CO-10", EInvoicingSeverity.Error, $"{lmtPath}/LineExtensionAmount",
-                    string.Create(CultureInfo.InvariantCulture, $"LineExtensionAmount {lmtLineExt:F2} does not equal sum of line net amounts {lineSum:F2}."));
+                    "LineExtensionAmount does not equal sum of line net amounts.");
             }
 
             if (hasLineExt && hasTaxExcl && acValid &&
@@ -565,7 +668,7 @@ public static class En16931Validator
                 Math.Abs(parsedTaxExcl - EInvoicingDecimalEngine.RoundHalfToEven2(expectedTaxExcl)) > options.DecimalTolerance)
             {
                 findings.Add("BR-CO-13", EInvoicingSeverity.Error, $"{lmtPath}/TaxExclusiveAmount",
-                    string.Create(CultureInfo.InvariantCulture, $"TaxExclusiveAmount {parsedTaxExcl:F2} does not equal {expectedTaxExcl:F2}."));
+                    "TaxExclusiveAmount does not equal reconciled line net amount minus allowances plus charges.");
             }
 
             if (hasTaxExcl && hasTaxIncl && taxAmountTotal is decimal tt &&
@@ -573,7 +676,7 @@ public static class En16931Validator
                 Math.Abs(parsedTaxIncl - EInvoicingDecimalEngine.RoundHalfToEven2(expectedTaxIncl)) > options.DecimalTolerance)
             {
                 findings.Add("BR-CO-15", EInvoicingSeverity.Error, $"{lmtPath}/TaxInclusiveAmount",
-                    string.Create(CultureInfo.InvariantCulture, $"TaxInclusiveAmount {parsedTaxIncl:F2} does not equal TaxExclusiveAmount + TaxAmount ({expectedTaxIncl:F2})."));
+                    "TaxInclusiveAmount does not equal TaxExclusiveAmount plus TaxAmount.");
             }
 
             if (hasTaxIncl && hasPayable &&
@@ -582,7 +685,7 @@ public static class En16931Validator
                 Math.Abs(parsedPayable - EInvoicingDecimalEngine.RoundHalfToEven2(expectedPayable)) > options.DecimalTolerance)
             {
                 findings.Add("BR-CO-16", EInvoicingSeverity.Error, $"{lmtPath}/PayableAmount",
-                    string.Create(CultureInfo.InvariantCulture, $"PayableAmount {parsedPayable:F2} does not equal {expectedPayable:F2}."));
+                    "PayableAmount does not equal reconciled TaxInclusiveAmount minus prepaid plus rounding.");
             }
         }
         else
@@ -597,7 +700,7 @@ public static class En16931Validator
             {
                 MaxXPathSteps = options.MaxXPathSteps,
                 MaxFindings = options.MaxFindings,
-                CancellationToken = options.CancellationToken,
+                CancellationToken = cancellationToken,
             };
 
             SchematronSchema coreSch = EInvoicingSchematronRules.GetUblCore(options.XPath2Options);
@@ -651,7 +754,8 @@ public static class En16931Validator
         EInvoicingValidationOptions options,
         FindingCollector findings,
         XadesVerificationResult? xadesResult,
-        AsicVerificationResult? asicResult)
+        AsicVerificationResult? asicResult,
+        CancellationToken cancellationToken)
     {
         const string rsm = EInvoicingConstants.CiiRsmNamespace;
         const string ram = EInvoicingConstants.CiiRamNamespace;
@@ -659,7 +763,7 @@ public static class En16931Validator
         if (!string.Equals(root.NamespaceUri, rsm, StringComparison.Ordinal) ||
             !string.Equals(root.LocalName, "CrossIndustryInvoice", StringComparison.Ordinal))
         {
-            findings.Add("CII-ROOT", EInvoicingSeverity.Error, $"/{root.LocalName}", $"Expected '{{{rsm}}}CrossIndustryInvoice' root element.");
+            findings.Add("CII-ROOT", EInvoicingSeverity.Error, "/", "Expected CrossIndustryInvoice root element in UN/CEFACT CII namespace.");
             return new EInvoicingValidationResult(profile, findings.Findings, xadesResult: xadesResult, asicResult: asicResult, truncated: findings.Truncated);
         }
 
@@ -678,7 +782,7 @@ public static class En16931Validator
         {
             foreach (XmlElementView line in txEl.EnumerateElements("IncludedSupplyChainTradeLineItem", ram))
             {
-                options.CancellationToken.ThrowIfCancellationRequested();
+                cancellationToken.ThrowIfCancellationRequested();
                 lineCount++;
                 if (lineCount > options.MaxLines)
                 {
@@ -692,7 +796,7 @@ public static class En16931Validator
                     string? amtText = EInvoicingDecimalEngine.GetSingleChildText(lineMon, "LineTotalAmount", ram, "/Line", "CII-DUP-LINE", findings, out _);
                     if (!EInvoicingDecimalEngine.TryParseExactDecimal(amtText, out decimal amt))
                     {
-                        findings.Add("BR-24", EInvoicingSeverity.Error, "/Line/LineTotalAmount", $"LineTotalAmount '{amtText}' is not a valid decimal.");
+                        findings.Add("BR-24", EInvoicingSeverity.Error, "/Line/LineTotalAmount", "LineTotalAmount is not a valid decimal.");
                         lineSumValid = false;
                     }
                     else if (!EInvoicingDecimalEngine.TryAdd(lineSum, amt, out lineSum))
@@ -711,6 +815,7 @@ public static class En16931Validator
                 bool taxSumValid = true;
                 foreach (XmlElementView tradeTax in settleEl.EnumerateElements("ApplicableTradeTax", ram))
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     taxCount++;
                     if (taxCount > options.MaxTaxSubtotals)
                     {
@@ -734,7 +839,7 @@ public static class En16931Validator
                         else if (Math.Abs(calc - expectedVat) > options.DecimalTolerance)
                         {
                             findings.Add("BR-CO-17", EInvoicingSeverity.Error, "/ApplicableTradeTax",
-                                string.Create(CultureInfo.InvariantCulture, $"CalculatedAmount {calc:F2} does not match expected VAT {expectedVat:F2}."));
+                                "CalculatedAmount does not match expected VAT.");
                         }
 
                         if (!EInvoicingDecimalEngine.TryAdd(taxSum, calc, out taxSum))
@@ -761,17 +866,17 @@ public static class En16931Validator
 
                     if (!EInvoicingDecimalEngine.TryParseExactDecimal(ltaText, out decimal lta))
                     {
-                        findings.Add("BR-12", EInvoicingSeverity.Error, "/MonetarySummation/LineTotalAmount", $"LineTotalAmount '{ltaText}' is missing or not an exact decimal.");
+                        findings.Add("BR-12", EInvoicingSeverity.Error, "/MonetarySummation/LineTotalAmount", "LineTotalAmount is missing or not an exact decimal.");
                     }
                     else if (lineSumValid && Math.Abs(lta - EInvoicingDecimalEngine.RoundHalfToEven2(lineSum)) > options.DecimalTolerance)
                     {
                         findings.Add("BR-CO-10", EInvoicingSeverity.Error, "/MonetarySummation/LineTotalAmount",
-                            string.Create(CultureInfo.InvariantCulture, $"LineTotalAmount {lta:F2} does not equal sum of line totals {lineSum:F2}."));
+                            "LineTotalAmount does not equal sum of line totals.");
                     }
 
                     if (!EInvoicingDecimalEngine.TryParseExactDecimal(tbtaText, out decimal tbta))
                     {
-                        findings.Add("BR-13", EInvoicingSeverity.Error, "/MonetarySummation/TaxBasisTotalAmount", $"TaxBasisTotalAmount '{tbtaText}' is missing or not an exact decimal.");
+                        findings.Add("BR-13", EInvoicingSeverity.Error, "/MonetarySummation/TaxBasisTotalAmount", "TaxBasisTotalAmount is missing or not an exact decimal.");
                     }
                     else
                     {
@@ -780,7 +885,7 @@ public static class En16931Validator
 
                     if (!EInvoicingDecimalEngine.TryParseExactDecimal(ttaText, out decimal tta))
                     {
-                        findings.Add("BR-CO-14", EInvoicingSeverity.Error, "/MonetarySummation/TaxTotalAmount", $"TaxTotalAmount '{ttaText}' is missing or not an exact decimal.");
+                        findings.Add("BR-CO-14", EInvoicingSeverity.Error, "/MonetarySummation/TaxTotalAmount", "TaxTotalAmount is missing or not an exact decimal.");
                     }
                     else
                     {
@@ -788,13 +893,13 @@ public static class En16931Validator
                         if (taxCount > 0 && taxSumValid && Math.Abs(tta - taxSum) > options.DecimalTolerance)
                         {
                             findings.Add("BR-CO-14", EInvoicingSeverity.Error, "/MonetarySummation/TaxTotalAmount",
-                                string.Create(CultureInfo.InvariantCulture, $"TaxTotalAmount {tta:F2} does not equal sum of trade taxes {taxSum:F2}."));
+                                "TaxTotalAmount does not equal sum of trade taxes.");
                         }
                     }
 
                     if (!EInvoicingDecimalEngine.TryParseExactDecimal(gtaText, out decimal gta))
                     {
-                        findings.Add("BR-14", EInvoicingSeverity.Error, "/MonetarySummation/GrandTotalAmount", $"GrandTotalAmount '{gtaText}' is missing or not an exact decimal.");
+                        findings.Add("BR-14", EInvoicingSeverity.Error, "/MonetarySummation/GrandTotalAmount", "GrandTotalAmount is missing or not an exact decimal.");
                     }
                     else
                     {
@@ -804,13 +909,13 @@ public static class En16931Validator
                             Math.Abs(gta - EInvoicingDecimalEngine.RoundHalfToEven2(expectedGrand)) > options.DecimalTolerance)
                         {
                             findings.Add("BR-CO-15", EInvoicingSeverity.Error, "/MonetarySummation/GrandTotalAmount",
-                                string.Create(CultureInfo.InvariantCulture, $"GrandTotalAmount {gta:F2} does not equal TaxBasisTotalAmount + TaxTotalAmount ({expectedGrand:F2})."));
+                                "GrandTotalAmount does not equal TaxBasisTotalAmount plus TaxTotalAmount.");
                         }
                     }
 
                     if (!EInvoicingDecimalEngine.TryParseExactDecimal(dpaText, out decimal dpa))
                     {
-                        findings.Add("BR-15", EInvoicingSeverity.Error, "/MonetarySummation/DuePayableAmount", $"DuePayableAmount '{dpaText}' is missing or not an exact decimal.");
+                        findings.Add("BR-15", EInvoicingSeverity.Error, "/MonetarySummation/DuePayableAmount", "DuePayableAmount is missing or not an exact decimal.");
                     }
                     else
                     {
@@ -830,7 +935,7 @@ public static class En16931Validator
             {
                 MaxXPathSteps = options.MaxXPathSteps,
                 MaxFindings = options.MaxFindings,
-                CancellationToken = options.CancellationToken,
+                CancellationToken = cancellationToken,
             };
             RunSchematron(EInvoicingSchematronRules.GetFacturX(options.XPath2Options), document, schOptions, findings);
         }
@@ -855,19 +960,20 @@ public static class En16931Validator
         EInvoicingValidationOptions options,
         FindingCollector findings,
         XadesVerificationResult? xadesResult,
-        AsicVerificationResult? asicResult)
+        AsicVerificationResult? asicResult,
+        CancellationToken cancellationToken)
     {
         if (!string.Equals(root.LocalName, "FatturaElettronica", StringComparison.Ordinal) ||
             !string.Equals(root.NamespaceUri, EInvoicingConstants.FatturaPa12Namespace, StringComparison.Ordinal))
         {
-            findings.Add("FPA-ROOT", EInvoicingSeverity.Error, $"/{root.LocalName}", "Expected FatturaElettronica root element in FatturaPA v1.2 namespace.");
+            findings.Add("FPA-ROOT", EInvoicingSeverity.Error, "/", "Expected FatturaElettronica root element in FatturaPA v1.2 namespace.");
             return new EInvoicingValidationResult(EInvoicingProfile.FatturaPa122, findings.Findings, xadesResult: xadesResult, asicResult: asicResult, truncated: findings.Truncated);
         }
 
         string? version = root.GetAttribute("versione");
         if (version is not ("FPR12" or "FPA12"))
         {
-            findings.Add("FPA-VER", EInvoicingSeverity.Error, "/FatturaElettronica/@versione", $"Expected 'FPR12' or 'FPA12' version attribute, got '{version}'.");
+            findings.Add("FPA-VER", EInvoicingSeverity.Error, "/FatturaElettronica/@versione", "Expected 'FPR12' or 'FPA12' version attribute.");
         }
 
         XmlElementView? header = EInvoicingDecimalEngine.GetSingleChildElement(root, "FatturaElettronicaHeader", string.Empty, "/FatturaElettronica", "FPA-DUP-HEADER", findings, out int headerCount);
@@ -885,7 +991,7 @@ public static class En16931Validator
 
         foreach (XmlElementView body in root.EnumerateElements("FatturaElettronicaBody", string.Empty))
         {
-            options.CancellationToken.ThrowIfCancellationRequested();
+            cancellationToken.ThrowIfCancellationRequested();
             decimal? bodyDocTotal = null;
             if (body.TryGetElement("DatiGenerali", out XmlElementView dg, string.Empty) &&
                 dg.TryGetElement("DatiGeneraliDocumento", out XmlElementView dgd, string.Empty))
@@ -901,7 +1007,7 @@ public static class En16931Validator
                 {
                     if (!EInvoicingDecimalEngine.TryParseExactDecimal(totalText, out decimal parsedDocTot))
                     {
-                        findings.Add("FPA-DOC-TOTAL", EInvoicingSeverity.Error, "/DatiGeneraliDocumento/ImportoTotaleDocumento", $"ImportoTotaleDocumento '{totalText}' is not a valid exact decimal.");
+                        findings.Add("FPA-DOC-TOTAL", EInvoicingSeverity.Error, "/DatiGeneraliDocumento/ImportoTotaleDocumento", "ImportoTotaleDocumento is not a valid exact decimal.");
                     }
                     else
                     {
@@ -923,6 +1029,7 @@ public static class En16931Validator
             decimal lineSum = 0m;
             foreach (XmlElementView line in dbs.EnumerateElements("DettaglioLinee", string.Empty))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 lineCount++;
                 if (lineCount > options.MaxLines)
                 {
@@ -944,7 +1051,7 @@ public static class En16931Validator
                 decimal qty = 1m;
                 if (qtyCount > 0 && !EInvoicingDecimalEngine.TryParseExactDecimal(qtyText, out qty))
                 {
-                    findings.Add("FPA-LINE-QTY", EInvoicingSeverity.Error, "/DettaglioLinee/Quantita", $"Quantita '{qtyText}' is not a valid decimal.");
+                    findings.Add("FPA-LINE-QTY", EInvoicingSeverity.Error, "/DettaglioLinee/Quantita", "Quantita is not a valid decimal.");
                     continue;
                 }
 
@@ -952,7 +1059,7 @@ public static class En16931Validator
                     Math.Abs(lineTotal - expectedLine) > options.DecimalTolerance)
                 {
                     findings.Add("FPA-LINE-TOTAL", EInvoicingSeverity.Error, "/DettaglioLinee/PrezzoTotale",
-                        string.Create(CultureInfo.InvariantCulture, $"PrezzoTotale {lineTotal:F2} does not match PrezzoUnitario * Quantita ({expectedLine:F2})."));
+                        "PrezzoTotale does not match PrezzoUnitario multiplied by Quantita.");
                 }
 
                 if (EInvoicingDecimalEngine.TryAdd(lineSum, lineTotal, out decimal nextSum))
@@ -965,6 +1072,7 @@ public static class En16931Validator
             decimal impostaSum = 0m;
             foreach (XmlElementView sum in dbs.EnumerateElements("DatiRiepilogo", string.Empty))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 summaryCount++;
                 if (summaryCount > options.MaxTaxSubtotals)
                 {
@@ -991,7 +1099,7 @@ public static class En16931Validator
                 else if (Math.Abs(imposta - expectedVat) > options.DecimalTolerance)
                 {
                     findings.Add("FPA-VAT-01", EInvoicingSeverity.Error, "/DatiRiepilogo/Imposta",
-                        string.Create(CultureInfo.InvariantCulture, $"Imposta {imposta:F2} does not equal half-to-even VAT {expectedVat:F2}."));
+                        "Imposta does not equal half-to-even VAT.");
                 }
 
                 if (EInvoicingDecimalEngine.TryAdd(imponibileSum, imponibile, out decimal nextImp))
@@ -1008,7 +1116,7 @@ public static class En16931Validator
             if (lineCount > 0 && summaryCount > 0 && Math.Abs(lineSum - imponibileSum) > options.DecimalTolerance)
             {
                 findings.Add("FPA-TAXABLE-SUM", EInvoicingSeverity.Error, "/DatiRiepilogo/ImponibileImporto",
-                    string.Create(CultureInfo.InvariantCulture, $"Sum of ImponibileImporto {imponibileSum:F2} does not equal sum of DettaglioLinee {lineSum:F2}."));
+                    "Sum of ImponibileImporto does not equal sum of DettaglioLinee.");
             }
 
             if (EInvoicingDecimalEngine.TryAdd(taxExclTotal ?? 0m, imponibileSum, out decimal accExcl))
@@ -1026,7 +1134,7 @@ public static class En16931Validator
                 Math.Abs(dt - expectedDocTotal) > options.DecimalTolerance)
             {
                 findings.Add("FPA-DOC-TOTAL", EInvoicingSeverity.Error, "/DatiGeneraliDocumento/ImportoTotaleDocumento",
-                    string.Create(CultureInfo.InvariantCulture, $"ImportoTotaleDocumento {dt:F2} does not equal {expectedDocTotal:F2}."));
+                    "ImportoTotaleDocumento does not equal reconciled ImponibileImporto plus Imposta.");
             }
         }
 
@@ -1090,16 +1198,20 @@ public static class En16931Validator
         }
         catch (Exception ex) when (ex is FormatException or OverflowException or InvalidOperationException or SchematronException or CoreXml.XPath.XmlXPathException)
         {
-            findings.Add("SCH-EVAL", EInvoicingSeverity.Error, "/", $"Schematron evaluation failed: {ex.Message}");
+            findings.Add("SCH-EVAL", EInvoicingSeverity.Error, "/", "Schematron evaluation failed.");
         }
     }
 
     private static EInvoicingFinding ClassifyXmlError(Exception ex)
     {
-        string code = ex is XmlProcessingException { FailureKind: XmlProcessingFailureKind.DtdProhibited }
-            ? "XML-DTD-PROHIBITED"
-            : "XML-SYNTAX";
-        return new EInvoicingFinding(code, EInvoicingSeverity.Error, "/", ex.Message);
+        bool isDtd = ex is XmlProcessingException { FailureKind: XmlProcessingFailureKind.DtdProhibited };
+        return new EInvoicingFinding(
+            isDtd ? "XML-DTD-PROHIBITED" : "XML-SYNTAX",
+            EInvoicingSeverity.Error,
+            "/",
+            isDtd
+                ? "XML DTD declarations are prohibited."
+                : "XML input is malformed or exceeds configured parsing limits.");
     }
 }
 
@@ -1111,7 +1223,7 @@ public static class PeppolBis3Profile
 
     /// <summary>Validates UTF-8 XML against Peppol BIS Billing 3.0 and EN 16931 rules.</summary>
     public static EInvoicingValidationResult Validate(ReadOnlySpan<byte> utf8Xml, EInvoicingValidationOptions? options = null) =>
-        En16931Validator.ValidateCore(utf8Xml, EInvoicingProfile.PeppolBis3, requireXRechnung302: false, options);
+        En16931Validator.ValidateCore(utf8Xml, EInvoicingProfile.PeppolBis3, requireXRechnung302: false, options, cancellationToken: options?.CancellationToken ?? default);
 
     /// <summary>Validates an XML string against Peppol BIS Billing 3.0 and EN 16931 rules.</summary>
     public static EInvoicingValidationResult Validate(string xml, EInvoicingValidationOptions? options = null) =>
@@ -1123,7 +1235,7 @@ public static class PeppolBis3Profile
         ArgumentNullException.ThrowIfNull(document);
         EInvoicingValidationOptions effective = options ?? new EInvoicingValidationOptions();
         effective.Validate();
-        return En16931Validator.ValidateDocument(document, EInvoicingProfile.PeppolBis3, requireXRechnung302: false, effective, xadesResult: null, asicResult: null);
+        return En16931Validator.ValidateDocument(document, EInvoicingProfile.PeppolBis3, requireXRechnung302: false, effective, xadesResult: null, asicResult: null, effective.CancellationToken);
     }
 }
 
@@ -1139,7 +1251,8 @@ public static class XRechnungProfile
             utf8Xml,
             require302 ? EInvoicingProfile.XRechnung302 : EInvoicingProfile.XRechnung30,
             require302,
-            options);
+            options,
+            cancellationToken: options?.CancellationToken ?? default);
 
     /// <summary>Validates an XML string against XRechnung 3.0 (or strictly 3.0.2) and EN 16931 rules.</summary>
     public static EInvoicingValidationResult Validate(string xml, bool require302 = false, EInvoicingValidationOptions? options = null) =>
@@ -1161,7 +1274,8 @@ public static class XRechnungProfile
             require302,
             effective,
             xadesResult: null,
-            asicResult: null);
+            asicResult: null,
+            effective.CancellationToken);
     }
 }
 
@@ -1173,7 +1287,7 @@ public static class FacturXXmlProfile
 
     /// <summary>Validates UTF-8 CII D22B XML against Factur-X EN 16931 rules.</summary>
     public static EInvoicingValidationResult Validate(ReadOnlySpan<byte> utf8Xml, EInvoicingValidationOptions? options = null) =>
-        En16931Validator.ValidateCore(utf8Xml, EInvoicingProfile.FacturXCiiD22B, requireXRechnung302: false, options);
+        En16931Validator.ValidateCore(utf8Xml, EInvoicingProfile.FacturXCiiD22B, requireXRechnung302: false, options, cancellationToken: options?.CancellationToken ?? default);
 
     /// <summary>Validates a CII D22B XML string against Factur-X EN 16931 rules.</summary>
     public static EInvoicingValidationResult Validate(string xml, EInvoicingValidationOptions? options = null) =>
@@ -1185,7 +1299,7 @@ public static class FacturXXmlProfile
         ArgumentNullException.ThrowIfNull(document);
         EInvoicingValidationOptions effective = options ?? new EInvoicingValidationOptions();
         effective.Validate();
-        return En16931Validator.ValidateDocument(document, EInvoicingProfile.FacturXCiiD22B, requireXRechnung302: false, effective, xadesResult: null, asicResult: null);
+        return En16931Validator.ValidateDocument(document, EInvoicingProfile.FacturXCiiD22B, requireXRechnung302: false, effective, xadesResult: null, asicResult: null, effective.CancellationToken);
     }
 }
 
@@ -1194,7 +1308,7 @@ public static class FatturaPa122Validator
 {
     /// <summary>Validates UTF-8 FatturaPA v1.2.2 XML.</summary>
     public static EInvoicingValidationResult Validate(ReadOnlySpan<byte> utf8Xml, EInvoicingValidationOptions? options = null) =>
-        En16931Validator.ValidateCore(utf8Xml, EInvoicingProfile.FatturaPa122, requireXRechnung302: false, options);
+        En16931Validator.ValidateCore(utf8Xml, EInvoicingProfile.FatturaPa122, requireXRechnung302: false, options, cancellationToken: options?.CancellationToken ?? default);
 
     /// <summary>Validates a FatturaPA v1.2.2 XML string.</summary>
     public static EInvoicingValidationResult Validate(string xml, EInvoicingValidationOptions? options = null) =>
@@ -1206,6 +1320,6 @@ public static class FatturaPa122Validator
         ArgumentNullException.ThrowIfNull(document);
         EInvoicingValidationOptions effective = options ?? new EInvoicingValidationOptions();
         effective.Validate();
-        return En16931Validator.ValidateDocument(document, EInvoicingProfile.FatturaPa122, requireXRechnung302: false, effective, xadesResult: null, asicResult: null);
+        return En16931Validator.ValidateDocument(document, EInvoicingProfile.FatturaPa122, requireXRechnung302: false, effective, xadesResult: null, asicResult: null, effective.CancellationToken);
     }
 }

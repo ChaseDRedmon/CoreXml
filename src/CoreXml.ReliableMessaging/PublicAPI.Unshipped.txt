@@ -1,1 +1,9 @@
 #nullable enable
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.SerializeAckRequested(System.Buffers.IBufferWriter<byte>! destination, CoreXml.ReliableMessaging.WsRmAckRequested! value, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> void
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.SerializeCloseSequence(System.Buffers.IBufferWriter<byte>! destination, CoreXml.ReliableMessaging.WsRmCloseSequence! value, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> void
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.SerializeCreateSequence(System.Buffers.IBufferWriter<byte>! destination, CoreXml.ReliableMessaging.WsRmCreateSequence! value, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> void
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.SerializeCreateSequenceResponse(System.Buffers.IBufferWriter<byte>! destination, CoreXml.ReliableMessaging.WsRmCreateSequenceResponse! value, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> void
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.SerializeHeaderSet(System.Buffers.IBufferWriter<byte>! destination, CoreXml.ReliableMessaging.WsRmHeaderSet! headerSet, bool wrapInSoap12Header = false, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> void
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.SerializeSequence(System.Buffers.IBufferWriter<byte>! destination, CoreXml.ReliableMessaging.WsRmSequenceHeader! value, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> void
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.SerializeSequenceAcknowledgement(System.Buffers.IBufferWriter<byte>! destination, CoreXml.ReliableMessaging.WsRmSequenceAcknowledgement! value, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> void
+static CoreXml.ReliableMessaging.WsRmHeaderCodec.SerializeTerminateSequence(System.Buffers.IBufferWriter<byte>! destination, CoreXml.ReliableMessaging.WsRmTerminateSequence! value, CoreXml.ReliableMessaging.WsRmLimits? limits = null) -> void

@@ -91,7 +91,7 @@ public sealed partial class StreamingTests
         ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToJson(text, Xml));
         ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToJson(text, "<Record><Code>abc&amp;</Code></Record>"));
         var depth = XmlJsonTranscoder.FromContext<SimpleRow>(SimpleContext.Default, new() { MaxDepth = 1 });
-        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Wire.ToJson(depth, Xml)).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToJson(depth, Xml));
         ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToXml(depth, Json));
         var small = XmlJsonTranscoder.FromContext<SimpleRow>(SimpleContext.Default, new() { MaxDocumentBytes = Xml.Length - 1 });
         ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToXml(small, Json));
@@ -166,7 +166,7 @@ public sealed partial class StreamingTests
     public async Task Resource_limits_apply_before_and_across_stream_boundaries()
     {
         var shallow = new XmlJsonTranscoder(new() { MaxDepth = 1 });
-        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Wire.ToJson(shallow, "<x><y/></x>")).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToJson(shallow, "<x><y/></x>"));
         ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToXml(shallow, """{"x":{"y":1}}"""));
         var small = new XmlJsonTranscoder(new() { MaxTokenBytes = 20 });
         await using var input = new FragmentStream(Encoding.UTF8.GetBytes("<r>" + new string('x', 50) + "</r>"));
@@ -236,6 +236,185 @@ public sealed partial class StreamingTests
         await using var source = new FragmentStream(json);
         await using var sink = new MemoryStream();
         await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() => map.JsonToXmlAsync(source, sink));
+    }
+
+    [Test]
+    public async Task Fast_path_handles_single_segment_documents_above_and_below_64_KiB()
+    {
+        var map = new XmlJsonTranscoder();
+        string smallXml = "<r><a>1</a><b>two</b></r>";
+        string largeXml = "<r>" + string.Concat(Enumerable.Range(0, 4_000).Select(static i => $"<i>item-{i:D4}-payload-data</i>")) + "</r>";
+
+        foreach (string xml in new[] { smallXml, largeXml })
+        {
+            byte[] xmlBytes = Encoding.UTF8.GetBytes(xml);
+            byte[] expectedJson = Encoding.UTF8.GetBytes(Wire.ToJson(map, xml));
+            byte[] expectedRoundTrip = Encoding.UTF8.GetBytes(Wire.ToXml(map, Encoding.UTF8.GetString(expectedJson)));
+
+            var xmlPipe = new SequencePipeReader(new ReadOnlySequence<byte>(xmlBytes));
+            await using var jsonOut = new MemoryStream();
+            await map.XmlToJsonAsync(xmlPipe, PipeWriter.Create(jsonOut));
+            jsonOut.ToArray().ShouldBe(expectedJson);
+
+            var jsonPipe = new SequencePipeReader(new ReadOnlySequence<byte>(expectedJson));
+            await using var xmlOut = new MemoryStream();
+            await map.JsonToXmlAsync(jsonPipe, PipeWriter.Create(xmlOut));
+            xmlOut.ToArray().ShouldBe(expectedRoundTrip);
+        }
+    }
+
+    [Test]
+    public async Task Multi_segment_sequence_with_leading_empty_segment_matches_span_path()
+    {
+        var map = new XmlJsonTranscoder();
+        string xml = "<r a='1'>hello &amp; world<c>😀</c><d>" + new string('z', 20_000) + "</d></r>";
+        byte[] xmlBytes = Encoding.UTF8.GetBytes(xml);
+        byte[] expectedJson = Encoding.UTF8.GetBytes(Wire.ToJson(map, xml));
+        byte[] expectedXml = Encoding.UTF8.GetBytes(Wire.ToXml(map, Encoding.UTF8.GetString(expectedJson)));
+
+        ReadOnlySequence<byte> xmlSequence = CreateLeadingEmptyMultiSegment(xmlBytes, 7, 13, 19, 1024, 9000);
+        await using var jsonOut = new MemoryStream();
+        await map.XmlToJsonAsync(new SequencePipeReader(xmlSequence), PipeWriter.Create(jsonOut));
+        jsonOut.ToArray().ShouldBe(expectedJson);
+
+        ReadOnlySequence<byte> jsonSequence = CreateLeadingEmptyMultiSegment(expectedJson, 5, 11, 29, 2048, 8192);
+        await using var xmlOut = new MemoryStream();
+        await map.JsonToXmlAsync(new SequencePipeReader(jsonSequence), PipeWriter.Create(xmlOut));
+        xmlOut.ToArray().ShouldBe(expectedXml);
+    }
+
+    [Test]
+    public async Task Pipe_and_span_paths_share_document_and_token_limits()
+    {
+        byte[] docXml = Encoding.UTF8.GetBytes("<root>" + new string('x', 70_000) + "</root>");
+        var exactDoc = new XmlJsonTranscoder(new() { MaxDocumentBytes = docXml.Length, MaxTokenBytes = 100_000 });
+        var smallDoc = new XmlJsonTranscoder(new() { MaxDocumentBytes = docXml.Length - 1, MaxTokenBytes = 100_000 });
+
+        await using var okOut = new MemoryStream();
+        await exactDoc.XmlToJsonAsync(new SequencePipeReader(new ReadOnlySequence<byte>(docXml)), PipeWriter.Create(okOut));
+        okOut.ToArray().ShouldBe(Encoding.UTF8.GetBytes(Wire.ToJson(exactDoc, Encoding.UTF8.GetString(docXml))));
+
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => smallDoc.XmlToJson(docXml, new ArrayBufferWriter<byte>()));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() =>
+            smallDoc.XmlToJsonAsync(new SequencePipeReader(new ReadOnlySequence<byte>(docXml)), PipeWriter.Create(new MemoryStream())));
+
+        byte[] tokenXml = Encoding.UTF8.GetBytes("<r>" + new string('t', 25_000) + "</r>");
+        var exactToken = new XmlJsonTranscoder(new() { MaxTokenBytes = 25_000 });
+        var smallToken = new XmlJsonTranscoder(new() { MaxTokenBytes = 24_999 });
+
+        await using var tokenOut = new MemoryStream();
+        await exactToken.XmlToJsonAsync(new SequencePipeReader(new ReadOnlySequence<byte>(tokenXml)), PipeWriter.Create(tokenOut));
+        tokenOut.ToArray().ShouldBe(Encoding.UTF8.GetBytes(Wire.ToJson(exactToken, Encoding.UTF8.GetString(tokenXml))));
+
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => smallToken.XmlToJson(tokenXml, new ArrayBufferWriter<byte>()));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() =>
+            smallToken.XmlToJsonAsync(new SequencePipeReader(new ReadOnlySequence<byte>(tokenXml)), PipeWriter.Create(new MemoryStream())));
+    }
+
+    [Test]
+    public async Task Fhir_bundle_reuses_entries_larger_than_4_KiB_without_cross_entry_leakage()
+    {
+        var map = XmlJsonTranscoder.ForFhirR4Directory(new() { MaxBufferedBytes = 16 * 1024 });
+        string desc1 = new('A', 9_000);
+        string desc2 = new('B', 8_500);
+        string name3 = "C & <tag> " + new string('C', 6_000);
+        string json =
+            "{\"resourceType\":\"Bundle\",\"type\":\"searchset\",\"entry\":[" +
+            "{\"resource\":{\"resourceType\":\"Location\",\"id\":\"l1\",\"description\":\"" + desc1 + "\"}}," +
+            "{\"resource\":{\"resourceType\":\"Location\",\"id\":\"l2\",\"description\":\"" + desc2 + "\"}}," +
+            "{\"resource\":{\"resourceType\":\"Location\",\"id\":\"l3\",\"name\":\"C & <tag> " + new string('C', 6_000) + "\"}}," +
+            "{\"resource\":{\"resourceType\":\"Location\",\"id\":\"l4\",\"description\":\"short\"}}" +
+            "]}";
+
+        byte[] jsonBytes = Encoding.UTF8.GetBytes(json);
+        await using var xmlStream = new MemoryStream();
+        await map.JsonToXmlAsync(new SequencePipeReader(new ReadOnlySequence<byte>(jsonBytes)), PipeWriter.Create(xmlStream));
+
+        byte[] xmlBytes = xmlStream.ToArray();
+        string xml = Encoding.UTF8.GetString(xmlBytes);
+        var doc = System.Xml.Linq.XElement.Parse(xml);
+        System.Xml.Linq.XNamespace fhir = "http://hl7.org/fhir";
+        var locations = doc.Elements(fhir + "entry").Select(e => e.Element(fhir + "resource")!.Element(fhir + "Location")!).ToList();
+        locations.Count.ShouldBe(4);
+        locations[0].Element(fhir + "description")!.Attribute("value")!.Value.ShouldBe(desc1);
+        locations[1].Element(fhir + "description")!.Attribute("value")!.Value.ShouldBe(desc2);
+        locations[2].Element(fhir + "name")!.Attribute("value")!.Value.ShouldBe(name3);
+        locations[2].Element(fhir + "description").ShouldBeNull();
+        locations[3].Element(fhir + "description")!.Attribute("value")!.Value.ShouldBe("short");
+        locations[3].Element(fhir + "name").ShouldBeNull();
+
+        await using var roundTripJson = new MemoryStream();
+        await map.XmlToJsonAsync(new SequencePipeReader(new ReadOnlySequence<byte>(xmlBytes)), PipeWriter.Create(roundTripJson));
+        var expectedNode = System.Text.Json.Nodes.JsonNode.Parse(json);
+        var actualNode = System.Text.Json.Nodes.JsonNode.Parse(roundTripJson.ToArray());
+        System.Text.Json.Nodes.JsonNode.DeepEquals(actualNode, expectedNode).ShouldBeTrue();
+    }
+
+    private static ReadOnlySequence<byte> CreateLeadingEmptyMultiSegment(byte[] data, params int[] chunkSizes)
+    {
+        var first = new BufferSegment(ReadOnlyMemory<byte>.Empty);
+        BufferSegment last = first;
+        int offset = 0;
+        foreach (int size in chunkSizes)
+        {
+            if (offset >= data.Length) break;
+            int len = Math.Min(size, data.Length - offset);
+            last = last.Append(data.AsMemory(offset, len));
+            offset += len;
+        }
+
+        if (offset < data.Length)
+            last = last.Append(data.AsMemory(offset));
+
+        return new ReadOnlySequence<byte>(first, 0, last, last.Memory.Length);
+    }
+
+    private sealed class SequencePipeReader(ReadOnlySequence<byte> sequence) : PipeReader
+    {
+        private ReadOnlySequence<byte> _remaining = sequence;
+        private bool _completed;
+
+        public override bool TryRead(out ReadResult result)
+        {
+            if (_completed)
+            {
+                result = new ReadResult(ReadOnlySequence<byte>.Empty, isCanceled: false, isCompleted: true);
+                return false;
+            }
+
+            result = new ReadResult(_remaining, isCanceled: false, isCompleted: true);
+            return true;
+        }
+
+        public override ValueTask<ReadResult> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            if (cancellationToken.IsCancellationRequested)
+                return ValueTask.FromCanceled<ReadResult>(cancellationToken);
+
+            return ValueTask.FromResult(new ReadResult(_remaining, isCanceled: false, isCompleted: true));
+        }
+
+        public override void AdvanceTo(SequencePosition consumed) =>
+            _remaining = _remaining.Slice(consumed);
+
+        public override void AdvanceTo(SequencePosition consumed, SequencePosition examined) =>
+            _remaining = _remaining.Slice(consumed);
+
+        public override void CancelPendingRead() { }
+
+        public override void Complete(Exception? exception = null) => _completed = true;
+    }
+
+    private sealed class BufferSegment : ReadOnlySequenceSegment<byte>
+    {
+        public BufferSegment(ReadOnlyMemory<byte> memory) => Memory = memory;
+
+        public BufferSegment Append(ReadOnlyMemory<byte> memory)
+        {
+            var next = new BufferSegment(memory) { RunningIndex = RunningIndex + Memory.Length };
+            Next = next;
+            return next;
+        }
     }
 
     private static async Task<byte[]> Transcode(XmlJsonTranscoder map, byte[] bytes, int split, bool fromXml,

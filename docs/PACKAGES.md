@@ -38,7 +38,7 @@ Every packable package carries its tier in both its NuGet `<Description>` prefix
 | Package | Targets | Purpose |
 | --- | --- | --- |
 | [CoreXml](../src/CoreXml/README.md) | `net10.0`, `net11.0` | Core reflection & async XML serializer, `Utf8XmlReader`/`Utf8XmlWriter`, `XmlDocument` DOM, `XmlElementNode`, `DataContract`, MTOM/XOP, XML 1.0/1.1 & XInclude (auto-bundles `CoreXml.Analyzers`) |
-| [CoreXml.SourceGeneration](../src/CoreXml.SourceGeneration/README.md) | `net10.0` analyzer | Roslyn compile-time serializer & AOT-ready metadata generator (`CXMLG001`–`CXMLG011`) |
+| [CoreXml.SourceGeneration](../src/CoreXml.SourceGeneration/README.md) | `net10.0` analyzer | Roslyn compile-time serializer & AOT-ready metadata generator (`CXMLG001`–`CXMLG012`) |
 | [CoreXml.Analyzers](../src/CoreXml.CodeFixes/README.md) | `netstandard2.0` analyzer | 147 Roslyn diagnostics (`CXML1001`–`CXML8203`, `CXML9001`–`CXML9009`) & 87 code fixes (`82` `CXML*`, `5` `CXMLG*`) for correctness, security, AOT fast paths & `System.Xml` migration (auto-bundled + standalone) |
 | [CoreXml.Http](../src/CoreXml.Http/README.md) | `net10.0`, `net11.0` | `XmlContent`, `HttpClient`, and `HttpContent` streaming XML extensions |
 | [CoreXml.AspNetCore](../src/CoreXml.AspNetCore/README.md) | `net10.0`, `net11.0` | `PipeReader`/`PipeWriter` ASP.NET Core MVC input and output formatters |

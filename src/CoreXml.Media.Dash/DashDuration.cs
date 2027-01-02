@@ -328,7 +328,7 @@ public readonly struct DashDuration : IEquatable<DashDuration>, IComparable<Dash
         if (i >= s.Length || s[i] != 'P')
         {
             code = "DASH_INVALID_DURATION";
-            message = $"ISO 8601 duration '{s}' must begin with 'P'.";
+            message = "ISO 8601 duration must begin with 'P'.";
             return false;
         }
         i++;
@@ -349,7 +349,7 @@ public readonly struct DashDuration : IEquatable<DashDuration>, IComparable<Dash
                     if (inTime || i + 1 >= s.Length)
                     {
                         code = "DASH_INVALID_DURATION";
-                        message = $"Invalid 'T' separator in ISO 8601 duration '{s}'.";
+                        message = "Invalid 'T' separator in ISO 8601 duration.";
                         return false;
                     }
                     inTime = true;
@@ -363,7 +363,7 @@ public readonly struct DashDuration : IEquatable<DashDuration>, IComparable<Dash
                 if (i == numStart)
                 {
                     code = "DASH_INVALID_DURATION";
-                    message = $"Expected numeric value in ISO 8601 duration '{s}'.";
+                    message = "Expected numeric value in ISO 8601 duration.";
                     return false;
                 }
 
@@ -435,7 +435,7 @@ public readonly struct DashDuration : IEquatable<DashDuration>, IComparable<Dash
                                 return false;
                             default:
                                 code = "DASH_INVALID_DURATION";
-                                message = $"Unexpected date unit '{unit}' in ISO 8601 duration.";
+                                message = "Unexpected date unit in ISO 8601 duration.";
                                 return false;
                         }
                     }
@@ -464,7 +464,7 @@ public readonly struct DashDuration : IEquatable<DashDuration>, IComparable<Dash
                                 break;
                             default:
                                 code = "DASH_INVALID_DURATION";
-                                message = $"Unexpected time unit '{unit}' in ISO 8601 duration.";
+                                message = "Unexpected time unit in ISO 8601 duration.";
                                 return false;
                         }
                     }
@@ -474,7 +474,7 @@ public readonly struct DashDuration : IEquatable<DashDuration>, IComparable<Dash
             if (!sawComponent)
             {
                 code = "DASH_INVALID_DURATION";
-                message = $"ISO 8601 duration '{s}' contains no components.";
+                message = "ISO 8601 duration contains no components.";
                 return false;
             }
 
@@ -491,7 +491,7 @@ public readonly struct DashDuration : IEquatable<DashDuration>, IComparable<Dash
         {
             result = Zero;
             code = "DASH_DURATION_OVERFLOW";
-            message = $"ISO 8601 duration '{s}' overflows exact rational bounds.";
+            message = "ISO 8601 duration overflows exact rational bounds.";
             return false;
         }
     }

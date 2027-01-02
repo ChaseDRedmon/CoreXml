@@ -1,9 +1,7 @@
-using System.Buffers;
 using System.Collections.Frozen;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
-using System.Text.Unicode;
 using CoreXml.Dom;
 using CoreXml.XPath;
 using CoreXml.XPath2;
@@ -123,7 +121,6 @@ public static class CvaCompiler
         ArgumentNullException.ThrowIfNull(cvaXml);
         ArgumentNullException.ThrowIfNull(codeListResolver);
         CvaOptions opts = (options ?? new CvaOptions()).ValidateAndClone();
-        int maxBytes = Encoding.UTF8.GetMaxByteCount(cvaXml.Length);
         if (cvaXml.Length > opts.MaxBytes)
         {
             throw new CodeListsException(
@@ -131,18 +128,29 @@ public static class CvaCompiler
                 CodeListsFailureKind.LimitExceeded);
         }
 
-        byte[] rented = ArrayPool<byte>.Shared.Rent(maxBytes);
+        int pooledMax = (int)Math.Min(opts.MaxBytes, Array.MaxLength);
+        int initialCapacity = Math.Min(Math.Max(cvaXml.Length, 256), pooledMax);
+        using var writer = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true, maxBytes: pooledMax);
         try
         {
-            if (Utf8.FromUtf16(cvaXml.AsSpan(), rented, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
-                throw new CodeListsException("Malformed CVA XML document: Invalid UTF-16 surrogate in XML input.", CodeListsFailureKind.SyntaxError);
-
-            return Compile(rented.AsSpan(0, written), codeListResolver, opts);
+            _ = writer.WriteStrictUtf8(cvaXml.AsSpan(), pooledMax);
         }
-        finally
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
         {
-            CoreXml.Internal.ZeroingArrayPool.Return(rented);
+            throw new CodeListsException(
+                string.Create(CultureInfo.InvariantCulture, $"CVA document exceeds MaxBytes ({opts.MaxBytes})."),
+                CodeListsFailureKind.LimitExceeded,
+                ex);
         }
+        catch (EncoderFallbackException ex)
+        {
+            throw new CodeListsException(
+                "Malformed CVA XML document: Invalid UTF-16 surrogate in XML input.",
+                CodeListsFailureKind.SyntaxError,
+                ex);
+        }
+
+        return Compile(writer.WrittenSpan, codeListResolver, opts);
     }
 
     /// <summary>Compiles a UTF-8 CVA 1.0 document using a caller-supplied code-list resolver.</summary>
@@ -201,7 +209,7 @@ public static class CvaCompiler
             }
             catch (XmlXPathException ex)
             {
-                throw new CodeListsException($"Invalid XPath expression in CVA context '{raw.Item}': {ex.Message}", CodeListsFailureKind.CompilationError, ex);
+                throw new CodeListsException("Invalid XPath expression in CVA context.", CodeListsFailureKind.CompilationError, ex);
             }
 
             var ctxModel = new CvaContext(raw.Item, raw.Scope, raw.ValueListIds, raw.Address, raw.Mark, raw.Message);
@@ -343,6 +351,7 @@ public static class CvaCompiler
         internal Dictionary<string, CvaValueList> ValueLists { get; } = [with(StringComparer.Ordinal)];
         internal List<RawContext> RawContexts { get; } = [];
         internal HashSet<string> ActiveIncludes { get; } = [with(StringComparer.Ordinal)];
+        internal int IncludedDocumentCount { get; set; }
     }
 
     private static void ParseDocument(ReadOnlySpan<byte> utf8Cva, BuildState state, string? includeUri, int includeDepth)
@@ -553,6 +562,14 @@ public static class CvaCompiler
 
             try
             {
+                if (_state.IncludedDocumentCount >= _state.Options.MaxIncludedDocuments)
+                {
+                    throw new CodeListsException(
+                        string.Create(CultureInfo.InvariantCulture, $"CVA <Include> count exceeded MaxIncludedDocuments ({_state.Options.MaxIncludedDocuments})."),
+                        CodeListsFailureKind.LimitExceeded);
+                }
+
+                _state.IncludedDocumentCount++;
                 ReadOnlyMemory<byte>? included = _state.Options.IncludeResolver(uri) ?? throw new CodeListsException($"CVA <Include uri=\"{uri}\"/> could not be resolved.", CodeListsFailureKind.CompilationError);
                 ParseDocument(included.Value.Span, _state, uri, _includeDepth + 1);
             }
@@ -777,11 +794,21 @@ public static class CvaCompiler
 
                 string prefix = Encoding.UTF8.GetString(pUtf8);
                 string uri = Encoding.UTF8.GetString(uUtf8);
-                ctx.AddNamespace(prefix, uri);
+                try
+                {
+                    ctx.AddNamespace(prefix, uri);
+                }
+                catch (ArgumentException)
+                {
+                    throw CreateInvalidNamespaceException();
+                }
             }
 
             return ctx;
         }
+
+        private static CodeListsException CreateInvalidNamespaceException() =>
+            new("Invalid XML namespace binding in CVA document.", CodeListsFailureKind.InvalidDocument);
 
         private string ReadElementText()
         {
@@ -892,7 +919,7 @@ public static class CvaCompiler
             }
             catch (Exception ex) when (ex is XmlProcessingException or FormatException)
             {
-                throw new CodeListsException($"Malformed CVA XML document: {ex.Message}", CodeListsFailureKind.SyntaxError, ex);
+                throw new CodeListsException("Malformed CVA XML document.", CodeListsFailureKind.SyntaxError, ex);
             }
         }
     }
@@ -1101,7 +1128,7 @@ public sealed class CvaValidator
         }
         catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
-            throw new CodeListsException($"Malformed XML document for CVA validation: {ex.Message}", CodeListsFailureKind.SyntaxError, ex);
+            throw new CodeListsException("Malformed XML document for CVA validation.", CodeListsFailureKind.SyntaxError, ex);
         }
     }
 
@@ -1117,7 +1144,7 @@ public sealed class CvaValidator
         }
         catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
-            throw new CodeListsException($"Malformed XML document for CVA validation: {ex.Message}", CodeListsFailureKind.SyntaxError, ex);
+            throw new CodeListsException("Malformed XML document for CVA validation.", CodeListsFailureKind.SyntaxError, ex);
         }
     }
 }

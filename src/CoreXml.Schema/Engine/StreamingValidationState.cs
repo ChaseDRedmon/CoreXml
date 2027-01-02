@@ -120,8 +120,14 @@ internal sealed class StreamingValidationState : IDisposable
         switch (token)
         {
             case XmlTokenType.XmlDeclaration:
-                if (_options.ReaderOptions.Version != XmlVersion.Xml11 && IsXml11Declaration(ref reader))
+                if (_options.ReaderOptions.Version != XmlVersion.Xml11 &&
+                    (reader.HasValueSequence
+                        ? XmlEncoding.TryParseXmlDeclarationVersion(reader.ValueSequence, out XmlVersion xmlVersion)
+                        : XmlEncoding.TryParseXmlDeclarationVersion(reader.ValueSpan, out xmlVersion)) &&
+                    xmlVersion == XmlVersion.Xml11)
+                {
                     RecordFatalSyntaxOrLimitError(XmlSchemaErrorCode.XmlSyntaxError, "XML 1.1 declaration requires XmlVersion.Xml11.", _currentTokenOffset, "xml-version", currentChunk);
+                }
                 break;
 
             case XmlTokenType.StartElement:
@@ -145,48 +151,6 @@ internal sealed class StreamingValidationState : IDisposable
                 OnWhitespace(ref reader, currentChunk);
                 break;
         }
-    }
-
-    private static bool IsXml11Declaration(ref Utf8XmlReader reader)
-    {
-        if (!reader.HasValueSequence)
-            return IsXml11DeclarationData(reader.ValueSpan);
-
-        var seqReader = new SequenceReader<byte>(reader.ValueSequence);
-        if (!seqReader.IsNext("version"u8, advancePast: true))
-            return false;
-        while (seqReader.TryPeek(out byte b) && b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
-            seqReader.Advance(1);
-        if (!seqReader.TryRead(out byte eq) || eq != (byte)'=')
-            return false;
-        while (seqReader.TryPeek(out byte b) && b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
-            seqReader.Advance(1);
-        if (!seqReader.TryRead(out byte q) || q is not ((byte)'"' or (byte)'\''))
-            return false;
-        return seqReader.TryRead(out byte v0) && v0 == (byte)'1' &&
-               seqReader.TryRead(out byte v1) && v1 == (byte)'.' &&
-               seqReader.TryRead(out byte v2) && v2 == (byte)'1' &&
-               seqReader.TryRead(out byte v3) && v3 == q;
-    }
-
-    private static bool IsXml11DeclarationData(ReadOnlySpan<byte> data)
-    {
-        if (!data.StartsWith("version"u8))
-            return false;
-        int i = 7;
-        while (i < data.Length && data[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
-            i++;
-        if (i >= data.Length || data[i] != (byte)'=')
-            return false;
-        i++;
-        while (i < data.Length && data[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
-            i++;
-        if (i + 4 >= data.Length)
-            return false;
-        byte q = data[i];
-        if (q is not ((byte)'"' or (byte)'\''))
-            return false;
-        return data[i + 1] == (byte)'1' && data[i + 2] == (byte)'.' && data[i + 3] == (byte)'1' && data[i + 4] == q;
     }
 
     internal void RecordFatalSyntaxOrLimitError(XmlSchemaErrorCode code, string message, long byteOffset, string rule, ReadOnlySpan<byte> currentChunk)
@@ -215,26 +179,31 @@ internal sealed class StreamingValidationState : IDisposable
 
     public void Dispose()
     {
-        _namespaces.Dispose();
-        if (_elemNameBuf is not null)
+        byte[]? elemNameBuf = _elemNameBuf;
+        _elemNameBuf = null;
+        byte[]? attrArena = _attrArena;
+        _attrArena = null;
+        byte[]? leafTextUtf8 = _leafTextUtf8;
+        _leafTextUtf8 = null;
+        byte[]? cachedNsUtf8 = _cachedNsUtf8;
+        _cachedNsUtf8 = null;
+
+        try { _namespaces.Dispose(); }
+        finally
         {
-            ZeroingArrayPool.Return(_elemNameBuf);
-            _elemNameBuf = null;
-        }
-        if (_attrArena is not null)
-        {
-            ZeroingArrayPool.Return(_attrArena);
-            _attrArena = null;
-        }
-        if (_leafTextUtf8 is not null)
-        {
-            ZeroingArrayPool.Return(_leafTextUtf8);
-            _leafTextUtf8 = null;
-        }
-        if (_cachedNsUtf8 is not null)
-        {
-            ZeroingArrayPool.Return(_cachedNsUtf8);
-            _cachedNsUtf8 = null;
+            try { if (elemNameBuf is not null) ZeroingArrayPool.Return(elemNameBuf); }
+            finally
+            {
+                try { if (attrArena is not null) ZeroingArrayPool.Return(attrArena); }
+                finally
+                {
+                    try { if (leafTextUtf8 is not null) ZeroingArrayPool.Return(leafTextUtf8); }
+                    finally
+                    {
+                        if (cachedNsUtf8 is not null) ZeroingArrayPool.Return(cachedNsUtf8);
+                    }
+                }
+            }
         }
     }
 
@@ -296,25 +265,15 @@ internal sealed class StreamingValidationState : IDisposable
         int prefixLen = reader.PrefixByteLength;
         int localLen = reader.LocalNameByteLength;
 
-        if (prefixLen == 0 && localLen == 5)
+        if (prefixLen == 0 && reader.LocalNameEquals(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8))
         {
-            StackBuffer8<byte> bufStorage = default;
-            Span<byte> buf = bufStorage.AsSpan(5);
-            if (reader.TryCopyLocalNameTo(buf, out int w) && w == 5 && buf.SequenceEqual(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8))
-            {
-                _ = _namespaces.DeclareAttributeValue([], ref reader);
-                return;
-            }
+            _ = _namespaces.DeclareAttributeValue([], ref reader);
+            return;
         }
-        else if (prefixLen == 5)
+        if (prefixLen == 5 && reader.PrefixEquals(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8))
         {
-            StackBuffer8<byte> bufStorage = default;
-            Span<byte> buf = bufStorage.AsSpan(5);
-            if (reader.TryCopyPrefixTo(buf, out int w) && w == 5 && buf.SequenceEqual(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8))
-            {
-                DeclarePrefixedNamespace(localLen, ref reader);
-                return;
-            }
+            DeclarePrefixedNamespace(localLen, ref reader);
+            return;
         }
 
         if (_pendingParentSkip)

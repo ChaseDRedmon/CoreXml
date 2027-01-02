@@ -92,7 +92,7 @@ public static class DashMpdReader
         }
         catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
-            throw new DashException("DASH_MALFORMED_XML", $"Malformed DASH MPD XML: {ex.Message}", ex);
+            throw new DashException("DASH_MALFORMED_XML", "Malformed DASH MPD XML document.");
         }
     }
 
@@ -101,8 +101,13 @@ public static class DashMpdReader
     {
         ArgumentNullException.ThrowIfNull(xml);
         DashLimits opts = limits ?? DashLimits.Default;
-        int maxBytes = Encoding.UTF8.GetMaxByteCount(xml.Length);
-        byte[] rented = ArrayPool<byte>.Shared.Rent(maxBytes);
+        ValidateLimits(opts);
+        if (xml.Length > opts.MaxDocumentBytes)
+            throw new DashException("DASH_DOC_TOO_LARGE", string.Create(CultureInfo.InvariantCulture, $"MPD document exceeds MaxDocumentBytes ({opts.MaxDocumentBytes})."));
+        int exactBytes = Encoding.UTF8.GetByteCount(xml);
+        if (exactBytes > opts.MaxDocumentBytes)
+            throw new DashException("DASH_DOC_TOO_LARGE", string.Create(CultureInfo.InvariantCulture, $"MPD document exceeds MaxDocumentBytes ({opts.MaxDocumentBytes})."));
+        byte[] rented = ArrayPool<byte>.Shared.Rent(Math.Max(1, exactBytes));
         try
         {
             if (Utf8.FromUtf16(xml.AsSpan(), rented, out _, out int len, replaceInvalidSequences: false) != OperationStatus.Done)
@@ -305,7 +310,7 @@ public static class DashMpdReader
                 case "initialization": st.Initialization = a.Value; break;
                 case "availabilityTimeOffset":
                     if (!XmlScalar.TryParseExactDecimal(a.Value.AsSpan().Trim(), allowExponent: true, out decimal ato) || ato < 0)
-                        throw new DashException("DASH_INVALID_ATTR", $"Invalid availabilityTimeOffset '{a.Value}'.");
+                        throw new DashException("DASH_INVALID_ATTR", "Invalid availabilityTimeOffset attribute value.");
                     st.AvailabilityTimeOffset = ato;
                     break;
                 case "availabilityTimeComplete": st.AvailabilityTimeComplete = ParseOptionalBool(a.Value); break;
@@ -507,7 +512,7 @@ public static class DashMpdReader
     private static long ParseLong(string value, string attrName)
     {
         if (!long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long result))
-            throw new DashException("DASH_INVALID_ATTR", $"Invalid integer value '{value}' for attribute '{attrName}'.");
+            throw new DashException("DASH_INVALID_ATTR", $"Invalid integer value for attribute '{attrName}'.");
         return result;
     }
 
@@ -515,14 +520,14 @@ public static class DashMpdReader
     {
         if (string.Equals(value, "true", StringComparison.OrdinalIgnoreCase) || string.Equals(value, "1", StringComparison.Ordinal)) return true;
         if (string.Equals(value, "false", StringComparison.OrdinalIgnoreCase) || string.Equals(value, "0", StringComparison.Ordinal)) return false;
-        throw new DashException("DASH_INVALID_ATTR", $"Invalid boolean attribute value '{value}'.");
+        throw new DashException("DASH_INVALID_ATTR", "Invalid boolean attribute value.");
     }
 
     internal static DashDuration ParseNonNegativeDuration(string value, string attrName)
     {
         DashDuration duration = DashDuration.Parse(value);
         if (duration.IsNegative)
-            throw new DashException("DASH_INVALID_DURATION", $"Duration attribute '{attrName}' cannot be negative ('{value}').");
+            throw new DashException("DASH_INVALID_DURATION", $"Duration attribute '{attrName}' cannot be negative.");
         return duration;
     }
 
@@ -541,7 +546,7 @@ public static class DashMpdReader
     private static DateTimeOffset ParseDateTimeOffset(string value, string attrName)
     {
         if (!TryParseTimestampUtc(value.AsSpan(), out DateTimeOffset dto))
-            throw new DashException("DASH_INVALID_ATTR", $"Invalid ISO 8601 timestamp '{value}' for attribute '{attrName}'.");
+            throw new DashException("DASH_INVALID_ATTR", $"Invalid ISO 8601 timestamp for attribute '{attrName}'.");
         return dto;
     }
 

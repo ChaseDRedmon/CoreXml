@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using CoreXml.Internal;
 using CoreXml.Packaging.Zip;
 using System.Text;
@@ -8,23 +9,12 @@ namespace CoreXml.TaxFiling;
 internal static class TaxAttrHelper
 {
     internal static ReadOnlySpan<byte> Find(
-        ReadOnlySpan<byte> attrArena,
-        ReadOnlySpan<StreamingAttributeSlot> attrs,
+        Utf8XmlStartTag startTag,
         ReadOnlySpan<byte> localName,
         out bool found)
     {
-        for (int i = 0; i < attrs.Length; i++)
-        {
-            StreamingAttributeSlot slot = attrs[i];
-            if (slot.NsLength == 0 && attrArena.Slice(slot.LocalStart, slot.LocalLength).SequenceEqual(localName))
-            {
-                found = true;
-                return attrArena.Slice(slot.ValueStart, slot.ValueLength);
-            }
-        }
-
-        found = false;
-        return default;
+        found = startTag.TryGetAttributeValue([], localName, out ReadOnlySpan<byte> value);
+        return value;
     }
 
     internal static bool IsEqual(ReadOnlySpan<byte> left, ReadOnlySpan<byte> right) => left.SequenceEqual(right);
@@ -40,6 +30,7 @@ internal static class TaxAttrHelper
         ArgumentNullException.ThrowIfNull(xml);
         TaxFilingValidationOptions effective = options ?? new TaxFilingValidationOptions();
         effective.Validate();
+        effective.CancellationToken.ThrowIfCancellationRequested();
         if (xml.Length > effective.MaxDocumentBytes)
         {
             utf8 = [];
@@ -61,13 +52,13 @@ internal static class TaxAttrHelper
             errorResult = null;
             return true;
         }
-        catch (EncoderFallbackException ex)
+        catch (EncoderFallbackException)
         {
             utf8 = [];
             errorResult = new TaxFilingValidationResult(
                 format,
                 schemaVersion,
-                [new TaxFilingDiagnostic("XML-SYNTAX", TaxDiagnosticSeverity.Error, 0, 0, "/", ex.Message)],
+                [new TaxFilingDiagnostic("XML-SYNTAX", TaxDiagnosticSeverity.Error, 0, 0, "/", "XML input contains invalid UTF-16 surrogate code units.")],
                 bytesProcessed: 0,
                 elementsProcessed: 0,
                 recordCount: 0,
@@ -163,14 +154,13 @@ internal sealed class OecdExchangeHandler : IStreamingTaxHandler
     };
 
     public void OnStartElement(
-        ReadOnlySpan<byte> namespaceUri,
-        ReadOnlySpan<byte> localName,
+        Utf8XmlStartTag startTag,
         int depth,
         long byteOffset,
-        ReadOnlySpan<byte> attrArena,
-        ReadOnlySpan<StreamingAttributeSlot> attributes,
         out bool skipSubtree)
     {
+        ReadOnlySpan<byte> namespaceUri = startTag.ElementNamespaceUriUtf8;
+        ReadOnlySpan<byte> localName = startTag.ElementLocalNameUtf8;
         skipSubtree = false;
         _currentLeaf = LeafField.None;
         _sawLeafText = false;
@@ -178,7 +168,7 @@ internal sealed class OecdExchangeHandler : IStreamingTaxHandler
         if (depth == 1)
         {
             _rootSeen = true;
-            ReadOnlySpan<byte> versionSpan = TaxAttrHelper.Find(attrArena, attributes, "version"u8, out bool hasVersion);
+            ReadOnlySpan<byte> versionSpan = TaxAttrHelper.Find(startTag, "version"u8, out bool hasVersion);
             if (hasVersion)
                 SchemaVersion = Encoding.UTF8.GetString(versionSpan);
 
@@ -189,7 +179,7 @@ internal sealed class OecdExchangeHandler : IStreamingTaxHandler
                 (_format == TaxFilingFormat.Cbc20 && hasVersion && versionSpan.StartsWith("1."u8)))
             {
                 _diag.Add($"{CodePrefix}-LEGACY-VERSION", TaxDiagnosticSeverity.Error, byteOffset, depth, "/",
-                    $"Legacy {_format} namespace or version '{SchemaVersion}' is explicitly rejected.");
+                    $"Legacy {_format} namespace or version is explicitly rejected.");
                 _rootRejected = true;
                 skipSubtree = true;
                 return;
@@ -207,7 +197,7 @@ internal sealed class OecdExchangeHandler : IStreamingTaxHandler
             if (!hasVersion || !versionSpan.StartsWith(_requiredVersionPrefix.Span))
             {
                 _diag.Add($"{CodePrefix}-VERSION", TaxDiagnosticSeverity.Error, byteOffset, depth, "/@version",
-                    $"Invalid or missing version attribute '{SchemaVersion}' for {_format}.");
+                    $"Invalid or missing version attribute for {_format}.");
             }
 
             return;
@@ -321,7 +311,7 @@ internal sealed class OecdExchangeHandler : IStreamingTaxHandler
 
             if (localName.SequenceEqual("AccountBalance"u8))
             {
-                ReadOnlySpan<byte> ccy = TaxAttrHelper.Find(attrArena, attributes, "currCode"u8, out bool hasCcy);
+                ReadOnlySpan<byte> ccy = TaxAttrHelper.Find(startTag, "currCode"u8, out bool hasCcy);
                 _hasBalanceCurrency = hasCcy && StreamingTaxScanner.IsAsciiUpperLetters(ccy, 3);
                 if (!_hasBalanceCurrency)
                 {
@@ -334,7 +324,7 @@ internal sealed class OecdExchangeHandler : IStreamingTaxHandler
 
             if (localName.SequenceEqual("PaymentAmnt"u8))
             {
-                ReadOnlySpan<byte> ccy = TaxAttrHelper.Find(attrArena, attributes, "currCode"u8, out bool hasCcy);
+                ReadOnlySpan<byte> ccy = TaxAttrHelper.Find(startTag, "currCode"u8, out bool hasCcy);
                 _hasPaymentCurrency = hasCcy && StreamingTaxScanner.IsAsciiUpperLetters(ccy, 3);
                 if (!_hasPaymentCurrency)
                 {
@@ -604,14 +594,13 @@ internal sealed class Saft20Handler : IStreamingTaxHandler
     }
 
     public void OnStartElement(
-        ReadOnlySpan<byte> namespaceUri,
-        ReadOnlySpan<byte> localName,
+        Utf8XmlStartTag startTag,
         int depth,
         long byteOffset,
-        ReadOnlySpan<byte> attrArena,
-        ReadOnlySpan<StreamingAttributeSlot> attributes,
         out bool skipSubtree)
     {
+        ReadOnlySpan<byte> namespaceUri = startTag.ElementNamespaceUriUtf8;
+        ReadOnlySpan<byte> localName = startTag.ElementLocalNameUtf8;
         skipSubtree = false;
         _currentLeaf = LeafField.None;
         _sawLeafText = false;
@@ -784,7 +773,7 @@ internal sealed class Saft20Handler : IStreamingTaxHandler
                 SchemaVersion = Encoding.UTF8.GetString(trimmed);
                 if (!trimmed.SequenceEqual("2.00"u8) && !trimmed.SequenceEqual("2.0"u8))
                 {
-                    _diag.Add("SAFT-VERSION", TaxDiagnosticSeverity.Error, byteOffset, depth, "/Header/AuditFileVersion", $"Expected SAF-T version 2.00, got '{SchemaVersion}'.");
+                    _diag.Add("SAFT-VERSION", TaxDiagnosticSeverity.Error, byteOffset, depth, "/Header/AuditFileVersion", "Expected SAF-T version 2.00.");
                 }
 
                 break;
@@ -971,14 +960,13 @@ internal sealed class IrsMefManifestHandler : IStreamingTaxHandler
     }
 
     public void OnStartElement(
-        ReadOnlySpan<byte> namespaceUri,
-        ReadOnlySpan<byte> localName,
+        Utf8XmlStartTag startTag,
         int depth,
         long byteOffset,
-        ReadOnlySpan<byte> attrArena,
-        ReadOnlySpan<StreamingAttributeSlot> attributes,
         out bool skipSubtree)
     {
+        ReadOnlySpan<byte> namespaceUri = startTag.ElementNamespaceUriUtf8;
+        ReadOnlySpan<byte> localName = startTag.ElementLocalNameUtf8;
         skipSubtree = false;
         _currentLeaf = LeafField.None;
         _sawLeafText = false;
@@ -1112,7 +1100,7 @@ internal sealed class IrsMefManifestHandler : IStreamingTaxHandler
 
 internal sealed class WellFormedOnlyHandler : IStreamingTaxHandler
 {
-    public void OnStartElement(ReadOnlySpan<byte> namespaceUri, ReadOnlySpan<byte> localName, int depth, long byteOffset, ReadOnlySpan<byte> attrArena, ReadOnlySpan<StreamingAttributeSlot> attributes, out bool skipSubtree)
+    public void OnStartElement(Utf8XmlStartTag startTag, int depth, long byteOffset, out bool skipSubtree)
     {
         skipSubtree = false;
     }
@@ -1322,14 +1310,16 @@ public static class IrsMefValidator
         int entryCount = 0;
         string? submissionId = null;
         long recordCount = 0;
+        XmlZipPackageReader? reader = null;
+        StackBuffer4096<byte> attachmentSinkStorage = default;
+        Span<byte> attachmentSink = attachmentSinkStorage.AsSpan();
 
         try
         {
-            using XmlZipPackageReader reader = XmlZipPackageReader.Open(zipStream, limits, leaveOpen);
+            effective.CancellationToken.ThrowIfCancellationRequested();
+            reader = XmlZipPackageReader.Open(zipStream, limits, leaveOpen);
             entryCount = reader.Entries.Count;
             bool manifestFound = false;
-            StackBuffer4096<byte> attachmentSinkStorage = default;
-            Span<byte> attachmentSink = attachmentSinkStorage.AsSpan();
 
             for (int i = 0; i < reader.Entries.Count; i++)
             {
@@ -1337,7 +1327,7 @@ public static class IrsMefValidator
                 XmlZipEntryInfo entry = reader.Entries[i];
                 if (!IsSafeArchivePath(entry.NormalizedPath))
                 {
-                    diag.Add("MEF-ZIP-PATH", TaxDiagnosticSeverity.Error, entry.LocalHeaderOffset, 0, entry.NormalizedPath, "ZIP entry path contains prohibited characters or traversal segments.");
+                    diag.Add("MEF-ZIP-PATH", TaxDiagnosticSeverity.Error, entry.LocalHeaderOffset, 0, "/", "ZIP entry path contains prohibited characters or traversal segments.");
                     continue;
                 }
 
@@ -1382,7 +1372,15 @@ public static class IrsMefValidator
         }
         catch (XmlZipPackageException ex)
         {
-            diag.Add($"MEF-ZIP-{ex.FailureKind}", TaxDiagnosticSeverity.Error, 0, 0, ex.EntryPath ?? "/", ex.Message);
+            diag.Add($"MEF-ZIP-{ex.FailureKind}", TaxDiagnosticSeverity.Error, 0, 0, "/", "IRS MeF submission ZIP package failed validation.");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(attachmentSink);
+            if (reader is not null)
+                reader.Dispose();
+            else if (!leaveOpen)
+                zipStream.Dispose();
         }
 
         return new TaxFilingValidationResult(

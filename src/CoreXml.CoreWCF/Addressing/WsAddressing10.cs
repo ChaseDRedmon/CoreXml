@@ -824,58 +824,78 @@ namespace CoreXml.CoreWCF
             ArgumentNullException.ThrowIfNull(headers);
             ArgumentNullException.ThrowIfNull(addressing);
 
-            if (!string.IsNullOrWhiteSpace(addressing.Action))
-            {
-                headers.Action = addressing.Action;
-            }
-            if (!string.IsNullOrWhiteSpace(addressing.To))
-            {
-                headers.To = new Uri(addressing.To, UriKind.Absolute);
-            }
-            if (!string.IsNullOrWhiteSpace(addressing.MessageId))
-            {
-                headers.MessageId = new UniqueId(addressing.MessageId);
-            }
+            // Pre-validate and materialize all values and headers before mutating caller's MessageHeaders.
+            string? action = !string.IsNullOrWhiteSpace(addressing.Action) ? addressing.Action : null;
+            Uri? toUri = !string.IsNullOrWhiteSpace(addressing.To) ? new Uri(addressing.To, UriKind.Absolute) : null;
+            UniqueId? messageId = !string.IsNullOrWhiteSpace(addressing.MessageId) ? new UniqueId(addressing.MessageId) : null;
 
-            bool setPrimaryRelatesTo = false;
+            UniqueId? primaryRelatesTo = null;
+            List<MessageHeader>? stagedHeaders = null;
             for (int i = 0; i < addressing.RelatesTo.Count; i++)
             {
                 WsAddressingRelatesTo rel = addressing.RelatesTo[i];
-                if (!setPrimaryRelatesTo &&
+                if (primaryRelatesTo is null &&
                     string.Equals(rel.RelationshipType, WsAddressing10.ReplyRelationshipUri, StringComparison.Ordinal))
                 {
-                    headers.RelatesTo = new UniqueId(rel.Uri);
-                    setPrimaryRelatesTo = true;
+                    primaryRelatesTo = new UniqueId(rel.Uri);
                 }
                 else
                 {
-                    headers.Add(new WsAddressingRelatesToMessageHeader(rel));
+                    stagedHeaders ??= [];
+                    stagedHeaders.Add(new WsAddressingRelatesToMessageHeader(rel));
                 }
             }
 
-            if (addressing.ReplyTo != null)
-            {
-                RemoveWsaHeader(headers, WsAddressing10.ReplyToElementName);
-                headers.Add(new WsAddressingEprMessageHeader(WsAddressing10.ReplyToElementName, addressing.ReplyTo));
-            }
-            if (addressing.FaultTo != null)
-            {
-                RemoveWsaHeader(headers, WsAddressing10.FaultToElementName);
-                headers.Add(new WsAddressingEprMessageHeader(WsAddressing10.FaultToElementName, addressing.FaultTo));
-            }
-            if (addressing.From != null)
-            {
-                RemoveWsaHeader(headers, WsAddressing10.FromElementName);
-                headers.Add(new WsAddressingEprMessageHeader(WsAddressing10.FromElementName, addressing.From));
-            }
+            WsAddressingEprMessageHeader? replyToHeader = addressing.ReplyTo != null
+                ? new WsAddressingEprMessageHeader(WsAddressing10.ReplyToElementName, addressing.ReplyTo)
+                : null;
+            WsAddressingEprMessageHeader? faultToHeader = addressing.FaultTo != null
+                ? new WsAddressingEprMessageHeader(WsAddressing10.FaultToElementName, addressing.FaultTo)
+                : null;
+            WsAddressingEprMessageHeader? fromHeader = addressing.From != null
+                ? new WsAddressingEprMessageHeader(WsAddressing10.FromElementName, addressing.From)
+                : null;
 
             for (int i = 0; i < addressing.ReferenceParameters.Count; i++)
             {
                 XmlElement param = addressing.ReferenceParameters[i];
                 if (param != null)
                 {
-                    headers.Add(new WsAddressingReferenceParameterHeader(param));
+                    stagedHeaders ??= [];
+                    stagedHeaders.Add(new WsAddressingReferenceParameterHeader(param));
                 }
+            }
+
+            // All inputs validated cleanly; commit mutations now.
+            if (action is not null)
+                headers.Action = action;
+            if (toUri is not null)
+                headers.To = toUri;
+            if (messageId is not null)
+                headers.MessageId = messageId;
+            if (primaryRelatesTo is not null)
+                headers.RelatesTo = primaryRelatesTo;
+
+            if (replyToHeader is not null)
+            {
+                RemoveWsaHeader(headers, WsAddressing10.ReplyToElementName);
+                headers.Add(replyToHeader);
+            }
+            if (faultToHeader is not null)
+            {
+                RemoveWsaHeader(headers, WsAddressing10.FaultToElementName);
+                headers.Add(faultToHeader);
+            }
+            if (fromHeader is not null)
+            {
+                RemoveWsaHeader(headers, WsAddressing10.FromElementName);
+                headers.Add(fromHeader);
+            }
+
+            if (stagedHeaders is not null)
+            {
+                for (int i = 0; i < stagedHeaders.Count; i++)
+                    headers.Add(stagedHeaders[i]);
             }
         }
 

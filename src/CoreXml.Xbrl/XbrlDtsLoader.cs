@@ -204,7 +204,7 @@ public static class XbrlDtsLoader
             throw new XbrlException(
                 XbrlFailureKind.RemoteReferenceProhibited,
                 "CXML_XBRL_REMOTE_REF",
-                $"Unmapped remote taxonomy reference '{rawUri}' is prohibited (zero network I/O).");
+                "Unmapped remote taxonomy reference is prohibited (zero network I/O).");
         }
 
         // Resolve relative references against the referring document's package path (or defaultBaseDir for entry points).
@@ -217,7 +217,7 @@ public static class XbrlDtsLoader
         throw new XbrlException(
             XbrlFailureKind.InvalidTaxonomy,
             "CXML_XBRL_REF_NOT_FOUND",
-            $"Taxonomy reference '{rawUri}' (resolved '{candidate}') was not found inside package.");
+            "Taxonomy reference was not found inside package.");
     }
 
     private static (string ResolvedKey, ReadOnlyMemory<byte> Bytes) ResolveFromCatalogResolver(
@@ -228,7 +228,17 @@ public static class XbrlDtsLoader
         if (XbrlGuards.HasControlCharacters(rawUri))
             throw new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_CTRL_CHAR", "Reference URI contains control characters.");
 
-        CatalogResolutionStatus status = resolver.ResolveUriOrSystemBytes(rawUri, out ReadOnlyMemory<byte> bytes, out string? resolvedUri);
+        CatalogResolutionStatus status = default;
+        ReadOnlyMemory<byte> bytes = default;
+        string? resolvedUri = null;
+        try
+        {
+            status = resolver.ResolveUriOrSystemBytes(rawUri, out bytes, out resolvedUri);
+        }
+        catch (XmlCatalogException)
+        {
+            XbrlGuards.ThrowScrubbed(XbrlFailureKind.InvalidTaxonomy, "CXML_XBRL_CATALOG_ERROR", "Taxonomy catalog resolution failed.");
+        }
         if (status == CatalogResolutionStatus.Resolved)
             return (resolvedUri ?? rawUri, bytes);
 
@@ -237,7 +247,7 @@ public static class XbrlDtsLoader
             throw new XbrlException(
                 XbrlFailureKind.InvalidTaxonomy,
                 "CXML_XBRL_REF_NOT_FOUND",
-                $"Catalog-mapped taxonomy reference '{rawUri}' was not found.");
+                "Catalog-mapped taxonomy reference was not found.");
         }
 
         if (XbrlGuards.IsRemoteOrUncUri(rawUri))
@@ -245,13 +255,20 @@ public static class XbrlDtsLoader
             throw new XbrlException(
                 XbrlFailureKind.RemoteReferenceProhibited,
                 "CXML_XBRL_REMOTE_REF",
-                $"Unmapped remote taxonomy reference '{rawUri}' is prohibited (zero network I/O).");
+                "Unmapped remote taxonomy reference is prohibited (zero network I/O).");
         }
 
         if (baseUri is not null)
         {
             string combined = XbrlGuards.NormalizeRelativePackagePath(rawUri, XbrlGuards.GetDirectoryName(baseUri));
-            status = resolver.ResolveUriOrSystemBytes(combined, out bytes, out resolvedUri);
+            try
+            {
+                status = resolver.ResolveUriOrSystemBytes(combined, out bytes, out resolvedUri);
+            }
+            catch (XmlCatalogException)
+            {
+                XbrlGuards.ThrowScrubbed(XbrlFailureKind.InvalidTaxonomy, "CXML_XBRL_CATALOG_ERROR", "Taxonomy catalog resolution failed.");
+            }
             if (status == CatalogResolutionStatus.Resolved)
                 return (resolvedUri ?? combined, bytes);
             if (status == CatalogResolutionStatus.MappedNotFound)
@@ -259,23 +276,23 @@ public static class XbrlDtsLoader
                 throw new XbrlException(
                     XbrlFailureKind.InvalidTaxonomy,
                     "CXML_XBRL_REF_NOT_FOUND",
-                    $"Catalog-mapped taxonomy reference '{rawUri}' (resolved '{combined}') was not found.");
+                    "Catalog-mapped taxonomy reference was not found.");
             }
             try
             {
                 ReadOnlyMemory<byte> direct = resolver.ResolveResource(combined);
                 return (combined, direct);
             }
-            catch (XmlCatalogException ex)
+            catch (XmlCatalogException)
             {
-                throw new XbrlException(XbrlFailureKind.InvalidTaxonomy, "CXML_XBRL_REF_NOT_FOUND", $"Taxonomy reference '{rawUri}' could not be resolved: {ex.Message}", ex);
+                XbrlGuards.ThrowScrubbed(XbrlFailureKind.InvalidTaxonomy, "CXML_XBRL_REF_NOT_FOUND", "Taxonomy reference could not be resolved from catalog.");
             }
         }
 
         throw new XbrlException(
             XbrlFailureKind.InvalidTaxonomy,
             "CXML_XBRL_REF_NOT_FOUND",
-            $"Taxonomy reference '{rawUri}' could not be resolved from catalog.");
+            "Taxonomy reference could not be resolved from catalog.");
     }
 
     private static XbrlDts LoadCore(
@@ -361,14 +378,14 @@ public static class XbrlDtsLoader
                      string.Equals(root.LocalName, "linkbase", StringComparison.Ordinal))
             {
                 linkbasePayloads.Add((resolvedKey, ownedBytes));
-                ParseLinkbase(doc, resolvedKey, extendedLinks, rawArcs, allResolvedArcs, ref nextGlobalOrder);
+                ParseLinkbase(doc, resolvedKey, limits, extendedLinks, rawArcs, allResolvedArcs, ref nextGlobalOrder);
             }
             else
             {
                 throw new XbrlException(
                     XbrlFailureKind.InvalidTaxonomy,
                     "CXML_XBRL_UNSUPPORTED_DOC",
-                    $"Unsupported DTS document root '{{{root.NamespaceUri}}}{root.LocalName}' in '{resolvedKey}'.");
+                    "Unsupported DTS document root element.");
             }
         }
 
@@ -382,7 +399,25 @@ public static class XbrlDtsLoader
                 dictResolver.Add(kv.Key, kv.Value);
             foreach (KeyValuePair<string, byte[]> kv in schemaByNamespace!)
                 dictResolver.Add(schemaLocation: null, kv.Value, kv.Key);
-            compiledSchema = schemaSet.Compile(new XmlSchemaCompilationOptions { Resolver = dictResolver });
+
+            int clampedDepth = Math.Min(limits.MaxDepth, 1024);
+            var compileOptions = new XmlSchemaCompilationOptions
+            {
+                Resolver = dictResolver,
+                MaxSchemaDocuments = limits.MaxDtsDocuments,
+                MaxSchemaBytes = limits.MaxTotalBytes,
+                MaxIncludeDepth = clampedDepth,
+                MaxCompilationDepth = clampedDepth,
+            };
+
+            try
+            {
+                compiledSchema = schemaSet.Compile(compileOptions);
+            }
+            catch (XmlSchemaException)
+            {
+                XbrlGuards.ThrowScrubbed(XbrlFailureKind.InvalidTaxonomy, "CXML_XBRL_SCHEMA_ERROR", "Taxonomy XSD schema compilation failed.");
+            }
         }
 
         return new XbrlDts(entryPointUris, loadedDocs, concepts, linkbaseRefs, extendedLinks, rawArcs, effectiveArcs, effectiveDefinitionArcs, linkbasePayloads, compiledSchema);
@@ -457,7 +492,7 @@ public static class XbrlDtsLoader
                             throw new XbrlException(
                                 XbrlFailureKind.DuplicateDefinition,
                                 "CXML_XBRL_DUP_CONCEPT",
-                                $"Duplicate concept declaration '{{{expanded.Namespace}}}{expanded.Name}'.");
+                                "Duplicate taxonomy concept declaration.");
                         }
                     }
                 }
@@ -497,6 +532,7 @@ public static class XbrlDtsLoader
     private static void ParseLinkbase(
         XmlDocument doc,
         string currentUri,
+        XbrlLimits limits,
         List<XLinkExtendedLink> extendedLinks,
         List<XLinkArc> rawArcs,
         List<ResolvedArcEntry> resolvedEntries,
@@ -505,10 +541,21 @@ public static class XbrlDtsLoader
         var linkOptions = new XmlLinkOptions
         {
             BaseUri = currentUri,
+            AllowExternalLinks = false,
+            MaxLinkDepth = limits.MaxDepth,
+            MaxExpandedLinks = Math.Max(limits.MaxFacts, 10_000),
             IsArcProhibited = static arc => string.Equals(arc.Use, "prohibited", StringComparison.Ordinal),
         };
 
-        XLinkGraph graph = XLinkGraph.Parse(doc, linkOptions);
+        XLinkGraph graph = null!;
+        try
+        {
+            graph = XLinkGraph.Parse(doc, linkOptions);
+        }
+        catch (XmlLinkingException)
+        {
+            XbrlGuards.ThrowScrubbed(XbrlFailureKind.InvalidTaxonomy, "CXML_XBRL_LINKBASE_ERROR", "Taxonomy linkbase XLink parsing failed.");
+        }
 
         // Capture extended-link local name plus XDT attributes (contextElement, closed) per document-order extended link/arc.
         var extLocalNames = new List<string>(graph.ExtendedLinks.Count);

@@ -1226,30 +1226,32 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
         return op;
     }
 
-    private static bool HasNamespace(Compilation compilation, params string[] parts)
+    private static bool HasNamespace(Compilation compilation, string part0, string part1)
     {
-        INamespaceSymbol current = compilation.GlobalNamespace;
-        foreach (string part in parts)
+        INamespaceSymbol? current = TryGetChildNamespace(compilation.GlobalNamespace, part0);
+        return current is not null && TryGetChildNamespace(current, part1) is not null;
+    }
+
+    private static bool HasNamespace(Compilation compilation, string part0, string part1, string part2)
+    {
+        INamespaceSymbol? current = TryGetChildNamespace(compilation.GlobalNamespace, part0);
+        if (current is null)
+            return false;
+        current = TryGetChildNamespace(current, part1);
+        return current is not null && TryGetChildNamespace(current, part2) is not null;
+    }
+
+    private static INamespaceSymbol? TryGetChildNamespace(INamespaceSymbol parent, string name)
+    {
+        foreach (INamespaceSymbol child in parent.GetNamespaceMembers())
         {
-            INamespaceSymbol? next = null;
-            foreach (INamespaceSymbol child in current.GetNamespaceMembers())
+            if (string.Equals(child.Name, name, StringComparison.Ordinal))
             {
-                if (string.Equals(child.Name, part, StringComparison.Ordinal))
-                {
-                    next = child;
-                    break;
-                }
+                return child;
             }
-
-            if (next is null)
-            {
-                return false;
-            }
-
-            current = next;
         }
 
-        return true;
+        return null;
     }
 
     private static void AnalyzeCryptoPlaintextBuffers(

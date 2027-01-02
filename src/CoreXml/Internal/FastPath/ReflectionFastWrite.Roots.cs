@@ -32,6 +32,7 @@ internal static partial class ReflectionFastWrite
         internal readonly bool HasDictionaries;
         internal readonly bool HasTextProp;
         internal readonly bool AllAutoProperties;
+        internal readonly bool HasRequiredAttributesWithCustomGetter;
         internal readonly bool HasPolymorphismInGraph;
         internal readonly bool IsCyclicGraph;
         internal readonly bool HasDiscriminatorCaseInsensitiveCollision;
@@ -63,7 +64,8 @@ internal static partial class ReflectionFastWrite
             bool hasNonNullableStructProperty = false,
             bool hasPolymorphismInGraph = false,
             bool isCyclicGraph = false,
-            bool hasDiscriminatorCaseInsensitiveCollision = false)
+            bool hasDiscriminatorCaseInsensitiveCollision = false,
+            bool hasRequiredAttributesWithCustomGetter = false)
         {
             IsScalar = isScalar;
             ValidForFourthEdition = valid4e;
@@ -78,6 +80,7 @@ internal static partial class ReflectionFastWrite
             HasDictionaries = hasDictionaries;
             HasTextProp = hasTextProp;
             AllAutoProperties = allAutoProperties;
+            HasRequiredAttributesWithCustomGetter = hasRequiredAttributesWithCustomGetter;
             HasPolymorphismInGraph = hasPolymorphismInGraph;
             IsCyclicGraph = isCyclicGraph;
             HasDiscriminatorCaseInsensitiveCollision = hasDiscriminatorCaseInsensitiveCollision;
@@ -146,7 +149,7 @@ internal static partial class ReflectionFastWrite
 
         StackBuffer512<byte> initStorage = default;
         Span<byte> init = initStorage.AsSpan();
-        var sb = new FastUtf8Buffer(init);
+        var sb = new FastUtf8Buffer(init, zeroInitialBufferOnDispose: true);
         try
         {
             if (!TryWriteRootScalarOrCollection(entry!, value, options, ref sb))
@@ -171,7 +174,7 @@ internal static partial class ReflectionFastWrite
 
         StackBuffer512<byte> initStorage = default;
         Span<byte> init = initStorage.AsSpan();
-        var sb = new FastUtf8Buffer(init);
+        var sb = new FastUtf8Buffer(init, zeroInitialBufferOnDispose: true);
         try
         {
             if (!TryWriteRootScalarOrCollection(entry!, value, options, ref sb))
@@ -197,7 +200,7 @@ internal static partial class ReflectionFastWrite
 
         StackBuffer512<byte> initStorage = default;
         Span<byte> init = initStorage.AsSpan();
-        var sb = new FastUtf8Buffer(init);
+        var sb = new FastUtf8Buffer(init, zeroInitialBufferOnDispose: true);
         try
         {
             if (!TryWriteRootScalarOrCollection(entry, value, options, ref sb))
@@ -228,6 +231,7 @@ internal static partial class ReflectionFastWrite
         if (destination is XmlPooledBufferWriter { ZeroBuffersOnDispose: true } pooled)
             pooled.RecordScratchExtent(destSpan.Length);
         var sb = new FastUtf8Buffer(destSpan);
+        bool committed = false;
         try
         {
             if (!TryWriteRootScalarOrCollection(entry!, value, options, ref sb))
@@ -236,11 +240,13 @@ internal static partial class ReflectionFastWrite
                 destination.Advance(sb.Length);
             else
                 sb.CopyTo(destination);
+            committed = true;
             return true;
         }
         finally
         {
-            sb.Dispose();
+            if (committed) sb.Dispose();
+            else sb.AbortAndDispose();
         }
     }
 
@@ -249,7 +255,7 @@ internal static partial class ReflectionFastWrite
         FastRootWriteEntry entry, object? value, XmlSerializerOptions options, IBufferWriter<byte> destination)
     {
         StackBuffer512<byte> fallbackStorage = default;
-        var sb = new FastUtf8Buffer(fallbackStorage.AsSpan());
+        var sb = new FastUtf8Buffer(fallbackStorage.AsSpan(), zeroInitialBufferOnDispose: true);
         try
         {
             if (!TryWriteRootScalarOrCollection(entry, value, options, ref sb))
@@ -779,7 +785,8 @@ internal static partial class ReflectionFastWrite
             hasNonNullableStructProperty: cp.HasNonNullableStructProperty,
             hasPolymorphismInGraph: cp.HasPolymorphismInGraph,
             isCyclicGraph: cp.IsCyclicGraph,
-            hasDiscriminatorCaseInsensitiveCollision: cp.HasDiscriminatorCaseInsensitiveCollision);
+            hasDiscriminatorCaseInsensitiveCollision: cp.HasDiscriminatorCaseInsensitiveCollision,
+            hasRequiredAttributesWithCustomGetter: cp.HasRequiredAttributes && !cp.AllAutoProperties);
     }
 
     [RequiresDynamicCode("Binds closed generic root scalar collection writer.")]

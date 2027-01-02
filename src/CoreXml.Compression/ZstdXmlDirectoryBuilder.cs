@@ -33,6 +33,8 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
     private Memory<byte> _remaining;
     private long _slabBytes;
 
+    internal bool HasRetainedXmlBuffer => _xmlBuffer is not null;
+
     /// <summary>Compresses the wrapper start and end as separate frames, each at most 4 MiB before compression.</summary>
     public ZstdXmlDirectoryBuilder(ReadOnlySpan<byte> header, ReadOnlySpan<byte> footer, ZstdXmlDictionary? dictionary = null)
     {
@@ -81,21 +83,38 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
         ref int slot = ref CollectionsMarshal.GetValueRefOrAddDefault(_index, key, out bool exists);
         if (exists) throw new ArgumentException("Duplicate directory key.", nameof(key));
         slot = _entries.Count;
-        XmlPooledBufferWriter buffer = _xmlBuffer ??= new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true);
+        XmlPooledBufferWriter buffer = _xmlBuffer ??= new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true, maxBytes: DirectoryFrame.Limit);
         buffer.Reset();
+        bool dropBuffer = false;
         try
         {
             XmlSerializer.Serialize(buffer, entry, context);
+            dropBuffer = buffer.WrittenCount > SlabSize;
             _entries.Add(Compress(buffer.WrittenSpan, nameof(entry)));
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
+        {
+            _index.Remove(key);
+            dropBuffer = true;
+            throw new ArgumentOutOfRangeException(nameof(entry), "Serialized entry exceeds maximum directory frame size.");
         }
         catch
         {
             _index.Remove(key);
+            dropBuffer = true;
             throw;
         }
         finally
         {
-            buffer.Reset();
+            if (dropBuffer)
+            {
+                _xmlBuffer?.Dispose();
+                _xmlBuffer = null;
+            }
+            else
+            {
+                _xmlBuffer?.Reset();
+            }
         }
     }
 
@@ -188,9 +207,10 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
 
     private void ReturnScratch()
     {
-        if (_scratch is null) return;
-        CoreXml.Internal.ZeroingArrayPool.Return(_scratch);
+        byte[]? scratch = _scratch;
         _scratch = null;
+        if (scratch is not null)
+            CoreXml.Internal.ZeroingArrayPool.Return(scratch);
     }
 
     /// <summary>Releases the construction codec and scratch buffer. A completed snapshot owns its own resources.</summary>
@@ -200,10 +220,29 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
         _index = null;
         _entries.Clear();
         _remaining = default;
-        _xmlBuffer?.Dispose();
+        XmlPooledBufferWriter? xmlBuffer = _xmlBuffer;
         _xmlBuffer = null;
-        ReturnScratch();
-        _encoder.Dispose();
-        _nativeDictionary?.Dispose();
+        try
+        {
+            xmlBuffer?.Dispose();
+        }
+        finally
+        {
+            try
+            {
+                ReturnScratch();
+            }
+            finally
+            {
+                try
+                {
+                    _encoder.Dispose();
+                }
+                finally
+                {
+                    _nativeDictionary?.Dispose();
+                }
+            }
+        }
     }
 }

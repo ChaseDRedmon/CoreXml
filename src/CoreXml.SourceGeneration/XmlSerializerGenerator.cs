@@ -4,6 +4,7 @@ using CoreXml.Internal;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace CoreXml.SourceGeneration;
 
@@ -45,6 +46,15 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
     private static readonly DiagnosticDescriptor InvalidClosedHierarchy = new("CXMLG007", "Invalid closed hierarchy polymorphism", "Type '{0}' has invalid closed hierarchy polymorphism: {1}", "CoreXml", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor RedundantClosedInference = new("CXMLG008", "Redundant closed hierarchy inference", "Type '{0}' enables InferClosedTypePolymorphism alongside explicit derived-type registrations; explicit registrations replace closed-hierarchy inference", "CoreXml", DiagnosticSeverity.Warning, true);
     private static readonly DiagnosticDescriptor InvalidOpenGenericDerived = new("CXMLG009", "Invalid open generic derived type", "Type '{0}' has an invalid open generic derived type registration: {1}", "CoreXml", DiagnosticSeverity.Error, true);
+    private static readonly DiagnosticDescriptor Tier1FastPathBailout = new(
+        "CXMLG012",
+        "Tier-1 fast-path bailout",
+        "Type '{0}' falls back from Tier-1 generated fast path ({1})",
+        "CoreXml.Performance",
+        DiagnosticSeverity.Info,
+        isEnabledByDefault: false,
+        description: "An [XmlSerializable] root type in Default generation mode is ineligible for one or both generated Tier-1 UTF-8 fast paths (TrySerialize / TryDeserialize) and falls back to the general metadata engine.",
+        helpLinkUri: "https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/analyzers/CXMLG012.md");
     private readonly struct EquatableArray<T> : IEquatable<EquatableArray<T>>, System.Collections.Generic.IEnumerable<T>
         where T : IEquatable<T>
     {
@@ -171,8 +181,9 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         var serializableDiagnostics = serializableResults
             .Where(static r => !r.Diagnostics.IsEmpty)
             .Select(static (r, _) => r.Diagnostics);
-        context.RegisterSourceOutput(serializableDiagnostics.Combine(context.CompilationProvider),
-            static (spc, pair) => ReportDiagnostics(spc, pair.Left, pair.Right));
+        context.RegisterSourceOutput(
+            serializableDiagnostics.Combine(context.CompilationProvider).Combine(context.AnalyzerConfigOptionsProvider),
+            static (spc, triple) => ReportDiagnostics(spc, triple.Left.Left, triple.Left.Right, triple.Right));
 
         var optionsDiagnostics = optionsOnlyResults
             .Where(static r => !r.Diagnostics.IsEmpty)
@@ -181,7 +192,127 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
             static (spc, pair) => ReportDiagnostics(spc, pair.Left, pair.Right));
     }
 
-    private static void ReportDiagnostics(SourceProductionContext spc, EquatableArray<DiagnosticRecord> diagnostics, Compilation compilation)
+    private static bool IsOptInDiagnosticEnabledInCompilation(
+        Compilation compilation,
+        AttributeData[] registrations,
+        SyntaxTree? fallbackTree,
+        string diagnosticId,
+        CancellationToken cancellationToken)
+    {
+        if (compilation.Options.SyntaxTreeOptionsProvider is { } treeOptionsProvider)
+        {
+            for (int i = 0; i < registrations.Length; i++)
+            {
+                SyntaxTree? regTree = registrations[i].ApplicationSyntaxReference?.SyntaxTree;
+                if (regTree is not null &&
+                    treeOptionsProvider.TryGetDiagnosticValue(regTree, diagnosticId, cancellationToken, out ReportDiagnostic regReport) &&
+                    regReport != ReportDiagnostic.Default)
+                {
+                    if (regReport != ReportDiagnostic.Suppress)
+                        return true;
+                }
+            }
+            if (fallbackTree is not null &&
+                treeOptionsProvider.TryGetDiagnosticValue(fallbackTree, diagnosticId, cancellationToken, out ReportDiagnostic fallbackReport) &&
+                fallbackReport != ReportDiagnostic.Default)
+            {
+                if (fallbackReport != ReportDiagnostic.Suppress)
+                    return true;
+            }
+            if (treeOptionsProvider.TryGetGlobalDiagnosticValue(diagnosticId, cancellationToken, out ReportDiagnostic globalReport) &&
+                globalReport != ReportDiagnostic.Default)
+            {
+                return globalReport != ReportDiagnostic.Suppress;
+            }
+        }
+
+        return compilation.Options.SpecificDiagnosticOptions.TryGetValue(diagnosticId, out ReportDiagnostic specific) &&
+            specific is not (ReportDiagnostic.Default or ReportDiagnostic.Suppress);
+    }
+
+    private static bool IsOptInDiagnosticEnabled(
+        Compilation compilation,
+        AnalyzerConfigOptionsProvider? optionsProvider,
+        SyntaxTree? syntaxTree,
+        string diagnosticId,
+        string category)
+    {
+        string idKey = "dotnet_diagnostic." + diagnosticId.ToLowerInvariant() + ".severity";
+        AnalyzerConfigOptions? treeOpts = optionsProvider is not null && syntaxTree is not null
+            ? optionsProvider.GetOptions(syntaxTree)
+            : null;
+
+        // 1. Per-rule explicit override in AnalyzerConfigOptionsProvider (.editorconfig / .globalconfig)
+        if (optionsProvider is not null &&
+            TryReadSeveritySetting(treeOpts, optionsProvider.GlobalOptions, idKey, out bool enabledById))
+        {
+            return enabledById;
+        }
+
+        // 2. Per-rule explicit override in CompilationOptions.SyntaxTreeOptionsProvider
+        if (compilation.Options.SyntaxTreeOptionsProvider is { } treeOptionsProvider)
+        {
+            if (syntaxTree is not null &&
+                treeOptionsProvider.TryGetDiagnosticValue(syntaxTree, diagnosticId, default, out ReportDiagnostic treeReport) &&
+                treeReport != ReportDiagnostic.Default)
+            {
+                return treeReport != ReportDiagnostic.Suppress;
+            }
+            if (treeOptionsProvider.TryGetGlobalDiagnosticValue(diagnosticId, default, out ReportDiagnostic globalReport) &&
+                globalReport != ReportDiagnostic.Default)
+            {
+                return globalReport != ReportDiagnostic.Suppress;
+            }
+        }
+
+        // 3. Per-rule explicit override in CompilationOptions.SpecificDiagnosticOptions
+        if (compilation.Options.SpecificDiagnosticOptions.TryGetValue(diagnosticId, out ReportDiagnostic specific) &&
+            specific != ReportDiagnostic.Default)
+        {
+            return specific != ReportDiagnostic.Suppress;
+        }
+
+        // 4. Category and global analyzer severity fallbacks in AnalyzerConfigOptionsProvider
+        if (optionsProvider is not null)
+        {
+            if (TryReadSeveritySetting(treeOpts, optionsProvider.GlobalOptions, "dotnet_analyzer_diagnostic.category-" + category.ToLowerInvariant() + ".severity", out bool enabledByCategory))
+                return enabledByCategory;
+            if (TryReadSeveritySetting(treeOpts, optionsProvider.GlobalOptions, "dotnet_analyzer_diagnostic.severity", out bool enabledGlobal))
+                return enabledGlobal;
+        }
+
+        return false;
+
+        static bool TryReadSeveritySetting(AnalyzerConfigOptions? primary, AnalyzerConfigOptions fallback, string key, out bool enabled)
+        {
+            if ((primary is not null && primary.TryGetValue(key, out string? raw)) ||
+                fallback.TryGetValue(key, out raw))
+            {
+                string trimmed = raw.Trim();
+                if (trimmed.Equals("none", StringComparison.OrdinalIgnoreCase) ||
+                    trimmed.Equals("suppress", StringComparison.OrdinalIgnoreCase) ||
+                    trimmed.Equals("default", StringComparison.OrdinalIgnoreCase))
+                {
+                    enabled = false;
+                    return true;
+                }
+                if (trimmed.Equals("silent", StringComparison.OrdinalIgnoreCase) ||
+                    trimmed.Equals("hidden", StringComparison.OrdinalIgnoreCase) ||
+                    trimmed.Equals("suggestion", StringComparison.OrdinalIgnoreCase) ||
+                    trimmed.Equals("info", StringComparison.OrdinalIgnoreCase) ||
+                    trimmed.Equals("warning", StringComparison.OrdinalIgnoreCase) ||
+                    trimmed.Equals("error", StringComparison.OrdinalIgnoreCase))
+                {
+                    enabled = true;
+                    return true;
+                }
+            }
+            enabled = false;
+            return false;
+        }
+    }
+
+    private static void ReportDiagnostics(SourceProductionContext spc, EquatableArray<DiagnosticRecord> diagnostics, Compilation compilation, AnalyzerConfigOptionsProvider? optionsProvider = null)
     {
         IReadOnlyList<SyntaxTree>? trees = null;
         foreach (var d in diagnostics)
@@ -199,6 +330,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 "CXMLG009" => InvalidOpenGenericDerived,
                 "CXMLG010" => InvalidEnumWireName,
                 "CXMLG011" => AmbiguousChoice,
+                "CXMLG012" => Tier1FastPathBailout,
                 _ => InvalidContext
             };
             Location loc;
@@ -219,6 +351,11 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
             else
             {
                 loc = Location.None;
+            }
+            if (!descriptor.IsEnabledByDefault &&
+                !IsOptInDiagnosticEnabled(compilation, optionsProvider, loc.SourceTree, descriptor.Id, descriptor.Category))
+            {
+                continue;
             }
             spc.ReportDiagnostic(d.Arg1 is null
                 ? Diagnostic.Create(descriptor, loc, d.Arg0)
@@ -553,26 +690,55 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
             }
         }
         bool providerShadowed = module.ContainingAssembly.GetTypeByMetadataName("System.Globalization.CultureInfo") is not null;
+        bool collectBailoutDiagnostics = IsOptInDiagnosticEnabledInCompilation(compilation, registrations, declaration.SyntaxTree, Tier1FastPathBailout.Id, cancellationToken);
         var polyPlans = BuildPolymorphicPlanMap(coreAssembly, module, compilation, fastCandidateModels, structuralRequests, contextInferClosed);
         var unionPlans = BuildUnionPlanMap(coreAssembly, module, fastCandidateModels, structuralRequests);
-        var readModels = ComputeReadSupportedModels(coreAssembly, module, fastCandidateModels, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType: type, polyPlans: polyPlans, unionPlans: unionPlans);
+        Dictionary<INamedTypeSymbol, string>? readBailoutReasons = collectBailoutDiagnostics
+            ? [with(SymbolEqualityComparer.Default)]
+            : null;
+        Dictionary<INamedTypeSymbol, string>? writeBailoutReasons = collectBailoutDiagnostics
+            ? [with(SymbolEqualityComparer.Default)]
+            : null;
+        var readModels = ComputeReadSupportedModels(coreAssembly, module, fastCandidateModels, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType: type, polyPlans: polyPlans, unionPlans: unionPlans, bailoutReasons: readBailoutReasons);
         HashSet<INamedTypeSymbol> cyclicWriteModels;
         List<INamedTypeSymbol> writeModels;
         if (providerShadowed)
         {
             writeModels = [];
             cyclicWriteModels = [with(SymbolEqualityComparer.Default)];
+            if (writeBailoutReasons is not null)
+            {
+                foreach (var m in fastCandidateModels)
+                    writeBailoutReasons[m] = "assembly defines System.Globalization.CultureInfo, shadowing the culture provider required by fast writers";
+            }
         }
         else
         {
-            writeModels = ComputeWriteSupportedModels(coreAssembly, module, fastCandidateModels, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType: type, polyPlans: polyPlans, unionPlans: unionPlans, cyclicWriteModels: out cyclicWriteModels);
+            writeModels = ComputeWriteSupportedModels(coreAssembly, module, fastCandidateModels, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType: type, polyPlans: polyPlans, unionPlans: unionPlans, cyclicWriteModels: out cyclicWriteModels, bailoutReasons: writeBailoutReasons);
         }
+        readModels = FilterAnnotatedGenericFastModels(coreAssembly, module, readModels, polyPlans, unionPlans, readBailoutReasons);
+        writeModels = FilterAnnotatedGenericFastModels(coreAssembly, module, writeModels, polyPlans, unionPlans, writeBailoutReasons);
+        readModels = FilterLeafConverterFastModels(coreAssembly, module, binding, readModels, isRead: true, contextPreserveInitOnly, contextPropertyNamingPolicy, polyPlans, unionPlans, readBailoutReasons);
+        writeModels = FilterLeafConverterFastModels(coreAssembly, module, binding, writeModels, isRead: false, contextPreserveInitOnly, contextPropertyNamingPolicy, polyPlans, unionPlans, writeBailoutReasons);
+        writeModels = FilterQNameCollisionWriteModels(coreAssembly, module, writeModels, contextPreserveInitOnly, contextPropertyNamingPolicy, polyPlans, unionPlans, writeBailoutReasons);
+        var activePolyWritePlansAfterFilter = FilterActivePolyPlans(polyPlans, writeModels);
+        var activeUnionWritePlansAfterFilter = FilterActiveUnionPlans(coreAssembly, module, unionPlans, writeModels);
+        cyclicWriteModels = FilterCyclesAndComputeCyclicWriteModels(
+            coreAssembly, module, new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default),
+            activePolyWritePlansAfterFilter, contextPreserveInitOnly, contextPropertyNamingPolicy, activeUnionWritePlansAfterFilter);
         var readModelSet = new HashSet<INamedTypeSymbol>(readModels, SymbolEqualityComparer.Default);
         var writeModelSet = new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default);
         var fastReadRoots = ComputeFastReadRootEntries(coreAssembly, module, rootEntries, rootRequests, readModelSet, type);
         var fastWriteRoots = providerShadowed
             ? []
-            : ComputeFastWriteRootEntries(coreAssembly, module, rootEntries, rootRequests, writeModelSet, contextPreserveInitOnly, contextPropertyNamingPolicy, type, polyPlans: polyPlans, cyclicWriteModels: cyclicWriteModels, unionPlans: unionPlans);
+            : ComputeFastWriteRootEntries(coreAssembly, module, rootEntries, rootRequests, writeModelSet, contextPreserveInitOnly, contextPropertyNamingPolicy, type, polyPlans: activePolyWritePlansAfterFilter, cyclicWriteModels: cyclicWriteModels, unionPlans: activeUnionWritePlansAfterFilter);
+        if (collectBailoutDiagnostics)
+        {
+            ReportTier1FastPathBailouts(
+                compilation, coreAssembly, module, type, registrations, requests, rootRequests,
+                readModelSet, writeModelSet, readBailoutReasons!, writeBailoutReasons!,
+                fastReadRoots, fastWriteRoots, providerShadowed, diagnostics, cancellationToken);
+        }
         bool supportsUtf8Literals = ctx.SemanticModel.SyntaxTree.Options is CSharpParseOptions parseOptions &&
             parseOptions.LanguageVersion >= LanguageVersion.CSharp11;
         string? editionGuard = null;
@@ -587,6 +753,140 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         }
         var source = Generate(coreAssembly, module, compilation, binding, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, type, models, rootEntries, names, defaults, collections, rootCollections, structuralRequests, handlers, readModels, writeModels, fastReadRoots, fastWriteRoots, rootRequests, supportsUtf8Literals, editionGuard, polyPlans, unionPlans, cancellationToken);
         return new ContextResult(SafeHint(type), source, new EquatableArray<DiagnosticRecord>([.. diagnostics.Items]));
+    }
+
+    private static string FormatCascadedBailoutReason(INamedTypeSymbol child, Dictionary<INamedTypeSymbol, string> bailoutReasons)
+    {
+        string childName = child.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+        return bailoutReasons.TryGetValue(child, out string? childReason)
+            ? $"references ineligible type '{childName}' ({childReason})"
+            : $"references ineligible type '{childName}'";
+    }
+
+    private static string FormatCombinedTier1Bailout(bool hasWrite, string? writeReason, bool hasRead, string? readReason)
+    {
+        const string fallbackReason = "model is ineligible for generated Tier-1 fast path";
+        string w = writeReason ?? fallbackReason;
+        string r = readReason ?? fallbackReason;
+        if (!hasWrite && !hasRead)
+        {
+            return string.Equals(w, r, StringComparison.Ordinal)
+                ? $"read & write: {w}"
+                : $"write: {w}; read: {r}";
+        }
+        return !hasWrite ? $"write: {w}" : $"read: {r}";
+    }
+
+    private static void ReportTier1FastPathBailouts(
+        Compilation compilation,
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        INamedTypeSymbol contextType,
+        AttributeData[] registrations,
+        Dictionary<INamedTypeSymbol, int> requests,
+        Dictionary<ITypeSymbol, int> rootRequests,
+        HashSet<INamedTypeSymbol> readModelSet,
+        HashSet<INamedTypeSymbol> writeModelSet,
+        Dictionary<INamedTypeSymbol, string> readBailoutReasons,
+        Dictionary<INamedTypeSymbol, string> writeBailoutReasons,
+        List<ITypeSymbol> fastReadRoots,
+        List<ITypeSymbol> fastWriteRoots,
+        bool providerShadowed,
+        DiagnosticBag diagnostics,
+        CancellationToken cancellationToken)
+    {
+        var fastReadRootSet = new HashSet<ITypeSymbol>(fastReadRoots, SymbolEqualityComparer.Default);
+        var fastWriteRootSet = new HashSet<ITypeSymbol>(fastWriteRoots, SymbolEqualityComparer.Default);
+        var reported = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+
+        for (int i = 0; i < registrations.Length; i++)
+        {
+            if (registrations[i].ConstructorArguments.FirstOrDefault().Value is not ITypeSymbol rawRegType)
+                continue;
+            ITypeSymbol regType = NormalizeTupleType(compilation, rawRegType);
+            if (!reported.Add(regType))
+                continue;
+
+            Location? loc = registrations[i].ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation()
+                ?? contextType.Locations.FirstOrDefault();
+
+            if (regType is INamedTypeSymbol model && requests.TryGetValue(model, out int modelMode))
+            {
+                if (modelMode != 0)
+                    continue;
+                bool hasWrite = writeModelSet.Contains(model);
+                bool hasRead = readModelSet.Contains(model);
+                if (hasWrite && hasRead)
+                    continue;
+                writeBailoutReasons.TryGetValue(model, out string? writeReason);
+                readBailoutReasons.TryGetValue(model, out string? readReason);
+                diagnostics.Report(
+                    Tier1FastPathBailout,
+                    loc,
+                    model.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+                    FormatCombinedTier1Bailout(hasWrite, writeReason, hasRead, readReason));
+            }
+            else if (rootRequests.TryGetValue(regType, out int rootMode) && rootMode == 0)
+            {
+                if (IsSupportedRootNullableStruct(coreAssembly, module, regType, contextType, out INamedTypeSymbol? underlyingStruct) &&
+                    underlyingStruct is not null)
+                {
+                    bool hasWrite = writeModelSet.Contains(underlyingStruct);
+                    bool hasRead = readModelSet.Contains(underlyingStruct);
+                    if (hasWrite && hasRead)
+                        continue;
+                    writeBailoutReasons.TryGetValue(underlyingStruct, out string? writeReason);
+                    readBailoutReasons.TryGetValue(underlyingStruct, out string? readReason);
+                    diagnostics.Report(
+                        Tier1FastPathBailout,
+                        loc,
+                        regType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+                        FormatCombinedTier1Bailout(hasWrite, writeReason, hasRead, readReason));
+                    continue;
+                }
+
+                bool hasRootWrite = fastWriteRootSet.Contains(regType);
+                bool hasRootRead = fastReadRootSet.Contains(regType);
+                if (hasRootWrite && hasRootRead)
+                    continue;
+                string? rootWriteReason = hasRootWrite ? null : DescribeRootEntryBailout(coreAssembly, module, regType, isWrite: true, providerShadowed, writeModelSet, writeBailoutReasons);
+                string? rootReadReason = hasRootRead ? null : DescribeRootEntryBailout(coreAssembly, module, regType, isWrite: false, providerShadowed: false, readModelSet, readBailoutReasons);
+                diagnostics.Report(
+                    Tier1FastPathBailout,
+                    loc,
+                    regType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+                    FormatCombinedTier1Bailout(hasRootWrite, rootWriteReason, hasRootRead, rootReadReason));
+            }
+        }
+    }
+
+    private static string DescribeRootEntryBailout(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        ITypeSymbol rootType,
+        bool isWrite,
+        bool providerShadowed,
+        HashSet<INamedTypeSymbol> eligibleModels,
+        Dictionary<INamedTypeSymbol, string> bailoutReasons)
+    {
+        if (isWrite && providerShadowed)
+            return "assembly defines System.Globalization.CultureInfo, shadowing the culture provider required by fast writers";
+        if (HasAnnotatedGenericModelType(module, rootType))
+            return "uses an XML-annotated generic model type";
+        var leaves = new List<ITypeSymbol>(2);
+        CollectNestedFastLeafTypes(coreAssembly, module, rootType, leaves);
+        for (int i = 0; i < leaves.Count; i++)
+        {
+            if (UnwrapNullable(coreAssembly, leaves[i]) is INamedTypeSymbol rawLeaf)
+            {
+                INamedTypeSymbol leaf = NormalizeTupleNamedType(rawLeaf);
+                if (IsFastEligibleModelKind(coreAssembly, module, leaf) && !eligibleModels.Contains(leaf))
+                    return FormatCascadedBailoutReason(leaf, bailoutReasons);
+            }
+        }
+        return isWrite
+            ? "root type shape or static write depth is not eligible for Tier-1 fast write"
+            : "root type shape is not eligible for Tier-1 fast read";
     }
 
 

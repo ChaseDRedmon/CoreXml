@@ -470,7 +470,8 @@ internal static class XPath2TypeSystem
                 if (rd == 0.0) throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOAR0001", "Integer division by zero.");
                 double q = ld / rd;
                 if (double.IsNaN(q) || double.IsInfinity(q)) throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FOAR0002", "idiv overflow or NaN.");
-                return XdmItem.FromInteger(checked((long)Math.Truncate(q)));
+                try { return XdmItem.FromInteger(checked((long)Math.Truncate(q))); }
+                catch (OverflowException) { throw CreateXPathException(XmlXPathFailureKind.InvalidType, "FOAR0002", "idiv result overflows xs:integer."); }
             }
             decimal ldec = l.AsDecimal();
             decimal rdec = r.AsDecimal();
@@ -1024,6 +1025,9 @@ internal static class XPath2TypeSystem
         StrongBox<long> box = s_documentOrderIds.GetValue(doc, static _ => new StrongBox<long>(Interlocked.Increment(ref s_nextDocumentOrderId)));
         return box.Value;
     }
+
+    private static XmlXPathException CreateXPathException(XmlXPathFailureKind kind, string code, string message) =>
+        new(kind, code, message);
 
     private static bool EvalOrd(XPath2BinaryOp genOp, int cmp) => genOp switch
     {

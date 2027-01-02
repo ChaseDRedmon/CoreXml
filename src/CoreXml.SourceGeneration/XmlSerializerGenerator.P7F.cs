@@ -213,7 +213,7 @@ public sealed partial class XmlSerializerGenerator
         var cache = CoreAssemblyCache.Get(coreAssembly);
         var nodeConv = cache.GetType("CoreXml.Nodes.XmlElementNodeConverter");
         if (nodeConv is not null && SymbolEqualityComparer.Default.Equals(converterType, nodeConv))
-            return true;
+            return !cache.CanEmitElementNodeFastBridge;
         var dcRefAware = cache.GetType("CoreXml.Internal.IDataContractReferenceAwareConverter");
         if (dcRefAware is not null && converterType.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, dcRefAware)))
             return true;
@@ -268,6 +268,7 @@ public sealed partial class XmlSerializerGenerator
         public string InstantiationExpr { get; }
         public bool IsFactory { get; }
         public bool IsMemberLevel { get; }
+        public bool IsElementNodeConverter { get; }
         public string? ConcreteConverterTypeFqn { get; }
         public bool ConvertedTargetIsNullableValueType { get; }
         public ITypeSymbol TargetType { get; }
@@ -277,6 +278,7 @@ public sealed partial class XmlSerializerGenerator
             string instantiationExpr,
             bool isFactory,
             bool isMemberLevel,
+            bool isElementNodeConverter,
             string? concreteConverterTypeFqn,
             bool convertedTargetIsNullableValueType,
             ITypeSymbol targetType,
@@ -285,6 +287,7 @@ public sealed partial class XmlSerializerGenerator
             InstantiationExpr = instantiationExpr;
             IsFactory = isFactory;
             IsMemberLevel = isMemberLevel;
+            IsElementNodeConverter = isElementNodeConverter;
             ConcreteConverterTypeFqn = concreteConverterTypeFqn;
             ConvertedTargetIsNullableValueType = convertedTargetIsNullableValueType;
             TargetType = targetType;
@@ -319,10 +322,13 @@ public sealed partial class XmlSerializerGenerator
             ? null
             : closedConverterType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         bool targetIsNullableVal = convertedTypeArg is not null && IsNullableValueType(convertedTypeArg);
+        var nodeConvType = CoreAssemblyCache.Get(coreAssembly).GetType("CoreXml.Nodes.XmlElementNodeConverter");
+        bool isElementNodeConv = nodeConvType is not null && SymbolEqualityComparer.Default.Equals(closedConverterType, nodeConvType);
         meta = new LeafConverterMeta(
             expr,
             isFactory,
             isMemberLevel,
+            isElementNodeConv,
             concreteFqn,
             targetIsNullableVal,
             memberType,

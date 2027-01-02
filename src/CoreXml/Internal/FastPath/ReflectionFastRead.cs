@@ -1129,7 +1129,16 @@ internal static partial class ReflectionFastRead
         {
             if (!ReadPendingObject(plan, ref r, out PendingObject? pending) || r.StructuralError || !r.AtDocumentEnd())
                 return false;
-            value = (T)MaterializePendingObject(pending!, utf8Xml, options);
+            if (plan.HasLeafConverters)
+            {
+                long prevBudget = FastConverterBridge.BeginElementNodeBudget(options.MaxCharactersInDocument);
+                try { value = (T)MaterializePendingObject(pending!, utf8Xml, options); }
+                finally { FastConverterBridge.EndElementNodeBudget(prevBudget); }
+            }
+            else
+            {
+                value = (T)MaterializePendingObject(pending!, utf8Xml, options);
+            }
             return true;
         }
 
@@ -1205,7 +1214,16 @@ internal static partial class ReflectionFastRead
         {
             if (!ReadPendingObject(plan, ref r, out PendingObject? pending) || r.StructuralError || !r.AtDocumentEnd())
                 return false;
-            value = MaterializePendingObject(pending!, utf8Xml, options);
+            if (plan.HasLeafConverters)
+            {
+                long prevBudget = FastConverterBridge.BeginElementNodeBudget(options.MaxCharactersInDocument);
+                try { value = MaterializePendingObject(pending!, utf8Xml, options); }
+                finally { FastConverterBridge.EndElementNodeBudget(prevBudget); }
+            }
+            else
+            {
+                value = MaterializePendingObject(pending!, utf8Xml, options);
+            }
             return true;
         }
 
@@ -1953,7 +1971,7 @@ internal static partial class ReflectionFastRead
                     return null;
                 if (leafConverter is not null)
                 {
-                    if (p.IsUnwrappedCollection || !ReflectionFastCommon.IsEligibleLeafConverter(leafConverter))
+                    if (p.IsUnwrappedCollection || !ReflectionFastCommon.IsEligibleLeafConverter(leafConverter, allowElementNode: true))
                         return null;
                     hasLeafConverters = true;
                     if (isParameterized || type.IsValueType)

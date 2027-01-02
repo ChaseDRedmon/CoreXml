@@ -21,6 +21,9 @@ namespace CoreXml.Interop.Tests.Fhir;
 public static class CoreXmlFirelyXmlEngine
 {
     private const string FhirNamespace = "http://hl7.org/fhir";
+    private const int MaxThreadStaticScratchBytes = 64 * 1024;
+    private const int MaxDecodedSpanBytes = 16 * 1024 * 1024;
+
     private static readonly byte[] s_fhirNamespaceUtf8 = "http://hl7.org/fhir"u8.ToArray();
     private static readonly byte[] s_xmlnsUtf8 = "xmlns"u8.ToArray();
     private static readonly byte[] s_idUtf8 = "id"u8.ToArray();
@@ -30,6 +33,7 @@ public static class CoreXmlFirelyXmlEngine
     private static readonly byte[] s_falseUtf8 = "false"u8.ToArray();
     private static readonly byte[] s_xhtmlNsUtf8 = "http://www.w3.org/1999/xhtml"u8.ToArray();
     private static readonly byte[] s_divUtf8 = "div"u8.ToArray();
+    private static readonly byte[] s_extensionUtf8 = "extension"u8.ToArray();
     private static readonly Encoding s_utf8Strict = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     private static readonly ModelInspector s_inspector = ModelInfo.ModelInspector;
@@ -37,6 +41,9 @@ public static class CoreXmlFirelyXmlEngine
     private static readonly ConcurrentDictionary<string, TypePlan?> s_resourcePlans = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<Type, string> s_fhirTypeNames = new();
     private static readonly ConcurrentDictionary<(PropPlan Prop, Type RuntimeType), byte[]> s_choiceNames = new();
+
+    private static readonly Lock s_resourceUtf8Lock = new();
+    private static volatile ResourceUtf8Entry[] s_resourceUtf8Cache = [];
 
     private static readonly XmlWriterOptions s_writerOptions = new()
     {
@@ -77,7 +84,12 @@ public static class CoreXmlFirelyXmlEngine
     private static ArrayBufferWriter<byte>? t_xhtmlBuffer;
     [ThreadStatic]
     private static byte[]? t_fmtBuf;
-    private static readonly byte[] s_extensionUtf8 = "extension"u8.ToArray();
+    [ThreadStatic]
+    private static byte[]? t_encodeBuf;
+    [ThreadStatic]
+    private static byte[]? t_xhtmlEncodeBuf;
+    [ThreadStatic]
+    private static byte[]? t_decodeBuf;
 
     /// <summary>Serializes a Firely <see cref="Resource"/> directly to UTF-8 FHIR+XML bytes.</summary>
     public static byte[] SerializeToUtf8Bytes(Resource resource)
@@ -125,43 +137,72 @@ public static class CoreXmlFirelyXmlEngine
         {
             if (reader.TokenType == XmlTokenType.StartElement)
             {
-                string rootLocal = reader.GetLocalName();
-                string rootPrefix = reader.GetPrefix();
+                ReadOnlySpan<byte> rootPrefixSpan = reader.PrefixSpan;
+                bool hasPrefix = !rootPrefixSpan.IsEmpty;
+                string? rootPrefix = hasPrefix ? reader.GetPrefix() : null;
+                TypePlan? rootPlan = GetResourcePlanUtf8(reader.LocalNameSpan);
+                string? unknownRootName = rootPlan is null ? reader.GetLocalName() : null;
+
                 string? defaultNs = null;
+                bool defaultNsIsFhir = false;
                 string? prefixNs = null;
+                bool prefixNsIsFhir = false;
+                List<(string Name, string Value)>? pendingAttrs = null;
 
                 // Read attributes on the root element to verify FHIR XML namespace binding.
-                var pendingAttrs = new List<(string Name, string Value)>(4);
                 while (reader.Read() && reader.TokenType == XmlTokenType.Attribute)
                 {
                     if (reader.NameEquals(s_xmlnsUtf8))
                     {
-                        defaultNs = reader.GetString();
+                        if (!reader.ValueIsEscaped && !reader.HasValueSequence && reader.ValueSpan.SequenceEqual(s_fhirNamespaceUtf8))
+                        {
+                            defaultNs = FhirNamespace;
+                            defaultNsIsFhir = true;
+                        }
+                        else
+                        {
+                            defaultNs = reader.GetString();
+                            defaultNsIsFhir = string.Equals(defaultNs, FhirNamespace, StringComparison.Ordinal);
+                        }
                     }
                     else if (reader.PrefixEquals(s_xmlnsUtf8))
                     {
-                        string pfx = reader.GetLocalName();
-                        string nsUri = reader.GetString();
-                        if (string.Equals(pfx, rootPrefix, StringComparison.Ordinal))
-                            prefixNs = nsUri;
+                        if (hasPrefix && string.Equals(reader.GetLocalName(), rootPrefix, StringComparison.Ordinal))
+                        {
+                            if (!reader.ValueIsEscaped && !reader.HasValueSequence && reader.ValueSpan.SequenceEqual(s_fhirNamespaceUtf8))
+                            {
+                                prefixNs = FhirNamespace;
+                                prefixNsIsFhir = true;
+                            }
+                            else
+                            {
+                                prefixNs = reader.GetString();
+                                prefixNsIsFhir = string.Equals(prefixNs, FhirNamespace, StringComparison.Ordinal);
+                            }
+                        }
                     }
                     else
                     {
-                        pendingAttrs.Add((reader.GetLocalName(), reader.GetString()));
+                        (pendingAttrs ??= new List<(string Name, string Value)>(2)).Add((reader.GetLocalName(), reader.GetString()));
                     }
                 }
 
-                string effectiveNs = rootPrefix.Length == 0 ? (defaultNs ?? string.Empty) : (prefixNs ?? string.Empty);
-                if (!string.Equals(effectiveNs, FhirNamespace, StringComparison.Ordinal))
+                bool validNs = hasPrefix ? prefixNsIsFhir : defaultNsIsFhir;
+                if (!validNs)
+                {
+                    string effectiveNs = hasPrefix ? (prefixNs ?? string.Empty) : (defaultNs ?? string.Empty);
                     throw new InvalidDataException($"Expected FHIR namespace '{FhirNamespace}', found '{effectiveNs}'.");
+                }
 
-                TypePlan rootPlan = GetResourcePlan(rootLocal)
-                    ?? throw new InvalidDataException($"Unknown FHIR R4 resource element '{rootLocal}'.");
+                if (rootPlan is null)
+                    throw new InvalidDataException($"Unknown FHIR R4 resource element '{unknownRootName}'.");
 
                 var instance = (Resource)rootPlan.Factory();
-                // Apply any non-xmlns attributes (rare on resources).
-                foreach ((string attrName, string attrVal) in pendingAttrs)
-                    ApplyAttribute(instance, rootPlan, attrName, attrVal);
+                if (pendingAttrs is not null)
+                {
+                    for (int i = 0; i < pendingAttrs.Count; i++)
+                        ApplyAttribute(instance, rootPlan, pendingAttrs[i].Name, pendingAttrs[i].Value);
+                }
 
                 // Continue reading the token already fetched after attributes (unless it was already EndElement).
                 if (reader.TokenType == XmlTokenType.EndElement)
@@ -183,11 +224,8 @@ public static class CoreXmlFirelyXmlEngine
         if (instance is PrimitiveType prim)
         {
             if (prim.ElementId is { } eid)
-            {
-                ReadOnlySpan<byte> eidUtf8 = EncodeTempUtf8(eid, out byte[]? idBuf, out _);
-                try { writer.AttributeUtf8(s_idUtf8, eidUtf8); }
-                finally { ReturnTemp(idBuf); }
-            }
+                WriteUtf8StringAttribute(writer, s_idUtf8, eid);
+
             WritePrimitiveJsonValueAttribute(writer, s_valueUtf8, prim);
             List<Extension>? exts = prim.Extension;
             if (exts is { Count: > 0 })
@@ -255,7 +293,7 @@ public static class CoreXmlFirelyXmlEngine
     {
         if (value is string str)
         {
-            writer.Attribute(attr.Name, str);
+            WriteUtf8StringAttribute(writer, attr.NameUtf8, str);
             return;
         }
         if (value is bool b)
@@ -269,7 +307,7 @@ public static class CoreXmlFirelyXmlEngine
             if (Utf8Formatter.TryFormat(d, buf, out int written))
                 writer.AttributeUtf8(attr.NameUtf8, buf.AsSpan(0, written));
             else
-                writer.Attribute(attr.Name, d.ToString(CultureInfo.InvariantCulture));
+                WriteUtf8StringAttribute(writer, attr.NameUtf8, d.ToString(CultureInfo.InvariantCulture));
             return;
         }
         if (value is int iv)
@@ -288,12 +326,14 @@ public static class CoreXmlFirelyXmlEngine
         }
         if (value is DateTimeOffset dto)
         {
-            writer.Attribute(attr.Name, dto.ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFFzzz", CultureInfo.InvariantCulture));
+            byte[] buf = t_fmtBuf ??= new byte[64];
+            int written = FormatDateTimeOffsetUtf8(dto, useZForUtc: false, buf);
+            writer.AttributeUtf8(attr.NameUtf8, buf.AsSpan(0, written));
             return;
         }
         if (value is byte[] bytes)
         {
-            writer.Attribute(attr.Name, Convert.ToBase64String(bytes));
+            WriteBase64Attribute(writer, attr.NameUtf8, bytes);
             return;
         }
         if (value is PrimitiveType prim)
@@ -301,7 +341,7 @@ public static class CoreXmlFirelyXmlEngine
             WritePrimitiveJsonValueAttribute(writer, attr.NameUtf8, prim);
             return;
         }
-        writer.Attribute(attr.Name, Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty);
+        WriteUtf8StringAttribute(writer, attr.NameUtf8, Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty);
     }
 
     private static void WritePrimitiveJsonValueAttribute(Utf8XmlWriter writer, ReadOnlySpan<byte> attrNameUtf8, PrimitiveType prim)
@@ -311,9 +351,7 @@ public static class CoreXmlFirelyXmlEngine
         switch (jsonVal)
         {
             case string s:
-                ReadOnlySpan<byte> utf8 = EncodeTempUtf8(s, out byte[]? rented, out _);
-                try { writer.AttributeUtf8(attrNameUtf8, utf8); }
-                finally { ReturnTemp(rented); }
+                WriteUtf8StringAttribute(writer, attrNameUtf8, s);
                 break;
             case bool b:
                 writer.AttributeUtf8(attrNameUtf8, b ? s_trueUtf8 : s_falseUtf8);
@@ -324,7 +362,7 @@ public static class CoreXmlFirelyXmlEngine
                 if (Utf8Formatter.TryFormat(d, buf, out int written))
                     writer.AttributeUtf8(attrNameUtf8, buf.AsSpan(0, written));
                 else
-                    writer.Attribute(Encoding.UTF8.GetString(attrNameUtf8), d.ToString(CultureInfo.InvariantCulture));
+                    WriteUtf8StringAttribute(writer, attrNameUtf8, d.ToString(CultureInfo.InvariantCulture));
                 break;
             }
             case int i:
@@ -342,39 +380,150 @@ public static class CoreXmlFirelyXmlEngine
                 break;
             }
             case byte[] raw:
+                WriteBase64Attribute(writer, attrNameUtf8, raw);
+                break;
+            case DateTimeOffset dto:
             {
-                string b64 = Convert.ToBase64String(raw);
-                ReadOnlySpan<byte> b64Utf8 = EncodeTempUtf8(b64, out byte[]? b64Rented, out _);
-                try { writer.AttributeUtf8(attrNameUtf8, b64Utf8); }
-                finally { ReturnTemp(b64Rented); }
+                byte[] buf = t_fmtBuf ??= new byte[64];
+                int written = FormatDateTimeOffsetUtf8(dto, useZForUtc: true, buf);
+                writer.AttributeUtf8(attrNameUtf8, buf.AsSpan(0, written));
                 break;
             }
-            case DateTimeOffset dto:
-                string fmt = dto.Offset == TimeSpan.Zero ? "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'" : "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFzzz";
-                writer.Attribute(Encoding.UTF8.GetString(attrNameUtf8), dto.ToString(fmt, CultureInfo.InvariantCulture));
-                break;
             default:
-                writer.Attribute(Encoding.UTF8.GetString(attrNameUtf8), Convert.ToString(jsonVal, CultureInfo.InvariantCulture) ?? string.Empty);
+                WriteUtf8StringAttribute(writer, attrNameUtf8, Convert.ToString(jsonVal, CultureInfo.InvariantCulture) ?? string.Empty);
                 break;
         }
     }
 
-    private static ReadOnlySpan<byte> EncodeTempUtf8(string value, out byte[]? rented, out int length)
+    private static void WriteUtf8StringAttribute(Utf8XmlWriter writer, ReadOnlySpan<byte> attrNameUtf8, string value)
     {
+        if (value.Length == 0)
+        {
+            writer.AttributeUtf8(attrNameUtf8, ReadOnlySpan<byte>.Empty);
+            return;
+        }
+
         int maxBytes = s_utf8Strict.GetMaxByteCount(value.Length);
-        byte[] buf = ArrayPool<byte>.Shared.Rent(maxBytes);
+        byte[] buf = AcquireScratch(ref t_encodeBuf, maxBytes, out byte[]? rented);
         try
         {
-            length = s_utf8Strict.GetBytes(value, buf);
-            rented = buf;
-            return buf.AsSpan(0, length);
+            int len = s_utf8Strict.GetBytes(value, buf);
+            writer.AttributeUtf8(attrNameUtf8, buf.AsSpan(0, len));
         }
-        catch
+        finally
         {
-            ArrayPool<byte>.Shared.Return(buf, clearArray: true);
-            rented = null;
-            throw;
+            ReturnTemp(rented);
         }
+    }
+
+    private static void WriteBase64Attribute(Utf8XmlWriter writer, ReadOnlySpan<byte> attrNameUtf8, byte[] raw)
+    {
+        if (raw.Length == 0)
+        {
+            writer.AttributeUtf8(attrNameUtf8, ReadOnlySpan<byte>.Empty);
+            return;
+        }
+
+        int maxBytes = Base64.GetMaxEncodedToUtf8Length(raw.Length);
+        byte[] buf = AcquireScratch(ref t_encodeBuf, maxBytes, out byte[]? rented);
+        try
+        {
+            OperationStatus status = Base64.EncodeToUtf8(raw, buf, out _, out int written);
+            if (status != OperationStatus.Done)
+                throw new InvalidOperationException("Failed to encode Base64 attribute.");
+            writer.AttributeUtf8(attrNameUtf8, buf.AsSpan(0, written));
+        }
+        finally
+        {
+            ReturnTemp(rented);
+        }
+    }
+
+    internal static int FormatDateTimeOffsetUtf8(DateTimeOffset dto, bool useZForUtc, Span<byte> dest)
+    {
+        int year = dto.Year;
+        dest[0] = (byte)('0' + (year / 1000));
+        dest[1] = (byte)('0' + ((year / 100) % 10));
+        dest[2] = (byte)('0' + ((year / 10) % 10));
+        dest[3] = (byte)('0' + (year % 10));
+        dest[4] = (byte)'-';
+        WriteTwoDigits(dto.Month, dest, 5);
+        dest[7] = (byte)'-';
+        WriteTwoDigits(dto.Day, dest, 8);
+        dest[10] = (byte)'T';
+        WriteTwoDigits(dto.Hour, dest, 11);
+        dest[13] = (byte)':';
+        WriteTwoDigits(dto.Minute, dest, 14);
+        dest[16] = (byte)':';
+        WriteTwoDigits(dto.Second, dest, 17);
+        int pos = 19;
+
+        int frac = (int)(dto.Ticks % TimeSpan.TicksPerSecond);
+        if (frac > 0)
+        {
+            dest[pos++] = (byte)'.';
+            int start = pos;
+            dest[start + 6] = (byte)('0' + (frac % 10)); frac /= 10;
+            dest[start + 5] = (byte)('0' + (frac % 10)); frac /= 10;
+            dest[start + 4] = (byte)('0' + (frac % 10)); frac /= 10;
+            dest[start + 3] = (byte)('0' + (frac % 10)); frac /= 10;
+            dest[start + 2] = (byte)('0' + (frac % 10)); frac /= 10;
+            dest[start + 1] = (byte)('0' + (frac % 10)); frac /= 10;
+            dest[start] = (byte)('0' + frac);
+            pos = start + 7;
+            while (pos > start && dest[pos - 1] == (byte)'0')
+                pos--;
+        }
+
+        TimeSpan offset = dto.Offset;
+        if (useZForUtc && offset == TimeSpan.Zero)
+        {
+            dest[pos++] = (byte)'Z';
+        }
+        else
+        {
+            if (offset < TimeSpan.Zero)
+            {
+                dest[pos++] = (byte)'-';
+                offset = offset.Negate();
+            }
+            else
+            {
+                dest[pos++] = (byte)'+';
+            }
+            WriteTwoDigits(offset.Hours, dest, pos);
+            pos += 2;
+            dest[pos++] = (byte)':';
+            WriteTwoDigits(offset.Minutes, dest, pos);
+            pos += 2;
+        }
+
+        return pos;
+    }
+
+    private static void WriteTwoDigits(int value, Span<byte> dest, int offset)
+    {
+        dest[offset] = (byte)('0' + (value / 10));
+        dest[offset + 1] = (byte)('0' + (value % 10));
+    }
+
+    private static byte[] AcquireScratch(ref byte[]? threadSlot, int requiredBytes, out byte[]? rented)
+    {
+        if (requiredBytes <= MaxThreadStaticScratchBytes)
+        {
+            rented = null;
+            byte[]? buf = threadSlot;
+            if (buf is null || buf.Length < requiredBytes)
+            {
+                int size = Math.Min(MaxThreadStaticScratchBytes, Math.Max(1024, requiredBytes));
+                buf = new byte[size];
+                threadSlot = buf;
+            }
+            return buf;
+        }
+
+        rented = ArrayPool<byte>.Shared.Rent(requiredBytes);
+        return rented;
     }
 
     private static void ReturnTemp(byte[]? rented)
@@ -433,11 +582,12 @@ public static class CoreXmlFirelyXmlEngine
 
     private static void ReplayXhtmlIntoWriter(Utf8XmlWriter writer, string xhtml)
     {
-        byte[] rented = ArrayPool<byte>.Shared.Rent(s_utf8Strict.GetMaxByteCount(xhtml.Length));
+        int maxBytes = s_utf8Strict.GetMaxByteCount(xhtml.Length);
+        byte[] encoded = AcquireScratch(ref t_xhtmlEncodeBuf, maxBytes, out byte[]? rented);
         try
         {
-            int len = s_utf8Strict.GetBytes(xhtml, rented);
-            var reader = new Utf8XmlReader(rented.AsSpan(0, len), isFinalBlock: true, new Utf8XmlReaderState(s_readerOptions));
+            int len = s_utf8Strict.GetBytes(xhtml, encoded);
+            var reader = new Utf8XmlReader(encoded.AsSpan(0, len), isFinalBlock: true, new Utf8XmlReaderState(s_readerOptions));
             int depth = 0;
             while (reader.Read())
             {
@@ -480,11 +630,9 @@ public static class CoreXmlFirelyXmlEngine
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            ReturnTemp(rented);
         }
     }
-
-    private const int MaxDecodedSpanBytes = 16 * 1024 * 1024;
 
     private static ReadOnlySpan<byte> DecodeAttrValueSpan(ref Utf8XmlReader reader, out byte[]? rented)
     {
@@ -493,9 +641,21 @@ public static class CoreXmlFirelyXmlEngine
             rented = null;
             return reader.ValueSpan;
         }
-        int needed = checked((int)reader.ValueSpan.Length + 64);
+        int needed = checked(reader.ValueSpan.Length + 64);
         if (needed > MaxDecodedSpanBytes)
             throw new InvalidDataException("Decoded FHIR attribute/text value exceeds 16 MiB limit.");
+
+        if (needed <= MaxThreadStaticScratchBytes)
+        {
+            byte[] scratch = AcquireScratch(ref t_decodeBuf, needed, out _);
+            if (reader.TryCopyValueTo(scratch, out int written))
+            {
+                rented = null;
+                return scratch.AsSpan(0, written);
+            }
+            needed = Math.Max(needed, scratch.Length * 2);
+        }
+
         byte[]? buf = ArrayPool<byte>.Shared.Rent(Math.Max(needed, 256));
         try
         {
@@ -575,9 +735,15 @@ public static class CoreXmlFirelyXmlEngine
                             if (reader.TokenType == XmlTokenType.Attribute)
                             {
                                 if (reader.NameEquals(s_xmlnsUtf8))
-                                    childDefaultNs = reader.GetString();
+                                {
+                                    childDefaultNs = !reader.ValueIsEscaped && !reader.HasValueSequence && reader.ValueSpan.SequenceEqual(s_fhirNamespaceUtf8)
+                                        ? FhirNamespace
+                                        : reader.GetString();
+                                }
                                 else if (!reader.PrefixEquals(s_xmlnsUtf8))
-                                    ApplyAttribute(childObj, childPlan, reader.GetLocalName(), reader.GetString());
+                                {
+                                    ApplyAttributeUtf8(ref reader, childObj, childPlan);
+                                }
                             }
                             else
                             {
@@ -609,9 +775,15 @@ public static class CoreXmlFirelyXmlEngine
             if (reader.TokenType == XmlTokenType.Attribute)
             {
                 if (reader.NameEquals(s_xmlnsUtf8))
-                    wrapperDefaultNs = reader.GetString();
+                {
+                    wrapperDefaultNs = !reader.ValueIsEscaped && !reader.HasValueSequence && reader.ValueSpan.SequenceEqual(s_fhirNamespaceUtf8)
+                        ? FhirNamespace
+                        : reader.GetString();
+                }
                 else if (!reader.PrefixEquals(s_xmlnsUtf8))
+                {
                     throw new InvalidDataException($"Unexpected attribute on resource wrapper '{prop.Name}'.");
+                }
             }
             else
             {
@@ -620,7 +792,6 @@ public static class CoreXmlFirelyXmlEngine
             }
         }
 
-        Resource? nested = null;
         while (tokenReady || reader.Read())
         {
             tokenReady = false;
@@ -630,10 +801,9 @@ public static class CoreXmlFirelyXmlEngine
                 continue;
             if (reader.TokenType == XmlTokenType.StartElement)
             {
-                string nestedName = reader.GetLocalName();
-                TypePlan nestedPlan = GetResourcePlan(nestedName)
-                    ?? throw new InvalidDataException($"Unknown contained/bundle FHIR resource '{nestedName}'.");
-                nested = (Resource)nestedPlan.Factory();
+                TypePlan nestedPlan = GetResourcePlanUtf8(reader.LocalNameSpan)
+                    ?? throw new InvalidDataException($"Unknown contained/bundle FHIR resource '{reader.GetLocalName()}'.");
+                var nested = (Resource)nestedPlan.Factory();
                 string? nestedDefaultNs = wrapperDefaultNs;
                 bool nestedReady = false;
                 while (reader.Read())
@@ -641,9 +811,15 @@ public static class CoreXmlFirelyXmlEngine
                     if (reader.TokenType == XmlTokenType.Attribute)
                     {
                         if (reader.NameEquals(s_xmlnsUtf8))
-                            nestedDefaultNs = reader.GetString();
+                        {
+                            nestedDefaultNs = !reader.ValueIsEscaped && !reader.HasValueSequence && reader.ValueSpan.SequenceEqual(s_fhirNamespaceUtf8)
+                                ? FhirNamespace
+                                : reader.GetString();
+                        }
                         else if (!reader.PrefixEquals(s_xmlnsUtf8))
-                            ApplyAttribute(nested, nestedPlan, reader.GetLocalName(), reader.GetString());
+                        {
+                            ApplyAttributeUtf8(ref reader, nested, nestedPlan);
+                        }
                     }
                     else
                     {
@@ -675,9 +851,11 @@ public static class CoreXmlFirelyXmlEngine
             {
                 if (reader.NameEquals(s_xmlnsUtf8))
                 {
-                    string ns = reader.GetString();
-                    if (!string.Equals(ns, "http://www.w3.org/1999/xhtml", StringComparison.Ordinal))
-                        throw new InvalidDataException($"FHIR XHTML narrative must declare xmlns='http://www.w3.org/1999/xhtml', found '{ns}'.");
+                    bool validXhtmlNs = !reader.ValueIsEscaped && !reader.HasValueSequence
+                        ? reader.ValueSpan.SequenceEqual(s_xhtmlNsUtf8)
+                        : string.Equals(reader.GetString(), "http://www.w3.org/1999/xhtml", StringComparison.Ordinal);
+                    if (!validXhtmlNs)
+                        throw new InvalidDataException($"FHIR XHTML narrative must declare xmlns='http://www.w3.org/1999/xhtml', found '{reader.GetString()}'.");
                     sawXmlns = true;
                 }
                 ReadOnlySpan<byte> rootAttrVal = DecodeAttrValueSpan(ref reader, out byte[]? attrBuf);
@@ -741,6 +919,52 @@ public static class CoreXmlFirelyXmlEngine
         return xhtml;
     }
 
+    private static void ApplyAttributeUtf8(ref Utf8XmlReader reader, Base target, TypePlan plan)
+    {
+        ReadOnlySpan<byte> attrLocal = reader.LocalNameSpan;
+
+        if (attrLocal.SequenceEqual(s_valueUtf8) && target is PrimitiveType prim)
+        {
+            SetPrimitiveValueUtf8(ref reader, prim);
+            return;
+        }
+
+        if (attrLocal.SequenceEqual(s_idUtf8))
+        {
+            string idVal = reader.GetString();
+            if (target is Element elem)
+                elem.ElementId = idVal;
+            else if (target is Resource res)
+                res.Id = idVal;
+            return;
+        }
+
+        if (attrLocal.SequenceEqual(s_urlUtf8) && target is Extension ext)
+        {
+            ext.Url = reader.GetString();
+            return;
+        }
+
+        PropPlan? prop = plan.FindAttrUtf8(attrLocal);
+        if (prop is null)
+            throw new InvalidDataException($"Unknown FHIR attribute '{reader.GetLocalName()}' on '{plan.Name}'.");
+
+        if (prop.NativeType == typeof(string))
+        {
+            prop.Setter(target, reader.GetString());
+        }
+        else if (prop.ElementClrType.IsAssignableTo(typeof(PrimitiveType)))
+        {
+            var p = (PrimitiveType)GetTypePlan(prop.ElementClrType).Factory();
+            SetPrimitiveValueUtf8(ref reader, p);
+            prop.Setter(target, p);
+        }
+        else
+        {
+            prop.Setter(target, reader.GetString());
+        }
+    }
+
     private static void ApplyAttribute(Base target, TypePlan plan, string name, string value)
     {
         if (string.Equals(name, "id", StringComparison.Ordinal))
@@ -773,6 +997,90 @@ public static class CoreXmlFirelyXmlEngine
         else
         {
             prop.Setter(target, value);
+        }
+    }
+
+    private static void SetPrimitiveValueUtf8(ref Utf8XmlReader reader, PrimitiveType prim)
+    {
+        if (reader.ValueIsEscaped || reader.HasValueSequence)
+        {
+            SetPrimitiveValue(prim, reader.GetString());
+            return;
+        }
+
+        ReadOnlySpan<byte> raw = reader.ValueSpan;
+        switch (prim)
+        {
+            case FhirBoolean fb:
+                if (raw.SequenceEqual(s_trueUtf8))
+                    fb.Value = true;
+                else if (raw.SequenceEqual(s_falseUtf8))
+                    fb.Value = false;
+                else
+                    throw new FormatException("FHIR boolean value must be lowercase 'true' or 'false'.");
+                return;
+
+            case FhirDecimal fd:
+                if (raw.Length > 0 && raw[0] == (byte)'+')
+                    throw new FormatException("FHIR decimal must not have a leading '+'.");
+                if (raw.Length > 0 && raw[0] is (byte)'-' or (byte)'.' or (>= (byte)'0' and <= (byte)'9') &&
+                    Utf8Parser.TryParse(raw, out decimal dec, out int decConsumed) &&
+                    decConsumed == raw.Length)
+                {
+                    fd.JsonValue = dec;
+                    return;
+                }
+                SetPrimitiveValue(prim, reader.GetString());
+                return;
+
+            case Integer fi:
+                if (raw.Length > 0 && raw[0] is (byte)'-' or (byte)'+' or (>= (byte)'0' and <= (byte)'9') &&
+                    Utf8Parser.TryParse(raw, out int iv, out int iConsumed) &&
+                    iConsumed == raw.Length)
+                {
+                    fi.Value = iv;
+                    return;
+                }
+                SetPrimitiveValue(prim, reader.GetString());
+                return;
+
+            case PositiveInt pi:
+                if (raw.Length > 0 && raw[0] is >= (byte)'0' and <= (byte)'9' &&
+                    Utf8Parser.TryParse(raw, out int pv, out int pConsumed) &&
+                    pConsumed == raw.Length)
+                {
+                    if (pv <= 0)
+                        throw new FormatException("FHIR positiveInt must be >= 1.");
+                    pi.Value = pv;
+                    return;
+                }
+                SetPrimitiveValue(prim, reader.GetString());
+                return;
+
+            case UnsignedInt ui:
+                if (raw.Length > 0 && raw[0] is >= (byte)'0' and <= (byte)'9' &&
+                    Utf8Parser.TryParse(raw, out int uv, out int uConsumed) &&
+                    uConsumed == raw.Length)
+                {
+                    if (uv < 0)
+                        throw new FormatException("FHIR unsignedInt must be >= 0.");
+                    ui.Value = uv;
+                    return;
+                }
+                SetPrimitiveValue(prim, reader.GetString());
+                return;
+
+            case Base64Binary b64:
+                b64.JsonValue = reader.GetString();
+                return;
+
+            case Instant inst:
+                inst.JsonValue = reader.GetString();
+                return;
+
+            default:
+                prim.JsonValue = reader.GetString();
+                return;
         }
     }
 
@@ -837,11 +1145,45 @@ public static class CoreXmlFirelyXmlEngine
 
     private static TypePlan GetTypePlan(Type type) => s_typePlans.GetOrAdd(type, BuildTypePlan);
 
+    private static TypePlan? GetResourcePlanUtf8(ReadOnlySpan<byte> localNameUtf8)
+    {
+        ResourceUtf8Entry[] cache = s_resourceUtf8Cache;
+        for (int i = 0; i < cache.Length; i++)
+        {
+            byte[] candidate = cache[i].NameUtf8;
+            if (candidate.Length == localNameUtf8.Length && candidate.AsSpan().SequenceEqual(localNameUtf8))
+                return cache[i].Plan;
+        }
+
+        string name = Encoding.UTF8.GetString(localNameUtf8);
+        TypePlan? plan = GetResourcePlan(name);
+        if (plan is null)
+            return null;
+
+        lock (s_resourceUtf8Lock)
+        {
+            ResourceUtf8Entry[] current = s_resourceUtf8Cache;
+            for (int i = 0; i < current.Length; i++)
+            {
+                if (current[i].NameUtf8.AsSpan().SequenceEqual(plan.NameUtf8))
+                    return current[i].Plan;
+            }
+            var grown = new ResourceUtf8Entry[current.Length + 1];
+            Array.Copy(current, grown, current.Length);
+            grown[current.Length] = new ResourceUtf8Entry(plan.NameUtf8, plan);
+            s_resourceUtf8Cache = grown;
+        }
+
+        return plan;
+    }
+
     private static TypePlan? GetResourcePlan(string fhirName) =>
         s_resourcePlans.GetOrAdd(fhirName, static name =>
         {
             ClassMapping? cm = s_inspector.FindClassMapping(name);
-            return cm is not null && cm.IsResource ? GetTypePlan(cm.NativeType) : null;
+            return cm is not null && cm.IsResource && string.Equals(cm.Name, name, StringComparison.Ordinal)
+                ? GetTypePlan(cm.NativeType)
+                : null;
         });
 
     private static TypePlan BuildTypePlan(Type type)
@@ -929,6 +1271,12 @@ public static class CoreXmlFirelyXmlEngine
         return LinqExpression.Lambda<Action<object, object?>>(call, target, value).Compile();
     }
 
+    private readonly struct ResourceUtf8Entry(byte[] nameUtf8, TypePlan plan)
+    {
+        public readonly byte[] NameUtf8 = nameUtf8;
+        public readonly TypePlan Plan = plan;
+    }
+
     private sealed class TypePlan(
         string name,
         byte[] nameUtf8,
@@ -951,6 +1299,17 @@ public static class CoreXmlFirelyXmlEngine
             for (int i = 0; i < AttrProps.Length; i++)
             {
                 if (string.Equals(AttrProps[i].Name, attrName, StringComparison.Ordinal))
+                    return AttrProps[i];
+            }
+            return null;
+        }
+
+        public PropPlan? FindAttrUtf8(ReadOnlySpan<byte> attrNameUtf8)
+        {
+            for (int i = 0; i < AttrProps.Length; i++)
+            {
+                byte[] candidate = AttrProps[i].NameUtf8;
+                if (candidate.Length == attrNameUtf8.Length && candidate.AsSpan().SequenceEqual(attrNameUtf8))
                     return AttrProps[i];
             }
             return null;

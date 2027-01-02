@@ -107,7 +107,7 @@ internal static class SchematronCompiler
         }
         catch (ArgumentException ex)
         {
-            throw new SchematronException("CXML_SCH_INVALID_NS", $"Invalid Schematron <ns> declaration: {ex.Message}", ex);
+            throw new SchematronException("CXML_SCH_INVALID_NS", "Invalid Schematron <ns> declaration.", ex);
         }
 
         // Compile schema-level <let>
@@ -725,7 +725,7 @@ internal static class SchematronCompiler
             }
             totalSchemaBytes += bytes.Value.Length;
 
-            using XmlDocument includedDoc = XmlDocument.Parse(bytes.Value);
+            using XmlDocument includedDoc = ParseIncludedDocument(bytes.Value.Span, options.MaxTotalSchemaBytes);
             XmlElementView incRoot = includedDoc.RootElement;
             if (!string.Equals(incRoot.NamespaceUri, SchematronNamespace, StringComparison.Ordinal))
                 return;
@@ -1252,7 +1252,7 @@ internal static class SchematronCompiler
         {
             throw new SchematronException(
                 "CXML_SCH_INVALID_XPATH",
-                $"Invalid expression in rule/@context ('{rawContext}'): {ex.Message}",
+                "Invalid expression in rule/@context.",
                 ex);
         }
     }
@@ -1278,7 +1278,7 @@ internal static class SchematronCompiler
         {
             throw new SchematronException(
                 "CXML_SCH_INVALID_XPATH",
-                $"Invalid expression in {site} ('{expr}'): {ex.Message}",
+                $"Invalid expression in {site}.",
                 ex);
         }
     }
@@ -1295,7 +1295,7 @@ internal static class SchematronCompiler
         {
             throw new SchematronException(
                 "CXML_SCH_INVALID_XPATH",
-                $"Invalid XPath 1.0 expression in {site} ('{expr}'): {ex.Message}",
+                $"Invalid XPath 1.0 expression in {site}.",
                 ex);
         }
     }
@@ -1317,5 +1317,18 @@ internal static class SchematronCompiler
                 return SchematronSeverity.Information;
         }
         return isReport ? SchematronSeverity.Information : SchematronSeverity.Error;
+    }
+
+    private static XmlDocument ParseIncludedDocument(ReadOnlySpan<byte> utf8Bytes, long maxBytes)
+    {
+        int cappedMax = (int)Math.Min(maxBytes, int.MaxValue);
+        try
+        {
+            return XmlDocument.Parse(utf8Bytes, new XmlDocumentOptions { MaxDocumentBytes = cappedMax });
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or NotSupportedException or InvalidOperationException)
+        {
+            throw new SchematronException("CXML_SCH_XML_SYNTAX", "Malformed included Schematron XML document.", ex);
+        }
     }
 }

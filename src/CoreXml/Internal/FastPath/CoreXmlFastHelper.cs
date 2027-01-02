@@ -385,6 +385,10 @@ public static class CoreXmlFastHelper
     public static bool IsXmlWhitespaceOrEmpty(string text) =>
         text.Length == 0 || XmlCharacterScan.IndexOfNonSpace(text) < 0;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static string? LookupNamespace(CoreXmlReader reader, ReadOnlySpan<char> prefix) =>
+        reader.LookupNamespace(prefix);
+
     public static XmlProcessingException Error(CoreXmlReader reader, string message) =>
         new(message, null, reader.LineNumber, reader.LinePosition, reader.BaseURI);
 

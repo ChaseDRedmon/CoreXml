@@ -63,7 +63,7 @@ internal static partial class ReflectionFastWrite
             ?? throw new InvalidOperationException("The dictionary key naming policy returned null.");
         seenKeys ??= [with(StringComparer.Ordinal)];
         if (!seenKeys.Add(converted))
-            ThrowHelper.ThrowXmlProcessingException($"Dictionary key naming policy produced duplicate key '{converted}'.");
+            ThrowHelper.ThrowXmlProcessingException("Dictionary key naming policy produced a duplicate key.");
         return converted;
     }
 
@@ -2065,7 +2065,8 @@ internal static partial class ReflectionFastWrite
                 hasNonNullableStructProperty: hasNonNullStruct,
                 hasPolymorphismInGraph: hasPolyInGraph,
                 isCyclicGraph: isCyclic,
-                hasDiscriminatorCaseInsensitiveCollision: hasDiscCiCol);
+                hasDiscriminatorCaseInsensitiveCollision: hasDiscCiCol,
+                hasRequiredAttributesWithCustomGetter: hasReqAttr && !allAuto);
         }
 
         if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectOrPolymorphicType(actualVal, options))
@@ -2134,7 +2135,8 @@ internal static partial class ReflectionFastWrite
             hasNonNullableStructProperty: cp.HasNonNullableStructProperty,
             hasPolymorphismInGraph: cp.HasPolymorphismInGraph,
             isCyclicGraph: cp.IsCyclicGraph,
-            hasDiscriminatorCaseInsensitiveCollision: cp.HasDiscriminatorCaseInsensitiveCollision);
+            hasDiscriminatorCaseInsensitiveCollision: cp.HasDiscriminatorCaseInsensitiveCollision,
+            hasRequiredAttributesWithCustomGetter: cp.HasRequiredAttributes && !cp.AllAutoProperties);
     }
 
     [RequiresDynamicCode("Binds closed generic root scalar dictionary writer.")]

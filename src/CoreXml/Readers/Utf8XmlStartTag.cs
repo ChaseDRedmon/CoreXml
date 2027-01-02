@@ -725,17 +725,10 @@ public sealed class Utf8XmlStartTag : IDisposable
             return;
         _disposed = true;
 
-        if (_bytes is not null)
-        {
-            ZeroingArrayPool.Return(_bytes, zeroBuffersOnDispose: _zeroBuffersOnDispose);
-            _bytes = null;
-        }
-
-        if (_attrs is not null)
-        {
-            ArrayPool<StagedAttr>.Shared.Return(_attrs, clearArray: _zeroBuffersOnDispose);
-            _attrs = null;
-        }
+        byte[]? bytes = _bytes;
+        _bytes = null;
+        StagedAttr[]? attrs = _attrs;
+        _attrs = null;
 
         _bytesUsed = 0;
         _highWaterMark = 0;
@@ -749,6 +742,17 @@ public sealed class Utf8XmlStartTag : IDisposable
         _elemNsOffset = 0;
         _elemNsLen = 0;
         _namespacesResolved = false;
+
+        try
+        {
+            if (bytes is not null)
+                ZeroingArrayPool.Return(bytes, zeroBuffersOnDispose: _zeroBuffersOnDispose);
+        }
+        finally
+        {
+            if (attrs is not null)
+                ArrayPool<StagedAttr>.Shared.Return(attrs, clearArray: _zeroBuffersOnDispose);
+        }
     }
 
     private ref readonly StagedAttr GetAttributeRef(int index)

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using CoreXml.Cryptography;
@@ -29,6 +30,25 @@ public static class Saml2EncryptedAssertionProcessor
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(recipient);
+        using var buffer = new XmlPooledBufferWriter(signedAssertionXml.Length + 512);
+        EncryptAssertion(buffer, signedAssertionXml, recipient, options, limits, cancellationToken);
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>
+    /// Encrypts a signed <c>saml:Assertion</c> element into a <c>saml:EncryptedAssertion</c> XML element
+    /// using <see cref="XmlEncryption"/> (<c>AES-128/256-GCM</c>) and writes the UTF-8 XML directly into <paramref name="destination"/>.
+    /// </summary>
+    public static void EncryptAssertion(
+        IBufferWriter<byte> destination,
+        ReadOnlySpan<byte> signedAssertionXml,
+        XmlEncryptionRecipient recipient,
+        XmlEncryptionOptions? options = null,
+        Saml2Limits? limits = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(recipient);
         cancellationToken.ThrowIfCancellationRequested();
         Saml2Limits effectiveLimits = limits ?? Saml2Limits.Default;
         _ = Saml2XmlScanner.InspectWireSafety(signedAssertionXml, effectiveLimits);
@@ -52,13 +72,12 @@ public static class Saml2EncryptedAssertionProcessor
 
         try
         {
-            using var buffer = new XmlPooledBufferWriter(encryptedDataElement.Length + 160);
-            using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effectiveLimits));
+            using var writer = new Utf8XmlWriter(destination, Saml2XmlScanner.CreateWriterOptions(effectiveLimits));
             writer.StartElement("saml:EncryptedAssertion");
             writer.Attribute("xmlns:saml", Saml2Constants.AssertionNamespace);
             writer.WriteRawUtf8(encryptedDataElement);
             writer.EndElement();
-            return buffer.WrittenSpan.ToArray();
+            writer.Complete();
         }
         finally
         {
@@ -80,10 +99,30 @@ public static class Saml2EncryptedAssertionProcessor
         ArgumentException.ThrowIfNullOrWhiteSpace(responseId);
         ArgumentNullException.ThrowIfNull(issuer);
         ArgumentNullException.ThrowIfNull(status);
+        using var buffer = new XmlPooledBufferWriter(encryptedAssertionXml.Length + 512);
+        WrapEncryptedAssertionInResponse(buffer, responseId, issueInstant, issuer, status, encryptedAssertionXml, destination, inResponseTo, limits);
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Wraps a <c>saml:EncryptedAssertion</c> inside a <c>samlp:Response</c> envelope and writes the UTF-8 XML directly into <paramref name="output"/>.</summary>
+    public static void WrapEncryptedAssertionInResponse(
+        IBufferWriter<byte> output,
+        string responseId,
+        DateTimeOffset issueInstant,
+        Saml2Issuer issuer,
+        Saml2Status status,
+        ReadOnlySpan<byte> encryptedAssertionXml,
+        string? destination = null,
+        string? inResponseTo = null,
+        Saml2Limits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentException.ThrowIfNullOrWhiteSpace(responseId);
+        ArgumentNullException.ThrowIfNull(issuer);
+        ArgumentNullException.ThrowIfNull(status);
         Saml2Limits effective = limits ?? Saml2Limits.Default;
 
-        using var buffer = new XmlPooledBufferWriter(encryptedAssertionXml.Length + 512);
-        using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
+        using var writer = new Utf8XmlWriter(output, Saml2XmlScanner.CreateWriterOptions(effective));
         writer.StartElement("samlp:Response");
         writer.Attribute("xmlns:samlp", Saml2Constants.ProtocolNamespace);
         writer.Attribute("xmlns:saml", Saml2Constants.AssertionNamespace);
@@ -115,7 +154,7 @@ public static class Saml2EncryptedAssertionProcessor
 
         writer.WriteRawUtf8(encryptedAssertionXml);
         writer.EndElement();
-        return buffer.WrittenSpan.ToArray();
+        writer.Complete();
     }
 
     /// <summary>
@@ -242,10 +281,20 @@ public static class Saml2EncryptedAssertionProcessor
     {
         long startTs = Stopwatch.GetTimestamp();
         using Activity? activity = Saml2Telemetry.StartActivity("decrypt-assertion");
+        DecryptedXmlResult decrypted;
         try
         {
             ValidateEncryptedResponseStructure(responseXml, effectiveVerify.Limits);
-            DecryptedXmlResult decrypted = decrypt(responseXml, resolver, effectiveDecrypt, cancellationToken);
+            decrypted = decrypt(responseXml, resolver, effectiveDecrypt, cancellationToken);
+        }
+        catch (Saml2Exception ex)
+        {
+            Saml2Telemetry.RecordFailure(activity, "decrypt-assertion", ex, startTs, effectiveVerify);
+            throw;
+        }
+
+        try
+        {
             Saml2Telemetry.RecordSuccess(
                 activity,
                 "decrypt-assertion",
@@ -258,9 +307,9 @@ public static class Saml2EncryptedAssertionProcessor
                 effectiveVerify);
             return decrypted;
         }
-        catch (Saml2Exception ex)
+        catch
         {
-            Saml2Telemetry.RecordFailure(activity, "decrypt-assertion", ex, startTs, effectiveVerify);
+            decrypted.Dispose();
             throw;
         }
     }

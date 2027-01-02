@@ -59,9 +59,9 @@ internal static class XadesXmlHelpers
                     },
                 });
         }
-        catch (XmlProcessingException ex)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
-            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_MALFORMED_XML", "XML input is malformed or uses prohibited features.", ex);
+            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_MALFORMED_XML", "XML input is malformed or uses prohibited features.");
         }
     }
 
@@ -96,33 +96,26 @@ internal static class XadesXmlHelpers
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id, paramName);
         if (!XmlName.IsValidNCName(id))
-            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_INVALID_ID", $"ID '{id}' is not a valid NCName.");
+            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_INVALID_ID", "XAdES identifier is not a valid NCName.");
         if (!usedIds.Add(id))
             throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "CXML_XADES_DUPLICATE_ID", $"Duplicate ID detected across document and signature elements.");
     }
 
     public static ReadOnlySpan<byte> StripLeadingBomAndXmlDeclaration(ReadOnlySpan<byte> utf8)
     {
-        if (utf8.Length >= 3 && utf8[0] == 0xEF && utf8[1] == 0xBB && utf8[2] == 0xBF)
-            utf8 = utf8[3..];
-
-        int pos = 0;
-        while (pos < utf8.Length && IsXmlWhitespace(utf8[pos]))
-            pos++;
-
-        if (utf8[pos..].StartsWith("<?xml"u8) &&
-            pos + 5 < utf8.Length &&
-            IsXmlWhitespace(utf8[pos + 5]))
+        ReadOnlySpan<byte> span = XmlEncoding.TrimLeadingBomAndXmlDeclaration(utf8);
+        if (span.Length > 5 && span.StartsWith("<?xml"u8) && IsXmlWhitespace(span[5]))
         {
-            int end = utf8[pos..].IndexOf("?>"u8);
-            if (end < 0)
-                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_MALFORMED_XML", "Unterminated XML declaration.");
-            utf8 = utf8[(pos + end + 2)..];
-            while (!utf8.IsEmpty && IsXmlWhitespace(utf8[0]))
-                utf8 = utf8[1..];
+            string message = span.IndexOf("?>"u8) >= 0
+                ? "Duplicate XML declaration."
+                : "Unterminated XML declaration.";
+            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_MALFORMED_XML", message);
         }
 
-        return utf8;
+        while (!span.IsEmpty && IsXmlWhitespace(span[0]))
+            span = span[1..];
+
+        return span;
     }
 
     public static byte[] SpliceBeforeRootClose(ReadOnlySpan<byte> hostUtf8, XmlElementView root, ReadOnlySpan<byte> insertionUtf8)
@@ -1139,24 +1132,17 @@ internal static class XadesXmlHelpers
         }
 
         int extraCount = 0;
-        int maxNameLen = DefaultMaxWriteNameLength;
         foreach ((string prefix, _) in bindings)
         {
             if (prefix.Equals("xml", StringComparison.Ordinal) || ownDeclared.Contains(prefix))
                 continue;
             extraCount++;
-            int nameLen = prefix.Length == 0 ? 5 : 6 + prefix.Length;
-            if (nameLen > maxNameLen)
-                maxNameLen = nameLen;
         }
         foreach ((string localName, _) in xmlAttrs)
         {
             if (ownXmlAttrs.Contains(localName))
                 continue;
             extraCount++;
-            int nameLen = 4 + localName.Length;
-            if (nameLen > maxNameLen)
-                maxNameLen = nameLen;
         }
 
         if (extraCount == 0 && !stripOwnBaseAttr)
@@ -1168,31 +1154,18 @@ internal static class XadesXmlHelpers
             : null;
         if (attrBuffer is not null)
         {
-            using (var xmlWriter = new Utf8XmlWriter(attrBuffer, new XmlWriterOptions
+            foreach ((string prefix, string uri) in bindings)
             {
-                MaxDepth = 1,
-                MaxNameLength = maxNameLen,
-                MaxAttributes = extraCount,
-                MaxDocumentBytes = Math.Max(docUtf8.Length * 6L + 1024L, 65536L),
-                NamespaceMode = true,
-            }))
-            {
-                xmlWriter.StartElementUtf8("_"u8);
-                foreach ((string prefix, string uri) in bindings)
-                {
-                    if (prefix.Equals("xml", StringComparison.Ordinal) || ownDeclared.Contains(prefix))
-                        continue;
-                    xmlWriter.Attribute(prefix.Length == 0 ? "xmlns" : "xmlns:" + prefix, uri);
-                }
-                foreach ((string localName, string value) in xmlAttrs)
-                {
-                    if (!ownXmlAttrs.Contains(localName))
-                        xmlWriter.Attribute("xml:" + localName, value);
-                }
-                xmlWriter.EndElement();
-                xmlWriter.Complete();
+                if (prefix.Equals("xml", StringComparison.Ordinal) || ownDeclared.Contains(prefix))
+                    continue;
+                Utf8XmlNamespaceResolver.WriteDeclaration(attrBuffer, prefix.AsSpan(), uri.AsSpan());
             }
-            extraBytes = attrBuffer.WrittenSpan[2..^2];
+            foreach ((string localName, string value) in xmlAttrs)
+            {
+                if (!ownXmlAttrs.Contains(localName))
+                    Utf8XmlWriter.WriteAttributeFragment(attrBuffer, "xml".AsSpan(), localName.AsSpan(), value.AsSpan());
+            }
+            extraBytes = attrBuffer.WrittenSpan;
         }
 
         if (!stripOwnBaseAttr)
@@ -1233,14 +1206,12 @@ internal static class XadesXmlHelpers
         int nonWsLen = 0;
         char last1 = '\0';
         char last2 = '\0';
-        char last3 = '\0';
         for (int i = 0; i < base64Text.Length; i++)
         {
             char c = base64Text[i];
             if (!char.IsWhiteSpace(c))
             {
                 nonWsLen++;
-                last3 = last2;
                 last2 = last1;
                 last1 = c;
             }
@@ -1262,12 +1233,8 @@ internal static class XadesXmlHelpers
         Span<byte> buffer = rented is not null ? rented.AsSpan(0, bufLen) : stackBufStorage.AsSpan(bufLen);
         try
         {
-            if (!Convert.TryFromBase64String(base64Text, buffer, out int written))
-                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_INVALID_BASE64", "Base64 element content is invalid.");
-            if (padding == 2 && last3 is not ('A' or 'Q' or 'g' or 'w'))
-                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_INVALID_BASE64", "Base64 element content has non-canonical padding bits.");
-            if (padding == 1 && last2 is not ('A' or 'E' or 'I' or 'M' or 'Q' or 'U' or 'Y' or 'c' or 'g' or 'k' or 'o' or 's' or 'w' or '0' or '4' or '8'))
-                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_INVALID_BASE64", "Base64 element content has non-canonical padding bits.");
+            if (!Utf8XmlBase64Decoder.TryDecodeStrict(base64Text.AsSpan(), buffer, out int written))
+                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_INVALID_BASE64", "Base64 element content is invalid or has non-canonical padding bits.");
             if (written > maxDecodedBytes)
                 throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, limitCode, "Decoded Base64 payload exceeds configured limit.");
 
@@ -1300,7 +1267,7 @@ internal static class XadesXmlHelpers
             if (elem.LocalNameEquals(localName) && elem.NamespaceUriEquals(namespaceUri))
             {
                 if (found is not null)
-                    throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "CXML_XADES_AMBIGUOUS_ELEMENT", $"Multiple <{localName}> elements found where exactly one is required.");
+                    throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "CXML_XADES_AMBIGUOUS_ELEMENT", "Multiple matching XAdES elements found where exactly one is required.");
                 found = elem;
             }
         }

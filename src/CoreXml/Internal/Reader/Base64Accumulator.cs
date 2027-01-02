@@ -80,12 +80,17 @@ internal ref struct Base64Accumulator
             if (_full is null || _count == _full.Length)
             {
                 byte[][] next = ArrayPool<byte[]>.Shared.Rent(Math.Max(16, _count * 2));
-                if (_full is not null)
+                byte[][]? oldFull = _full;
+                if (oldFull is not null)
                 {
-                    _full.AsSpan(0, _count).CopyTo(next);
-                    ArrayPool<byte[]>.Shared.Return(_full, clearArray: true);
+                    oldFull.AsSpan(0, _count).CopyTo(next);
+                    _full = next;
+                    ArrayPool<byte[]>.Shared.Return(oldFull, clearArray: true);
                 }
-                _full = next;
+                else
+                {
+                    _full = next;
+                }
             }
 
             byte[] segment = ArrayPool<byte>.Shared.Rent(Math.Min(_total, MaximumSize));
@@ -116,13 +121,33 @@ internal ref struct Base64Accumulator
 
     public void Dispose()
     {
-        if (_current is not null) ZeroingArrayPool.Return(_current);
-        if (_full is not null)
-        {
-            for (int i = 0; i < _count; i++)
-                ZeroingArrayPool.Return(_full[i]);
-            ArrayPool<byte[]>.Shared.Return(_full, clearArray: true);
-        }
+        byte[]? current = _current;
+        byte[][]? full = _full;
+        int count = _count;
         this = default;
+
+        try
+        {
+            if (current is not null) ZeroingArrayPool.Return(current);
+        }
+        finally
+        {
+            if (full is not null)
+            {
+                try
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        byte[] seg = full[i];
+                        full[i] = null!;
+                        if (seg is not null) ZeroingArrayPool.Return(seg);
+                    }
+                }
+                finally
+                {
+                    ArrayPool<byte[]>.Shared.Return(full, clearArray: true);
+                }
+            }
+        }
     }
 }

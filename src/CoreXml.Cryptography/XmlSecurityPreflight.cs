@@ -284,6 +284,7 @@ public static partial class XmlSecurityPreflight
             (extraction.Mode == PreflightMode.MultiSignatureVerify && extraction.HasSignatureParentSelector);
         int referenceCount = 0;
         int certificateCount = 0;
+        int signatureKeyInfoCertCount = 0;
         int encryptedNodeCount = 0;
         int canonicalEstimateBytes = 0;
         int canonicalActiveDepth = isFragmentMode ? 1 : 0;
@@ -298,7 +299,21 @@ public static partial class XmlSecurityPreflight
         int targetMatchCount = 0;
 
         byte[]? firstCertDer = null;
+        List<ReadOnlyMemory<byte>>? sigKeyInfoCertsDer = null;
         string? firstKeyName = null;
+        int wsseStrCount = 0;
+        bool wsseStrHasReference = false;
+        bool wsseStrHasKeyIdentifier = false;
+        string? wsseStrTokenReferenceId = null;
+        string? wsseStrReferenceUri = null;
+        string? wsseStrReferenceValueType = null;
+        string? wsseStrKeyIdentifierValueType = null;
+        string? wsseStrKeyIdentifierEncodingType = null;
+        string? wsseStrKeyIdentifierValue = null;
+        byte[]? wsseStrKeyIdentifierBytes = null;
+        bool wsseStrHasEmbeddedToken = false;
+        byte[]? wsseStrEmbeddedCertDer = null;
+        List<ReadOnlyMemory<byte>>? wsseStrNestedX509CertsDer = null;
 
         InlineBuffer16<AttrSlice> attrInlineBuf = default;
         var attrBuffer = new StackList<AttrSlice>(attrInlineBuf);
@@ -450,6 +465,12 @@ public static partial class XmlSecurityPreflight
                     bool hasIdAttr = false;
                     ArenaSlice prefixListAttrSlice = ArenaSlice.Empty;
                     bool hasPrefixListAttr = false;
+                    ArenaSlice valueTypeAttrSlice = ArenaSlice.Empty;
+                    bool hasValueTypeAttr = false;
+                    ArenaSlice encodingTypeAttrSlice = ArenaSlice.Empty;
+                    bool hasEncodingTypeAttr = false;
+                    ArenaSlice wsuIdAttrSlice = ArenaSlice.Empty;
+                    bool hasWsuIdAttr = false;
 
                     if (attrBuffer.Count > 0)
                     {
@@ -543,6 +564,23 @@ public static partial class XmlSecurityPreflight
                                     prefixListAttrSlice = attr.Value;
                                     hasPrefixListAttr = true;
                                 }
+                                else if (aLocalSpan.SequenceEqual("ValueType"u8))
+                                {
+                                    valueTypeAttrSlice = attr.Value;
+                                    hasValueTypeAttr = true;
+                                }
+                                else if (aLocalSpan.SequenceEqual("EncodingType"u8))
+                                {
+                                    encodingTypeAttrSlice = attr.Value;
+                                    hasEncodingTypeAttr = true;
+                                }
+                            }
+                            else if (role == ElementRole.WsseSecurityTokenReference &&
+                                     aNsSpan.SequenceEqual(WsseSecurityTokenReferenceHelper.WsuNamespaceUtf8) &&
+                                     aLocalSpan.SequenceEqual("Id"u8))
+                            {
+                                wsuIdAttrSlice = attr.Value;
+                                hasWsuIdAttr = true;
                             }
                         }
                     }
@@ -683,6 +721,10 @@ public static partial class XmlSecurityPreflight
                     bool inSignatureKeyInfo = role == ElementRole.DsKeyInfo
                         ? parentRole == ElementRole.DsSignature
                         : (parentIdx >= 0 && elementStack[parentIdx].InSignatureKeyInfo);
+                    bool inWsseStr = role == ElementRole.WsseSecurityTokenReference ||
+                        (parentIdx >= 0 && elementStack[parentIdx].InWsseStr);
+                    bool inWsseEmbedded = role == ElementRole.WsseEmbedded ||
+                        (parentIdx >= 0 && elementStack[parentIdx].InWsseEmbedded);
 
                     var frame = new ElementFrame(
                         elemStart,
@@ -692,6 +734,8 @@ public static partial class XmlSecurityPreflight
                         matchesNestedSignatureParent,
                         role,
                         inSignatureKeyInfo,
+                        inWsseStr,
+                        inWsseEmbedded,
                         matchesAnyExtraTarget,
                         matchedExtraTargetMask,
                         extraAncestorSlotMask);
@@ -901,10 +945,86 @@ public static partial class XmlSecurityPreflight
                         case ElementRole.DsX509Certificate:
                             ChargeWork(10, ref workUnits, ref nextCancelCheck, effectiveLimits, cancellationToken);
                             certificateCount++;
-                            if (certificateCount > effectiveLimits.MaxCertificatesInKeyInfo)
+                            if (frame.InSignatureKeyInfo)
+                            {
+                                signatureKeyInfoCertCount++;
+                                if (signatureKeyInfoCertCount > effectiveLimits.MaxKeyInfoCertificates)
+                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_CERTIFICATES");
+                            }
+                            else if (certificateCount > effectiveLimits.MaxCertificatesInKeyInfo)
+                            {
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_CERTIFICATES");
+                            }
                             ResetBase64Decoder(ref base64Decoder, effectiveLimits.MaxDecodedBase64Bytes - decodedBase64Bytes);
-                            captureCurrentCertBase64 = frame.InSignatureKeyInfo && firstCertDer is null;
+                            captureCurrentCertBase64 = frame.InSignatureKeyInfo;
+                            if (captureCurrentCertBase64)
+                                (certCaptureWriter ??= new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true)).Reset();
+                            break;
+
+                        case ElementRole.WsseSecurityTokenReference:
+                            wsseStrCount++;
+                            if (wsseStrCount > 1)
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_MULTIPLE_STR");
+                            if (hasWsuIdAttr)
+                            {
+                                ReadOnlySpan<byte> wsuIdSpan = arena.GetSpan(wsuIdAttrSlice);
+                                if (!wsuIdSpan.IsEmpty)
+                                    wsseStrTokenReferenceId = Encoding.UTF8.GetString(wsuIdSpan);
+                            }
+                            break;
+
+                        case ElementRole.WsseReference:
+                            if (wsseStrHasReference)
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_DUPLICATE_STR_CHILD");
+                            wsseStrHasReference = true;
+                            if (!extraction.AllowExternalStrReference &&
+                                (!hasUriAttr || !WsseSecurityTokenReferenceHelper.IsSameDocumentFragmentUriUtf8(uriSpan)))
+                            {
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_EXTERNAL_KEY_REF");
+                            }
+                            if (hasUriAttr && !uriSpan.IsEmpty)
+                                wsseStrReferenceUri = Encoding.UTF8.GetString(uriSpan);
+                            if (hasValueTypeAttr)
+                            {
+                                ReadOnlySpan<byte> vtSpan = arena.GetSpan(valueTypeAttrSlice);
+                                if (!vtSpan.IsEmpty)
+                                    wsseStrReferenceValueType = Encoding.UTF8.GetString(vtSpan);
+                            }
+                            break;
+
+                        case ElementRole.WsseKeyIdentifier:
+                            if (wsseStrHasKeyIdentifier)
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_DUPLICATE_STR_CHILD");
+                            wsseStrHasKeyIdentifier = true;
+                            if (hasValueTypeAttr)
+                            {
+                                ReadOnlySpan<byte> vtSpan = arena.GetSpan(valueTypeAttrSlice);
+                                if (!vtSpan.IsEmpty)
+                                    wsseStrKeyIdentifierValueType = Encoding.UTF8.GetString(vtSpan);
+                            }
+                            if (hasEncodingTypeAttr)
+                            {
+                                ReadOnlySpan<byte> etSpan = arena.GetSpan(encodingTypeAttrSlice);
+                                if (!etSpan.IsEmpty)
+                                    wsseStrKeyIdentifierEncodingType = Encoding.UTF8.GetString(etSpan);
+                            }
+                            (keyNameWriter ??= new XmlPooledBufferWriter(128, zeroBuffersOnDispose: true)).Reset();
+                            break;
+
+                        case ElementRole.WsseBinarySecurityToken:
+                            ChargeWork(10, ref workUnits, ref nextCancelCheck, effectiveLimits, cancellationToken);
+                            if (!hasValueTypeAttr || !WsseSecurityTokenReferenceHelper.IsX509v3ValueTypeUtf8(arena.GetSpan(valueTypeAttrSlice)))
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_STR_INVALID_VALUE_TYPE");
+                            if (!hasEncodingTypeAttr || !WsseSecurityTokenReferenceHelper.IsBase64BinaryEncodingTypeUtf8(arena.GetSpan(encodingTypeAttrSlice)))
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_STR_INVALID_ENCODING_TYPE");
+                            if (frame.InSignatureKeyInfo)
+                            {
+                                signatureKeyInfoCertCount++;
+                                if (signatureKeyInfoCertCount > effectiveLimits.MaxKeyInfoCertificates)
+                                    throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_CERTIFICATES");
+                            }
+                            ResetBase64Decoder(ref base64Decoder, effectiveLimits.MaxDecodedBase64Bytes - decodedBase64Bytes);
+                            captureCurrentCertBase64 = frame.InSignatureKeyInfo;
                             if (captureCurrentCertBase64)
                                 (certCaptureWriter ??= new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true)).Reset();
                             break;
@@ -1214,14 +1334,60 @@ public static partial class XmlSecurityPreflight
                             CompleteBase64Decoder(base64Decoder!, ref decodedBase64Bytes);
                             if (captureCurrentCertBase64 && certCaptureWriter is not null)
                             {
-                                firstCertDer = certCaptureWriter.WrittenSpan.ToArray();
+                                byte[] certBytes = certCaptureWriter.WrittenSpan.ToArray();
                                 certCaptureWriter.Reset();
+                                if (frame.InWsseEmbedded)
+                                {
+                                    wsseStrHasEmbeddedToken = true;
+                                    wsseStrEmbeddedCertDer ??= certBytes;
+                                }
+                                else if (frame.InWsseStr)
+                                {
+                                    (wsseStrNestedX509CertsDer ??= []).Add(certBytes);
+                                    firstCertDer ??= certBytes;
+                                }
+                                else
+                                {
+                                    firstCertDer ??= certBytes;
+                                    (sigKeyInfoCertsDer ??= []).Add(certBytes);
+                                }
                             }
                             captureCurrentCertBase64 = false;
                             if (extraction.Mode != PreflightMode.None)
                             {
                                 OnEndCertificateExtraction(ref extraction, depth, extractLeafWriter);
                             }
+                            break;
+                        }
+
+                        case ElementRole.WsseBinarySecurityToken:
+                        {
+                            CompleteBase64Decoder(base64Decoder!, ref decodedBase64Bytes);
+                            if (captureCurrentCertBase64 && certCaptureWriter is not null)
+                            {
+                                byte[] certBytes = certCaptureWriter.WrittenSpan.ToArray();
+                                certCaptureWriter.Reset();
+                                wsseStrHasEmbeddedToken = true;
+                                wsseStrEmbeddedCertDer ??= certBytes;
+                            }
+                            captureCurrentCertBase64 = false;
+                            break;
+                        }
+
+                        case ElementRole.WsseKeyIdentifier:
+                        {
+                            if (keyNameWriter is not null && keyNameWriter.WrittenCount > 0)
+                            {
+                                string trimmed = Encoding.UTF8.GetString(keyNameWriter.WrittenSpan).Trim();
+                                wsseStrKeyIdentifierValue = trimmed;
+                                int maxKiBytes = Math.Min(effectiveLimits.MaxDecodedBase64Bytes, effectiveLimits.MaxInputBytes);
+                                wsseStrKeyIdentifierBytes = WsseSecurityTokenReferenceHelper.DecodeKeyIdentifierBytes(
+                                    trimmed,
+                                    wsseStrKeyIdentifierValueType,
+                                    wsseStrKeyIdentifierEncodingType,
+                                    maxKiBytes);
+                            }
+                            keyNameWriter?.Reset();
                             break;
                         }
 
@@ -1387,8 +1553,8 @@ public static partial class XmlSecurityPreflight
                         IsBase64LeafRole(activeRole);
                     bool inKeyInfo = elementStack.Count > 0 && elementStack[^1].InSignatureKeyInfo;
                     bool captureKeyName = reader.TokenType is XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Whitespace &&
-                        activeRole == ElementRole.DsKeyName &&
-                        ((inKeyInfo && firstKeyName is null) || extraction.ActiveKeyNameCapture);
+                        ((activeRole == ElementRole.DsKeyName && ((inKeyInfo && firstKeyName is null) || extraction.ActiveKeyNameCapture)) ||
+                         activeRole == ElementRole.WsseKeyIdentifier);
 
                     if (!reader.ValueIsEscaped && !reader.HasValueSequence)
                     {
@@ -1555,9 +1721,45 @@ public static partial class XmlSecurityPreflight
             throw;
         }
 
-        XmlSignerHint hint = (firstCertDer is null && firstKeyName is null)
+        XmlSecurityTokenReference? wsseStr = null;
+        if (wsseStrCount == 1 &&
+            (wsseStrReferenceUri is not null ||
+             wsseStrReferenceValueType is not null ||
+             wsseStrKeyIdentifierValue is not null ||
+             wsseStrKeyIdentifierValueType is not null ||
+             wsseStrHasEmbeddedToken ||
+             wsseStrNestedX509CertsDer is not null ||
+             wsseStrTokenReferenceId is not null))
+        {
+            wsseStr = new XmlSecurityTokenReference(
+                referenceUri: wsseStrReferenceUri,
+                referenceValueType: wsseStrReferenceValueType,
+                keyIdentifierValueType: wsseStrKeyIdentifierValueType,
+                keyIdentifierEncodingType: wsseStrKeyIdentifierEncodingType,
+                keyIdentifierBytes: wsseStrKeyIdentifierBytes is not null ? wsseStrKeyIdentifierBytes : ReadOnlyMemory<byte>.Empty,
+                keyIdentifierValue: wsseStrKeyIdentifierValue,
+                hasEmbeddedToken: wsseStrHasEmbeddedToken,
+                embeddedCertificateDer: wsseStrEmbeddedCertDer is not null ? wsseStrEmbeddedCertDer : ReadOnlyMemory<byte>.Empty,
+                nestedX509CertificatesDer: wsseStrNestedX509CertsDer,
+                tokenReferenceId: wsseStrTokenReferenceId);
+        }
+
+        IReadOnlyList<ReadOnlyMemory<byte>>? effectiveChainDer =
+            sigKeyInfoCertsDer is { Count: > 0 }
+                ? sigKeyInfoCertsDer
+                : wsseStrNestedX509CertsDer;
+
+        XmlSignerHint hint = (firstCertDer is null && firstKeyName is null && effectiveChainDer is null && wsseStr is null)
             ? XmlSignerHint.Empty
-            : new XmlSignerHint(firstCertDer is not null ? firstCertDer : ReadOnlyMemory<byte>.Empty, firstKeyName);
+            : (effectiveChainDer is { Count: > 1 } || wsseStr is not null)
+                ? new XmlSignerHint(
+                    firstCertDer is not null ? firstCertDer : ReadOnlyMemory<byte>.Empty,
+                    firstKeyName,
+                    effectiveChainDer,
+                    wsseStr)
+                : new XmlSignerHint(
+                    firstCertDer is not null ? firstCertDer : ReadOnlyMemory<byte>.Empty,
+                    firstKeyName);
 
         return new XmlSecurityPreflightResult(
             targetStart,
@@ -1723,7 +1925,7 @@ public static partial class XmlSecurityPreflight
             {
                 return parentRole switch
                 {
-                    ElementRole.DsKeyInfo => ElementRole.DsX509Data,
+                    ElementRole.DsKeyInfo or ElementRole.WsseSecurityTokenReference or ElementRole.WsseEmbedded => ElementRole.DsX509Data,
                     ElementRole.XencEncryptedKeyKeyInfo or ElementRole.XencRecipientKeyInfo => ElementRole.XencX509Data,
                     _ => throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_UNEXPECTED_DS_STRUCTURE"),
                 };
@@ -1821,6 +2023,25 @@ public static partial class XmlSecurityPreflight
             return ElementRole.DsigMoreSignatureContext;
         }
 
+        if (ns.SequenceEqual(WsseSecurityTokenReferenceHelper.WsseNamespaceUtf8))
+        {
+            if (inNestedSignature)
+                return ElementRole.None;
+            if (local.SequenceEqual("SecurityTokenReference"u8) && parentRole == ElementRole.DsKeyInfo)
+                return ElementRole.WsseSecurityTokenReference;
+            if (local.SequenceEqual("Reference"u8) && parentRole == ElementRole.WsseSecurityTokenReference)
+                return ElementRole.WsseReference;
+            if (local.SequenceEqual("KeyIdentifier"u8) && parentRole == ElementRole.WsseSecurityTokenReference)
+                return ElementRole.WsseKeyIdentifier;
+            if (local.SequenceEqual("Embedded"u8) && parentRole == ElementRole.WsseSecurityTokenReference)
+                return ElementRole.WsseEmbedded;
+            if (local.SequenceEqual("BinarySecurityToken"u8) && parentRole == ElementRole.WsseEmbedded)
+                return ElementRole.WsseBinarySecurityToken;
+            if (hasEncProfile && IsStrictEncParent(parentRole))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_UNEXPECTED_ENC_STRUCTURE");
+            return ElementRole.None;
+        }
+
         if (hasEncProfile && IsStrictEncParent(parentRole))
             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_UNEXPECTED_ENC_STRUCTURE");
 
@@ -1849,10 +2070,11 @@ public static partial class XmlSecurityPreflight
         ElementRole.DsDigestValue or
         ElementRole.XencCipherValue or
         ElementRole.Dsig11PublicKey or
-        ElementRole.DsigMoreSignatureContext;
+        ElementRole.DsigMoreSignatureContext or
+        ElementRole.WsseBinarySecurityToken;
 
     private static bool IsLeafRole(ElementRole role) =>
-        IsBase64LeafRole(role) || role == ElementRole.DsKeyName;
+        IsBase64LeafRole(role) || role is ElementRole.DsKeyName or ElementRole.WsseKeyIdentifier;
 
     private static void ValidateReferenceUri(bool hasUriAttr, ReadOnlySpan<byte> uriUtf8, XmlSignatureProfile? profile)
     {
@@ -2088,6 +2310,11 @@ public static partial class XmlSecurityPreflight
         XencCipherData,
         XencCipherValue,
         DsigMoreSignatureContext,
+        WsseSecurityTokenReference,
+        WsseReference,
+        WsseKeyIdentifier,
+        WsseEmbedded,
+        WsseBinarySecurityToken,
     }
 
     [StructLayout(LayoutKind.Auto)]
@@ -2107,6 +2334,8 @@ public static partial class XmlSecurityPreflight
         bool matchesNestedSignatureParent,
         ElementRole role,
         bool inSignatureKeyInfo,
+        bool inWsseStr,
+        bool inWsseEmbedded,
         bool matchesAnyExtraTarget,
         ulong matchedExtraTargetMask,
         ulong extraAncestorMatchMask)
@@ -2118,6 +2347,8 @@ public static partial class XmlSecurityPreflight
         internal readonly bool MatchesNestedSignatureParent = matchesNestedSignatureParent;
         internal readonly ElementRole Role = role;
         internal readonly bool InSignatureKeyInfo = inSignatureKeyInfo;
+        internal readonly bool InWsseStr = inWsseStr;
+        internal readonly bool InWsseEmbedded = inWsseEmbedded;
         internal readonly bool MatchesAnyExtraTarget = matchesAnyExtraTarget;
         internal readonly ulong MatchedExtraTargetMask = matchedExtraTargetMask;
         internal readonly ulong ExtraAncestorMatchMask = extraAncestorMatchMask;

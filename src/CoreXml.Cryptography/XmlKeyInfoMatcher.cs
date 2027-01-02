@@ -22,6 +22,9 @@ public sealed class XmlParsedKeyInfo
     /// <summary>Gets the raw DER bytes of the embedded <c>ds:X509Certificate</c>, if present.</summary>
     public ReadOnlyMemory<byte> RawCertificateDer { get; }
 
+    /// <summary>Gets the leaf-first X.509 certificate DER chain parsed from <c>ds:X509Data/ds:X509Certificate</c> elements.</summary>
+    public IReadOnlyList<ReadOnlyMemory<byte>> CertificateChainDer { get; }
+
     /// <summary>Gets the uppercase hexadecimal SHA-256 thumbprint of the embedded <c>ds:X509Certificate</c>, if present.</summary>
     public string? CertificateThumbprintSha256 { get; }
 
@@ -34,22 +37,35 @@ public sealed class XmlParsedKeyInfo
     /// <summary>Gets the untrusted <c>ds:KeyName</c> value, if present.</summary>
     public string? KeyName { get; }
 
-    /// <summary>Gets whether any cryptographic key binding (<c>ds:X509Certificate</c>, <c>ds:X509SKI</c>, or <c>ds:KeyValue</c>) was parsed.</summary>
+    /// <summary>Gets the parsed untrusted <c>wsse:SecurityTokenReference</c> inside <c>ds:KeyInfo</c>, if present.</summary>
+    public XmlSecurityTokenReference? SecurityTokenReference { get; }
+
+    /// <summary>Gets whether any cryptographic key binding (<c>ds:X509Certificate</c>, <c>ds:X509SKI</c>, <c>ds:KeyValue</c>, or embedded/nested token certificate) was parsed.</summary>
     public bool HasKeyMaterial =>
-        !RawCertificateDer.IsEmpty || !SubjectPublicKeyInfo.IsEmpty || !SubjectKeyIdentifier.IsEmpty;
+        !RawCertificateDer.IsEmpty ||
+        CertificateChainDer.Count > 0 ||
+        !SubjectPublicKeyInfo.IsEmpty ||
+        !SubjectKeyIdentifier.IsEmpty ||
+        SecurityTokenReference is { HasEmbeddedToken: true } or { NestedX509CertificatesDer.Count: > 0 };
 
     internal XmlParsedKeyInfo(
         ReadOnlyMemory<byte> rawCertificateDer,
         string? certificateThumbprintSha256,
         ReadOnlyMemory<byte> subjectPublicKeyInfo,
         ReadOnlyMemory<byte> subjectKeyIdentifier,
-        string? keyName)
+        string? keyName,
+        IReadOnlyList<ReadOnlyMemory<byte>>? certificateChainDer = null,
+        XmlSecurityTokenReference? securityTokenReference = null)
     {
         RawCertificateDer = rawCertificateDer;
+        CertificateChainDer = certificateChainDer is { Count: > 0 }
+            ? certificateChainDer
+            : (rawCertificateDer.IsEmpty ? [] : [rawCertificateDer]);
         CertificateThumbprintSha256 = certificateThumbprintSha256;
         SubjectPublicKeyInfo = subjectPublicKeyInfo;
         SubjectKeyIdentifier = subjectKeyIdentifier;
         KeyName = keyName;
+        SecurityTokenReference = securityTokenReference;
     }
 }
 
@@ -111,6 +127,8 @@ public static class XmlKeyInfoMatcher
         byte[]? certSpki = null;
         byte[]? certSki = null;
         string? certThumbprint = null;
+        List<ReadOnlyMemory<byte>>? certChainDer = null;
+        int totalKeyInfoCertCount = 0;
         byte[]? skiBytes = null;
         byte[]? keyValueSpki = null;
         string? keyName = null;
@@ -118,6 +136,21 @@ public static class XmlKeyInfoMatcher
         byte[]? rsaExponent = null;
         EcCurveKind ecNamedCurve = EcCurveKind.None;
         byte[]? ecPublicKeyBytes = null;
+        int wsseStrCount = 0;
+        int wsseStrDepth = -1;
+        int wsseEmbeddedDepth = -1;
+        string? strTokenReferenceId = null;
+        string? strReferenceUri = null;
+        string? strReferenceValueType = null;
+        string? strKeyIdentifierValueType = null;
+        string? strKeyIdentifierEncodingType = null;
+        string? strKeyIdentifierValue = null;
+        byte[]? strKeyIdentifierBytes = null;
+        bool strHasReference = false;
+        bool strHasKeyIdentifier = false;
+        bool strHasEmbeddedToken = false;
+        byte[]? strEmbeddedCertDer = null;
+        List<ReadOnlyMemory<byte>>? strNestedX509CertsDer = null;
         IXmlKeyInfoParser? activeCustomParser = null;
         int customParserDepth = -1;
         int customParserStart = -1;
@@ -193,6 +226,55 @@ public static class XmlKeyInfoMatcher
                         else
                             ecNamedCurve = ClassifyEcCurve(uriUtf8);
                     }
+                    else if (role == KeyInfoRole.WsseSecurityTokenReference)
+                    {
+                        wsseStrCount++;
+                        if (wsseStrCount > 1)
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_MULTIPLE_STR");
+                        wsseStrDepth = roleDepth + 1;
+                        if (startTag.TryGetAttributeValue(WsseSecurityTokenReferenceHelper.WsuNamespaceUtf8, "Id"u8, out ReadOnlySpan<byte> wsuIdUtf8) && !wsuIdUtf8.IsEmpty)
+                            strTokenReferenceId = Encoding.UTF8.GetString(wsuIdUtf8);
+                    }
+                    else if (role == KeyInfoRole.WsseReference)
+                    {
+                        if (strHasReference)
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_DUPLICATE_STR_CHILD");
+                        strHasReference = true;
+                        if (startTag.TryGetAttributeValue([], "URI"u8, out ReadOnlySpan<byte> refUriUtf8) && !refUriUtf8.IsEmpty)
+                            strReferenceUri = Encoding.UTF8.GetString(refUriUtf8);
+                        if (startTag.TryGetAttributeValue([], "ValueType"u8, out ReadOnlySpan<byte> refVtUtf8) && !refVtUtf8.IsEmpty)
+                            strReferenceValueType = Encoding.UTF8.GetString(refVtUtf8);
+                    }
+                    else if (role == KeyInfoRole.WsseKeyIdentifier)
+                    {
+                        if (strHasKeyIdentifier)
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_DUPLICATE_STR_CHILD");
+                        strHasKeyIdentifier = true;
+                        if (startTag.TryGetAttributeValue([], "ValueType"u8, out ReadOnlySpan<byte> kiVtUtf8) && !kiVtUtf8.IsEmpty)
+                            strKeyIdentifierValueType = Encoding.UTF8.GetString(kiVtUtf8);
+                        if (startTag.TryGetAttributeValue([], "EncodingType"u8, out ReadOnlySpan<byte> kiEtUtf8) && !kiEtUtf8.IsEmpty)
+                            strKeyIdentifierEncodingType = Encoding.UTF8.GetString(kiEtUtf8);
+                    }
+                    else if (role == KeyInfoRole.WsseEmbedded)
+                    {
+                        wsseEmbeddedDepth = roleDepth + 1;
+                    }
+                    else if (role == KeyInfoRole.WsseBinarySecurityToken)
+                    {
+                        if (!startTag.TryGetAttributeValue([], "ValueType"u8, out ReadOnlySpan<byte> bstVtUtf8) ||
+                            !WsseSecurityTokenReferenceHelper.IsX509v3ValueTypeUtf8(bstVtUtf8))
+                        {
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_STR_INVALID_VALUE_TYPE");
+                        }
+                        if (!startTag.TryGetAttributeValue([], "EncodingType"u8, out ReadOnlySpan<byte> bstEtUtf8) ||
+                            !WsseSecurityTokenReferenceHelper.IsBase64BinaryEncodingTypeUtf8(bstEtUtf8))
+                        {
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_STR_INVALID_ENCODING_TYPE");
+                        }
+                        totalKeyInfoCertCount++;
+                        if (totalKeyInfoCertCount > effectiveLimits.MaxKeyInfoCertificates)
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_CERTIFICATES");
+                    }
 
                     if (IsBase64LeafRole(role))
                     {
@@ -203,7 +285,7 @@ public static class XmlKeyInfoMatcher
                         else
                             base64Decoder.Reset(remaining);
                     }
-                    else if (role == KeyInfoRole.KeyName)
+                    else if (role is KeyInfoRole.KeyName or KeyInfoRole.WsseKeyIdentifier)
                     {
                         leafWriter.Reset();
                     }
@@ -224,7 +306,7 @@ public static class XmlKeyInfoMatcher
                         {
                             AppendLeafBase64(ref reader, base64Decoder!, leafWriter, ref totalDecodedChars, effectiveLimits.MaxDecodedCharacters, textScratch);
                         }
-                        else if (activeRole == KeyInfoRole.KeyName)
+                        else if (activeRole is KeyInfoRole.KeyName or KeyInfoRole.WsseKeyIdentifier)
                         {
                             AppendLeafText(ref reader, leafWriter, ref totalDecodedChars, effectiveLimits.MaxDecodedCharacters, textScratch);
                         }
@@ -262,21 +344,77 @@ public static class XmlKeyInfoMatcher
                     {
                         case KeyInfoRole.X509Certificate:
                         {
+                            totalKeyInfoCertCount++;
+                            if (totalKeyInfoCertCount > effectiveLimits.MaxKeyInfoCertificates)
+                                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_CERTIFICATES");
+
                             byte[] decoded = CompleteBase64Leaf(base64Decoder!, leafWriter, ref totalDecodedBase64Bytes);
                             using X509Certificate2 cert = LoadCertificateFailClosed(decoded);
                             byte[] spki = cert.PublicKey.ExportSubjectPublicKeyInfo();
                             byte[] extractedSki = XmlVerifiedSigner.ExtractSubjectKeyIdentifier(cert);
                             string thumbprint = cert.GetCertHashString(HashAlgorithmName.SHA256);
 
-                            if (certDer is not null)
-                                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_KEYINFO_MULTIPLE_CERTS");
-
-                            certDer = decoded;
-                            certSpki = spki;
-                            certSki = extractedSki.Length > 0 ? extractedSki : null;
-                            certThumbprint = thumbprint;
+                            if (wsseEmbeddedDepth >= 0)
+                            {
+                                strHasEmbeddedToken = true;
+                                strEmbeddedCertDer ??= decoded;
+                            }
+                            else if (wsseStrDepth >= 0)
+                            {
+                                (strNestedX509CertsDer ??= []).Add(decoded);
+                                if (certDer is null)
+                                {
+                                    certDer = decoded;
+                                    certSpki = spki;
+                                    certSki = extractedSki.Length > 0 ? extractedSki : null;
+                                    certThumbprint = thumbprint;
+                                }
+                            }
+                            else
+                            {
+                                (certChainDer ??= []).Add(decoded);
+                                if (certDer is null)
+                                {
+                                    certDer = decoded;
+                                    certSpki = spki;
+                                    certSki = extractedSki.Length > 0 ? extractedSki : null;
+                                    certThumbprint = thumbprint;
+                                }
+                            }
                             break;
                         }
+                        case KeyInfoRole.WsseBinarySecurityToken:
+                        {
+                            byte[] decoded = CompleteBase64Leaf(base64Decoder!, leafWriter, ref totalDecodedBase64Bytes);
+                            using (LoadCertificateFailClosed(decoded)) { }
+                            strHasEmbeddedToken = true;
+                            strEmbeddedCertDer ??= decoded;
+                            break;
+                        }
+                        case KeyInfoRole.WsseKeyIdentifier:
+                        {
+                            if (leafWriter.WrittenCount > 0)
+                            {
+                                string trimmed = Encoding.UTF8.GetString(leafWriter.WrittenSpan).Trim();
+                                strKeyIdentifierValue = trimmed;
+                                int maxKiBytes = Math.Min(effectiveLimits.MaxDecodedBase64Bytes, effectiveLimits.MaxInputBytes);
+                                strKeyIdentifierBytes = WsseSecurityTokenReferenceHelper.DecodeKeyIdentifierBytes(
+                                    trimmed,
+                                    strKeyIdentifierValueType,
+                                    strKeyIdentifierEncodingType,
+                                    maxKiBytes);
+                            }
+                            leafWriter.Reset();
+                            break;
+                        }
+                        case KeyInfoRole.WsseEmbedded:
+                            if (roleDepth == wsseEmbeddedDepth - 1)
+                                wsseEmbeddedDepth = -1;
+                            break;
+                        case KeyInfoRole.WsseSecurityTokenReference:
+                            if (roleDepth == wsseStrDepth - 1)
+                                wsseStrDepth = -1;
+                            break;
                         case KeyInfoRole.X509Ski:
                         {
                             byte[] decoded = CompleteBase64Leaf(base64Decoder!, leafWriter, ref totalDecodedBase64Bytes);
@@ -377,13 +515,45 @@ public static class XmlKeyInfoMatcher
             throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_KEYINFO_CONFLICTING_KEYS");
         }
 
+        XmlSecurityTokenReference? parsedStr = null;
+        if (wsseStrCount == 1 &&
+            (strReferenceUri is not null ||
+             strReferenceValueType is not null ||
+             strKeyIdentifierValue is not null ||
+             strKeyIdentifierValueType is not null ||
+             strHasEmbeddedToken ||
+             strNestedX509CertsDer is not null ||
+             strTokenReferenceId is not null))
+        {
+            parsedStr = new XmlSecurityTokenReference(
+                referenceUri: strReferenceUri,
+                referenceValueType: strReferenceValueType,
+                keyIdentifierValueType: strKeyIdentifierValueType,
+                keyIdentifierEncodingType: strKeyIdentifierEncodingType,
+                keyIdentifierBytes: strKeyIdentifierBytes is not null ? strKeyIdentifierBytes : ReadOnlyMemory<byte>.Empty,
+                keyIdentifierValue: strKeyIdentifierValue,
+                hasEmbeddedToken: strHasEmbeddedToken,
+                embeddedCertificateDer: strEmbeddedCertDer is not null ? strEmbeddedCertDer : ReadOnlyMemory<byte>.Empty,
+                nestedX509CertificatesDer: strNestedX509CertsDer,
+                tokenReferenceId: strTokenReferenceId);
+        }
+
+        IReadOnlyList<ReadOnlyMemory<byte>> effectiveChainDer =
+            certChainDer is { Count: > 0 }
+                ? certChainDer
+                : (strNestedX509CertsDer is { Count: > 0 }
+                    ? strNestedX509CertsDer
+                    : (certDer is not null ? [certDer] : []));
+
         byte[]? effectiveSpki = certSpki ?? keyValueSpki;
         return new XmlParsedKeyInfo(
             certDer is not null ? certDer : ReadOnlyMemory<byte>.Empty,
             certThumbprint,
             effectiveSpki is not null ? effectiveSpki : ReadOnlyMemory<byte>.Empty,
             skiBytes is not null ? skiBytes : ReadOnlyMemory<byte>.Empty,
-            keyName);
+            keyName,
+            effectiveChainDer,
+            parsedStr);
     }
 
     /// <summary>
@@ -494,6 +664,35 @@ public static class XmlKeyInfoMatcher
         return matchedAny;
     }
 
+    internal static bool MatchesSubjectKeyIdentifier(X509Certificate2 certificate, ReadOnlySpan<byte> expectedSki)
+    {
+        if (expectedSki.IsEmpty)
+            return false;
+
+        foreach (X509Extension ext in certificate.Extensions)
+        {
+            if (ext is X509SubjectKeyIdentifierExtension skiExt)
+            {
+                ReadOnlySpan<byte> actualSki = skiExt.SubjectKeyIdentifierBytes.Span;
+                return !actualSki.IsEmpty && CryptographicOperations.FixedTimeEquals(expectedSki, actualSki);
+            }
+        }
+        return false;
+    }
+
+    internal static bool MatchesSha1Thumbprint(X509Certificate2 certificate, ReadOnlySpan<byte> expectedThumbprintSha1)
+    {
+        if (expectedThumbprintSha1.Length != 20)
+            return false;
+
+        StackBuffer32<byte> hashStorage = default;
+        Span<byte> actualHash = hashStorage.AsSpan(20);
+        if (!certificate.TryGetCertHash(HashAlgorithmName.SHA1, actualHash, out int written) || written != 20)
+            return false;
+
+        return CryptographicOperations.FixedTimeEquals(expectedThumbprintSha1, actualHash);
+    }
+
     internal static bool FixedTimeEqualsHexThumbprint(string leftHex, string rightHex)
     {
         if (leftHex.Length == 0 || (leftHex.Length & 1) != 0 || leftHex.Length != rightHex.Length)
@@ -516,9 +715,10 @@ public static class XmlKeyInfoMatcher
         }
 
         byte[] rentedLeft = ArrayPool<byte>.Shared.Rent(byteLen);
-        byte[] rentedRight = ArrayPool<byte>.Shared.Rent(byteLen);
+        byte[]? rentedRight = null;
         try
         {
+            rentedRight = ArrayPool<byte>.Shared.Rent(byteLen);
             Span<byte> leftSpan = rentedLeft.AsSpan(0, byteLen);
             Span<byte> rightSpan = rentedRight.AsSpan(0, byteLen);
             if (Convert.FromHexString(leftHex.AsSpan(), leftSpan, out _, out int leftWritten) != OperationStatus.Done ||
@@ -531,8 +731,15 @@ public static class XmlKeyInfoMatcher
         }
         finally
         {
-            ZeroingArrayPool.Return(rentedLeft);
-            ZeroingArrayPool.Return(rentedRight);
+            try
+            {
+                ZeroingArrayPool.Return(rentedLeft);
+            }
+            finally
+            {
+                if (rentedRight is not null)
+                    ZeroingArrayPool.Return(rentedRight);
+            }
         }
     }
 
@@ -553,6 +760,8 @@ public static class XmlKeyInfoMatcher
             return parentRole switch
             {
                 KeyInfoRole.KeyInfo when localSpan.SequenceEqual("X509Data"u8) => KeyInfoRole.X509Data,
+                KeyInfoRole.WsseSecurityTokenReference when localSpan.SequenceEqual("X509Data"u8) => KeyInfoRole.X509Data,
+                KeyInfoRole.WsseEmbedded when localSpan.SequenceEqual("X509Data"u8) => KeyInfoRole.X509Data,
                 KeyInfoRole.KeyInfo when localSpan.SequenceEqual("KeyValue"u8) => KeyInfoRole.KeyValue,
                 KeyInfoRole.KeyInfo when localSpan.SequenceEqual("KeyName"u8) => KeyInfoRole.KeyName,
                 KeyInfoRole.X509Data when localSpan.SequenceEqual("X509Certificate"u8) => KeyInfoRole.X509Certificate,
@@ -560,6 +769,19 @@ public static class XmlKeyInfoMatcher
                 KeyInfoRole.KeyValue when localSpan.SequenceEqual("RSAKeyValue"u8) => KeyInfoRole.RsaKeyValue,
                 KeyInfoRole.RsaKeyValue when localSpan.SequenceEqual("Modulus"u8) => KeyInfoRole.RsaModulus,
                 KeyInfoRole.RsaKeyValue when localSpan.SequenceEqual("Exponent"u8) => KeyInfoRole.RsaExponent,
+                _ => KeyInfoRole.Ignored,
+            };
+        }
+
+        if (nsSpan.SequenceEqual(WsseSecurityTokenReferenceHelper.WsseNamespaceUtf8))
+        {
+            return parentRole switch
+            {
+                KeyInfoRole.KeyInfo when localSpan.SequenceEqual("SecurityTokenReference"u8) => KeyInfoRole.WsseSecurityTokenReference,
+                KeyInfoRole.WsseSecurityTokenReference when localSpan.SequenceEqual("Reference"u8) => KeyInfoRole.WsseReference,
+                KeyInfoRole.WsseSecurityTokenReference when localSpan.SequenceEqual("KeyIdentifier"u8) => KeyInfoRole.WsseKeyIdentifier,
+                KeyInfoRole.WsseSecurityTokenReference when localSpan.SequenceEqual("Embedded"u8) => KeyInfoRole.WsseEmbedded,
+                KeyInfoRole.WsseEmbedded when localSpan.SequenceEqual("BinarySecurityToken"u8) => KeyInfoRole.WsseBinarySecurityToken,
                 _ => KeyInfoRole.Ignored,
             };
         }
@@ -585,7 +807,8 @@ public static class XmlKeyInfoMatcher
         KeyInfoRole.RsaModulus or
         KeyInfoRole.RsaExponent or
         KeyInfoRole.EcPublicKey or
-        KeyInfoRole.DerEncodedKeyValue;
+        KeyInfoRole.DerEncodedKeyValue or
+        KeyInfoRole.WsseBinarySecurityToken;
 
     private static EcCurveKind ClassifyEcCurve(ReadOnlySpan<byte> uriUtf8)
     {
@@ -748,7 +971,7 @@ public static class XmlKeyInfoMatcher
             OperationStatus status = System.Buffers.Text.Base64.DecodeFromUtf8(
                 compactSpan, output, out int consumed, out int written, isFinalBlock: true);
             if (status != OperationStatus.Done || consumed != compactLen || written != expectedLen ||
-                !HasCanonicalBase64Padding(compactSpan))
+                !Utf8XmlBase64Decoder.HasCanonicalPaddingBits(compactSpan))
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_INVALID_BASE64");
 
             totalDecodedBytes += written;
@@ -758,22 +981,6 @@ public static class XmlKeyInfoMatcher
         {
             ZeroingArrayPool.Return(utf8Buf);
         }
-    }
-
-    internal static bool HasCanonicalBase64Padding(ReadOnlySpan<byte> compactBase64)
-    {
-        if (compactBase64.IsEmpty || compactBase64[^1] != (byte)'=')
-            return true;
-        if (compactBase64.Length < 4)
-            return false;
-        byte c2 = compactBase64[^2];
-        if (c2 == (byte)'=')
-            return compactBase64[^3] is (byte)'A' or (byte)'Q' or (byte)'g' or (byte)'w';
-
-        return c2 is (byte)'A' or (byte)'E' or (byte)'I' or (byte)'M'
-            or (byte)'Q' or (byte)'U' or (byte)'Y' or (byte)'c'
-            or (byte)'g' or (byte)'k' or (byte)'o' or (byte)'s'
-            or (byte)'w' or (byte)'0' or (byte)'4' or (byte)'8';
     }
 
     private static X509Certificate2 LoadCertificateFailClosed(byte[] der)
@@ -1018,5 +1225,10 @@ public static class XmlKeyInfoMatcher
         EcNamedCurve,
         EcPublicKey,
         DerEncodedKeyValue,
+        WsseSecurityTokenReference,
+        WsseReference,
+        WsseKeyIdentifier,
+        WsseEmbedded,
+        WsseBinarySecurityToken,
     }
 }

@@ -98,7 +98,7 @@ public static class DashMpdPatcher
                 {
                     string v = reader.GetString();
                     if (!DashMpdReader.TryParseTimestampUtc(v.AsSpan(), out DateTimeOffset dto))
-                        throw new DashException("DASH_INVALID_PATCH_ATTR", $"Invalid originalPublishTime '{v}'.");
+                        throw new DashException("DASH_INVALID_PATCH_ATTR", "Invalid originalPublishTime attribute value.");
                     originalPublishTime = dto;
                 }
                 hasCurrent = reader.Read();
@@ -125,7 +125,7 @@ public static class DashMpdPatcher
                 };
 
                 if (kind is null)
-                    throw new DashException("DASH_INVALID_PATCH_OP", $"Unsupported patch element <{Encoding.UTF8.GetString(local)}>.");
+                    throw new DashException("DASH_INVALID_PATCH_OP", "Unsupported DASH patch operation element.");
 
                 if (ops.Count >= opts.MaxPatchOperations)
                     throw new DashException("DASH_LIMIT_PATCH_OPS", string.Create(CultureInfo.InvariantCulture, $"Patch operation count exceeds MaxPatchOperations ({opts.MaxPatchOperations})."));
@@ -212,9 +212,13 @@ public static class DashMpdPatcher
             ns.PopScope();
             return new DashPatchDocument(mpdId, originalPublishTime, ops);
         }
-        catch (XmlProcessingException ex)
+        catch (DashException)
         {
-            throw new DashException("DASH_MALFORMED_XML", $"Malformed DASH MPD Patch XML: {ex.Message}", ex);
+            throw;
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException)
+        {
+            throw new DashException("DASH_MALFORMED_XML", "Malformed DASH MPD Patch XML.");
         }
     }
 
@@ -229,7 +233,7 @@ public static class DashMpdPatcher
             throw new DashException("DASH_LIMIT_PATCH_OPS", string.Create(CultureInfo.InvariantCulture, $"Patch operation count ({patch.Operations.Count}) exceeds MaxPatchOperations ({opts.MaxPatchOperations})."));
 
         if (patch.OriginalPublishTime is { } expected && (mpd.PublishTime is not { } actual || expected.ToUniversalTime() != actual.ToUniversalTime()))
-            throw new DashException("DASH_PATCH_PUBLISH_TIME_MISMATCH", string.Create(CultureInfo.InvariantCulture, $"Patch originalPublishTime '{expected:O}' does not match MPD publishTime '{mpd.PublishTime:O}'."));
+            throw new DashException("DASH_PATCH_PUBLISH_TIME_MISMATCH", "Patch originalPublishTime does not match MPD publishTime.");
 
         DashMpd target = CloneMpd(mpd);
         for (int i = 0; i < patch.Operations.Count; i++)
@@ -250,7 +254,7 @@ public static class DashMpdPatcher
     {
         string sel = op.Selector.Trim();
         if (!sel.StartsWith("/MPD", StringComparison.Ordinal) || (sel.Length > 4 && sel[4] != '/'))
-            throw new DashException("DASH_PATCH_SELECTOR_UNSUPPORTED", $"Unsupported patch selector '{sel}'.");
+            throw new DashException("DASH_PATCH_SELECTOR_UNSUPPORTED", "Unsupported DASH patch selector.");
 
         string rest = sel[4..];
         if (rest.StartsWith("/@", StringComparison.Ordinal))
@@ -263,9 +267,9 @@ public static class DashMpdPatcher
         {
             string afterPeriod = ParseStep(rest[1..], out string periodName, out string? periodId, out int? periodIdx);
             if (!string.Equals(periodName, "Period", StringComparison.Ordinal))
-                throw new DashException("DASH_PATCH_SELECTOR_UNSUPPORTED", $"Unsupported patch selector '{sel}'.");
+                throw new DashException("DASH_PATCH_SELECTOR_UNSUPPORTED", "Unsupported DASH patch selector.");
 
-            DashPeriod? period = FindPeriod(mpd.Periods, periodId, periodIdx) ?? throw new DashException("DASH_PATCH_TARGET_NOT_FOUND", $"Patch target Period not found for '{sel}'.");
+            DashPeriod? period = FindPeriod(mpd.Periods, periodId, periodIdx) ?? throw new DashException("DASH_PATCH_TARGET_NOT_FOUND", "Patch target Period was not found.");
             if (afterPeriod.StartsWith("/@", StringComparison.Ordinal))
             {
                 ApplyPeriodAttribute(period, afterPeriod[2..], op);
@@ -282,9 +286,9 @@ public static class DashMpdPatcher
             {
                 string afterSet = ParseStep(afterPeriod[1..], out string setName, out string? setId, out int? setIdx);
                 if (!string.Equals(setName, "AdaptationSet", StringComparison.Ordinal))
-                    throw new DashException("DASH_PATCH_SELECTOR_UNSUPPORTED", $"Unsupported patch selector '{sel}'.");
+                    throw new DashException("DASH_PATCH_SELECTOR_UNSUPPORTED", "Unsupported DASH patch selector.");
 
-                DashAdaptationSet? set = FindAdaptationSet(period.AdaptationSets, setId, setIdx) ?? throw new DashException("DASH_PATCH_TARGET_NOT_FOUND", $"Patch target AdaptationSet not found for '{sel}'.");
+                DashAdaptationSet? set = FindAdaptationSet(period.AdaptationSets, setId, setIdx) ?? throw new DashException("DASH_PATCH_TARGET_NOT_FOUND", "Patch target AdaptationSet was not found.");
                 if (afterSet.StartsWith("/SegmentTemplate/SegmentTimeline", StringComparison.Ordinal) &&
                     (afterSet.Length == "/SegmentTemplate/SegmentTimeline".Length || afterSet["/SegmentTemplate/SegmentTimeline".Length] == '/'))
                 {
@@ -297,9 +301,9 @@ public static class DashMpdPatcher
                 {
                     string afterRep = ParseStep(afterSet[1..], out string repName, out string? repId, out int? repIdx);
                     if (!string.Equals(repName, "Representation", StringComparison.Ordinal))
-                        throw new DashException("DASH_PATCH_SELECTOR_UNSUPPORTED", $"Unsupported patch selector '{sel}'.");
+                        throw new DashException("DASH_PATCH_SELECTOR_UNSUPPORTED", "Unsupported DASH patch selector.");
 
-                    DashRepresentation? rep = FindRepresentation(set.Representations, repId, repIdx) ?? throw new DashException("DASH_PATCH_TARGET_NOT_FOUND", $"Patch target Representation not found for '{sel}'.");
+                    DashRepresentation? rep = FindRepresentation(set.Representations, repId, repIdx) ?? throw new DashException("DASH_PATCH_TARGET_NOT_FOUND", "Patch target Representation was not found.");
                     if (afterRep.StartsWith("/@", StringComparison.Ordinal))
                     {
                         ApplyRepresentationAttribute(rep, afterRep[2..], op);
@@ -317,7 +321,7 @@ public static class DashMpdPatcher
             }
         }
 
-        throw new DashException("DASH_PATCH_SELECTOR_UNSUPPORTED", $"Unsupported patch selector '{sel}'.");
+        throw new DashException("DASH_PATCH_SELECTOR_UNSUPPORTED", "Unsupported DASH patch selector.");
     }
 
     private static void ApplyTimelineOp(IList<DashSegmentTimelineEntry> timeline, string tail, DashPatchOperation op)
@@ -335,7 +339,7 @@ public static class DashMpdPatcher
         {
             string idxText = tail[3..^1];
             if (!int.TryParse(idxText, NumberStyles.None, CultureInfo.InvariantCulture, out int oneBased) || oneBased < 1 || oneBased > timeline.Count)
-                throw new DashException("DASH_PATCH_TARGET_NOT_FOUND", $"SegmentTimeline index '{idxText}' out of range.");
+                throw new DashException("DASH_PATCH_TARGET_NOT_FOUND", "SegmentTimeline index is out of range.");
 
             int idx = oneBased - 1;
             switch (op.Kind)
@@ -353,7 +357,7 @@ public static class DashMpdPatcher
             }
         }
 
-        throw new DashException("DASH_PATCH_SELECTOR_UNSUPPORTED", $"Unsupported SegmentTimeline patch tail '{tail}'.");
+        throw new DashException("DASH_PATCH_SELECTOR_UNSUPPORTED", "Unsupported SegmentTimeline patch selector tail.");
     }
 
     private static void ApplyMpdAttribute(DashMpd mpd, string attr, DashPatchOperation op)
@@ -370,12 +374,12 @@ public static class DashMpdPatcher
             return;
         }
 
-        string val = op.Value ?? throw new DashException("DASH_PATCH_MISSING_VALUE", $"Patch operation for @{attr} requires a value.");
+        string val = op.Value ?? throw new DashException("DASH_PATCH_MISSING_VALUE", "Patch attribute operation requires a value.");
         switch (attr)
         {
             case "publishTime":
                 if (!DashMpdReader.TryParseTimestampUtc(val.AsSpan(), out DateTimeOffset dto))
-                    throw new DashException("DASH_INVALID_PATCH_ATTR", $"Invalid publishTime '{val}'.");
+                    throw new DashException("DASH_INVALID_PATCH_ATTR", "Invalid publishTime attribute value.");
                 mpd.PublishTime = dto;
                 break;
             case "minimumUpdatePeriod":
@@ -402,7 +406,7 @@ public static class DashMpdPatcher
             else period.ExtraAttributes.Remove(attr);
             return;
         }
-        string val = op.Value ?? throw new DashException("DASH_PATCH_MISSING_VALUE", $"Patch operation for @{attr} requires a value.");
+        string val = op.Value ?? throw new DashException("DASH_PATCH_MISSING_VALUE", "Patch attribute operation requires a value.");
         if (string.Equals(attr, "duration", StringComparison.Ordinal)) period.Duration = DashMpdReader.ParseNonNegativeDuration(val, "duration");
         else if (string.Equals(attr, "start", StringComparison.Ordinal)) period.Start = DashDuration.Parse(val);
         else period.ExtraAttributes[attr] = val;
@@ -416,7 +420,7 @@ public static class DashMpdPatcher
             else rep.ExtraAttributes.Remove(attr);
             return;
         }
-        string val = op.Value ?? throw new DashException("DASH_PATCH_MISSING_VALUE", $"Patch operation for @{attr} requires a value.");
+        string val = op.Value ?? throw new DashException("DASH_PATCH_MISSING_VALUE", "Patch attribute operation requires a value.");
         if (string.Equals(attr, "bandwidth", StringComparison.Ordinal)) rep.Bandwidth = ParseLong(val);
         else rep.ExtraAttributes[attr] = val;
     }
@@ -561,7 +565,7 @@ public static class DashMpdPatcher
     private static long ParseLong(string value)
     {
         if (!long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long res))
-            throw new DashException("DASH_INVALID_PATCH_ATTR", $"Invalid integer '{value}' in patch <S>.");
+            throw new DashException("DASH_INVALID_PATCH_ATTR", "Invalid integer attribute value in patch <S>.");
         return res;
     }
 }

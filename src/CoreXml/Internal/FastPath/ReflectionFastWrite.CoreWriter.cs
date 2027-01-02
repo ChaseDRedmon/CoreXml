@@ -301,9 +301,16 @@ internal static partial class ReflectionFastWrite
             if (!p.ActualType.IsInstanceOfType(member))
                 ThrowHelper.ThrowValueNotAssignable(p.MemberType, "value");
             if (indented) XmlSerializer.WriteLayoutForSlot(writer, depth + 1, options!);
-            writer.WriteStartElement(p.Name, p.NamespaceUri);
-            XmlSerializer.WriteWithConverterContext(p.LeafConverter!, writer, member, convOptions, depth + 1);
-            writer.WriteEndElement();
+            if (p.LeafConverter is Nodes.XmlElementNodeConverter && member is Nodes.XmlElementNode snapshot)
+            {
+                FastConverterBridge.WriteCoreElementNode(writer, snapshot, p.Name, p.NamespaceUri, depth + 1, convOptions);
+            }
+            else
+            {
+                writer.WriteStartElement(p.Name, p.NamespaceUri);
+                XmlSerializer.WriteWithConverterContext(p.LeafConverter!, writer, member, convOptions, depth + 1);
+                writer.WriteEndElement();
+            }
             return true;
         }
 
@@ -352,7 +359,7 @@ internal static partial class ReflectionFastWrite
     {
         StackBuffer128<byte> initStorage = default;
         Span<byte> init = initStorage.AsSpan();
-        var sb = new FastUtf8Buffer(init);
+        var sb = new FastUtf8Buffer(init, zeroInitialBufferOnDispose: true);
         try
         {
             DataContractFastEnum.WriteBoxedUtf8(ref sb, enumType, value);
@@ -1332,7 +1339,7 @@ internal static partial class ReflectionFastWrite
     {
         writer.WriteStartElement(name, ns);
         StackBuffer128<byte> initStorage = default;
-        var sb = new FastUtf8Buffer(initStorage.AsSpan());
+        var sb = new FastUtf8Buffer(initStorage.AsSpan(), zeroInitialBufferOnDispose: true);
         string dcText;
         try
         {

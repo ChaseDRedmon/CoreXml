@@ -1,9 +1,7 @@
-using System.Buffers;
 using System.Collections.Frozen;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
-using System.Text.Unicode;
 
 namespace CoreXml.CodeLists;
 
@@ -51,7 +49,6 @@ public static class GenericodeReader
     {
         ArgumentNullException.ThrowIfNull(xml);
         CodeListOptions opts = (options ?? new CodeListOptions()).ValidateAndClone();
-        int maxByteCount = Encoding.UTF8.GetMaxByteCount(xml.Length);
         if (xml.Length > opts.MaxBytes)
         {
             throw new CodeListsException(
@@ -59,23 +56,29 @@ public static class GenericodeReader
                 CodeListsFailureKind.LimitExceeded);
         }
 
-        byte[] rented = ArrayPool<byte>.Shared.Rent(maxByteCount);
+        int pooledMax = (int)Math.Min(opts.MaxBytes, Array.MaxLength);
+        int initialCapacity = Math.Min(Math.Max(xml.Length, 256), pooledMax);
+        using var writer = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true, maxBytes: pooledMax);
         try
         {
-            if (Utf8.FromUtf16(xml.AsSpan(), rented, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
-            {
-                string msg = opts.PrivacySafeDiagnostics
-                    ? "Malformed genericode XML document."
-                    : "Malformed genericode XML document: Invalid UTF-16 surrogate in XML input.";
-                throw new CodeListsException(msg, CodeListsFailureKind.SyntaxError);
-            }
-
-            return Read(rented.AsSpan(0, written), opts);
+            _ = writer.WriteStrictUtf8(xml.AsSpan(), pooledMax);
         }
-        finally
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
         {
-            CoreXml.Internal.ZeroingArrayPool.Return(rented);
+            throw new CodeListsException(
+                string.Create(CultureInfo.InvariantCulture, $"Genericode document exceeds MaxBytes ({opts.MaxBytes})."),
+                CodeListsFailureKind.LimitExceeded,
+                opts.PrivacySafeDiagnostics ? null : ex);
         }
+        catch (EncoderFallbackException ex)
+        {
+            string msg = opts.PrivacySafeDiagnostics
+                ? "Malformed genericode XML document."
+                : "Malformed genericode XML document: Invalid UTF-16 surrogate in XML input.";
+            throw new CodeListsException(msg, CodeListsFailureKind.SyntaxError, opts.PrivacySafeDiagnostics ? null : ex);
+        }
+
+        return Read(writer.WrittenSpan, opts);
     }
 
     /// <summary>Parses a genericode 1.0 document from a UTF-8 stream into an immutable <see cref="CodeListTable"/>.</summary>
@@ -839,7 +842,7 @@ public static class GenericodeReader
             }
             catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
             {
-                throw new CodeListsException("Invalid XML namespace declaration in genericode document.", CodeListsFailureKind.SyntaxError, ex);
+                throw CreateException("Invalid XML namespace declaration in genericode document.", CodeListsFailureKind.SyntaxError, ex);
             }
         }
 
@@ -876,17 +879,20 @@ public static class GenericodeReader
             }
             catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
             {
-                throw new CodeListsException("DTD declarations are prohibited in genericode documents.", CodeListsFailureKind.DtdProhibited, ex);
+                throw CreateException("DTD declarations are prohibited in genericode documents.", CodeListsFailureKind.DtdProhibited, ex);
             }
             catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxDepthExceeded)
             {
-                throw new CodeListsException("Genericode document exceeded MaxDepth.", CodeListsFailureKind.LimitExceeded, ex);
+                throw CreateException("Genericode document exceeded MaxDepth.", CodeListsFailureKind.LimitExceeded, ex);
             }
             catch (Exception ex) when (ex is XmlProcessingException or FormatException)
             {
                 string msg = _options.PrivacySafeDiagnostics ? "Malformed genericode XML document." : $"Malformed genericode XML document: {ex.Message}";
-                throw new CodeListsException(msg, CodeListsFailureKind.SyntaxError, ex);
+                throw CreateException(msg, CodeListsFailureKind.SyntaxError, ex);
             }
         }
+
+        private readonly CodeListsException CreateException(string message, CodeListsFailureKind failureKind, Exception inner) =>
+            new(message, failureKind, _options.PrivacySafeDiagnostics ? null : inner);
     }
 }

@@ -24,6 +24,7 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
     private int _buffered;
     private int _highWaterMark;
     private bool _isOversized;
+    private bool _aborted;
     private long _flushedBytes;
 
     /// <summary>
@@ -87,6 +88,9 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
     /// <summary>Gets the configured maximum total byte limit permitted by this writer.</summary>
     public long MaxBytes => _maxBytes;
 
+    /// <summary>Gets whether <see cref="Abort"/> has been called on this writer.</summary>
+    public bool IsAborted => _aborted;
+
     /// <summary>
     /// Gets the total number of bytes accepted via <see cref="Advance(int)"/> (flushed plus currently buffered).
     /// </summary>
@@ -97,13 +101,36 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
     /// </summary>
     public int BufferedBytes => _buffered;
 
+    /// <summary>
+    /// Discards any buffered or uncommitted bytes without flushing them to the underlying stream and
+    /// immediately zeroes the active pooled buffer when <c>zeroBuffersOnDispose</c> is enabled.
+    /// Subsequent <see cref="Dispose"/> or <see cref="DisposeAsync"/> calls return pooled memory
+    /// (and dispose the stream if <c>leaveOpen</c> is <see langword="false"/>) without writing buffered bytes.
+    /// </summary>
+    public void Abort()
+    {
+        byte[]? buf = _buffer;
+        if (buf is null || _aborted)
+            return;
+
+        _aborted = true;
+        _buffered = 0;
+        _highWaterMark = 0;
+        _isOversized = false;
+        if (_zeroBuffersOnDispose)
+            CryptographicOperations.ZeroMemory(buf);
+    }
+
     /// <inheritdoc />
     /// <exception cref="ObjectDisposedException">The writer has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The writer has been aborted.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is negative or exceeds the remaining buffer capacity.</exception>
     public void Advance(int count)
     {
         byte[]? buf = _buffer;
         ObjectDisposedException.ThrowIf(buf is null, this);
+        if (_aborted)
+            ThrowHelper.ThrowInvalidOperationException("The writer has been aborted.");
         if (count < 0 || count > buf.Length - _buffered)
             ThrowHelper.ThrowArgumentOutOfRangeException(nameof(count));
         if (count > _maxBytes - BytesWritten)
@@ -160,6 +187,8 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
     public Stream AsWriteStream(bool leaveOpen = true)
     {
         ObjectDisposedException.ThrowIf(_buffer is null, this);
+        if (_aborted)
+            ThrowHelper.ThrowInvalidOperationException("The writer has been aborted.");
         return new StreamBufferWriteStream(this, leaveOpen);
     }
 
@@ -167,10 +196,13 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
     /// Flushes any buffered bytes to the underlying stream and calls <see cref="Stream.Flush()"/>.
     /// </summary>
     /// <exception cref="ObjectDisposedException">The writer has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The writer has been aborted.</exception>
     public void Flush()
     {
         byte[]? buf = _buffer;
         ObjectDisposedException.ThrowIf(buf is null, this);
+        if (_aborted)
+            ThrowHelper.ThrowInvalidOperationException("The writer has been aborted.");
         if (_buffered > 0)
             FlushBufferCore(buf);
         _stream.Flush();
@@ -182,10 +214,13 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
     /// </summary>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <exception cref="ObjectDisposedException">The writer has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The writer has been aborted.</exception>
     public async ValueTask FlushAsync(CancellationToken cancellationToken = default)
     {
         byte[]? buf = _buffer;
         ObjectDisposedException.ThrowIf(buf is null, this);
+        if (_aborted)
+            ThrowHelper.ThrowInvalidOperationException("The writer has been aborted.");
         cancellationToken.ThrowIfCancellationRequested();
 
         if (_buffered > 0)
@@ -291,6 +326,8 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
     {
         byte[]? buf = _buffer;
         ObjectDisposedException.ThrowIf(buf is null, this);
+        if (_aborted)
+            ThrowHelper.ThrowInvalidOperationException("The writer has been aborted.");
         if (source.IsEmpty)
             return;
         EnsureQuota(source.Length);
@@ -318,18 +355,35 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
         }
     }
 
-    private async ValueTask WriteMemoryAsyncCore(ReadOnlyMemory<byte> source, CancellationToken cancellationToken)
+    private ValueTask WriteMemoryAsyncCore(ReadOnlyMemory<byte> source, CancellationToken cancellationToken)
     {
         byte[]? buf = _buffer;
         ObjectDisposedException.ThrowIf(buf is null, this);
-        cancellationToken.ThrowIfCancellationRequested();
+        if (_aborted)
+            ThrowHelper.ThrowInvalidOperationException("The writer has been aborted.");
+        if (cancellationToken.IsCancellationRequested)
+            return ValueTask.FromCanceled(cancellationToken);
         if (source.IsEmpty)
-            return;
+            return ValueTask.CompletedTask;
         EnsureQuota(source.Length);
 
+        if (source.Length < _bufferSize - _buffered)
+        {
+            source.Span.CopyTo(buf.AsSpan(_buffered));
+            _buffered += source.Length;
+            if (_buffered > _highWaterMark)
+                _highWaterMark = _buffered;
+            return ValueTask.CompletedTask;
+        }
+
+        return WriteMemorySlowAsync(source, cancellationToken);
+    }
+
+    private async ValueTask WriteMemorySlowAsync(ReadOnlyMemory<byte> source, CancellationToken cancellationToken)
+    {
         while (!source.IsEmpty)
         {
-            buf = _buffer!;
+            byte[] buf = _buffer!;
             if (_buffered == 0 && source.Length >= _bufferSize)
             {
                 await _stream.WriteAsync(source, cancellationToken).ConfigureAwait(false);
@@ -361,6 +415,8 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
     {
         byte[]? buf = _buffer;
         ObjectDisposedException.ThrowIf(buf is null, this);
+        if (_aborted)
+            ThrowHelper.ThrowInvalidOperationException("The writer has been aborted.");
         ArgumentOutOfRangeException.ThrowIfNegative(sizeHint);
 
         int needed = Math.Max(sizeHint, 1);

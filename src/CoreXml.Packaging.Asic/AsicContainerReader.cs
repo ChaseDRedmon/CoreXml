@@ -320,7 +320,8 @@ public sealed class AsicContainerReader : IDisposable
                     canonicalAtsTeeHashers,
                     limits,
                     ref totalPayloadBytes,
-                    out byte[][] digests);
+                    out byte[][] digests,
+                    cancellationToken);
 
                 actualEntryLengths[pIdx] = entryBytes;
                 for (int a = 0; a < algList.Length; a++)
@@ -383,7 +384,7 @@ public sealed class AsicContainerReader : IDisposable
                     }
                     else
                     {
-                        _ = HashSingleEntryStream(path, [], tee, limits, ref sigPassBytes, out _);
+                        _ = HashSingleEntryStream(path, [], tee, limits, ref sigPassBytes, out _, cancellationToken);
                     }
                 }
             }
@@ -479,6 +480,10 @@ public sealed class AsicContainerReader : IDisposable
         {
             throw MapZipException(ex);
         }
+        catch (InvalidDataException ex)
+        {
+            throw new AsicException(AsicFailureKind.ZipPackageError, "CXML_ASIC_CORRUPT_ENTRY", $"Archive entry '{path}' contains corrupt compressed data.", path, ex);
+        }
     }
 
     /// <summary>Opens a bounded stream for reading a verified payload entry. Throws if <see cref="Verify(IXmlSignerTrustPolicy, CancellationToken)"/> has not succeeded.</summary>
@@ -505,7 +510,8 @@ public sealed class AsicContainerReader : IDisposable
         List<IncrementalHash> teeHashers,
         AsicLimits limits,
         ref long totalPayloadBytes,
-        out byte[][] digests)
+        out byte[][] digests,
+        CancellationToken cancellationToken)
     {
         var hashers = new IncrementalHash[digestAlgs.Length];
         byte[] buffer = ArrayPool<byte>.Shared.Rent(65536);
@@ -519,6 +525,7 @@ public sealed class AsicContainerReader : IDisposable
             {
                 while (true)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     int read = stream.Read(buffer, 0, buffer.Length);
                     if (read == 0)
                         break;
@@ -554,6 +561,10 @@ public sealed class AsicContainerReader : IDisposable
         catch (XmlZipPackageException ex)
         {
             throw MapZipException(ex);
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new AsicException(AsicFailureKind.ZipPackageError, "CXML_ASIC_CORRUPT_ENTRY", $"Archive entry '{path}' contains corrupt compressed data.", path, ex);
         }
         finally
         {
@@ -594,7 +605,7 @@ public sealed class AsicContainerReader : IDisposable
             else if (string.Equals(detected, AsicConstants.AsicEMediaType, StringComparison.Ordinal))
                 kind = AsicContainerKind.AsicE;
             else
-                throw new AsicException(AsicFailureKind.InvalidMimetype, "CXML_ASIC_MIMETYPE_UNKNOWN", $"Unrecognized ASiC mimetype '{detected}'.", AsicConstants.MimetypeEntryPath);
+                throw new AsicException(AsicFailureKind.InvalidMimetype, "CXML_ASIC_MIMETYPE_UNKNOWN", "Unrecognized ASiC mimetype.", AsicConstants.MimetypeEntryPath);
 
             _zipReader.ValidateStoredFirstEntry(detected);
             return (kind, detected);
@@ -630,11 +641,27 @@ public sealed class AsicContainerReader : IDisposable
 
     private byte[] ReadBoundedEntryBytes(string path, int maxBytes, string limitCode)
     {
-        using Stream stream = OpenZipEntryStream(path);
-        using var pooled = new XmlPooledBufferWriter(Math.Min(maxBytes, 4096), zeroBuffersOnDispose: true, maxBytes: maxBytes);
-        if (!pooled.TryReadFrom(stream))
-            throw new AsicException(AsicFailureKind.LimitExceeded, limitCode, string.Create(CultureInfo.InvariantCulture, $"Entry '{path}' exceeds maximum allowed size ({maxBytes} bytes)."), path);
-        return pooled.ToArray();
+        try
+        {
+            return _zipReader.ReadEntryBytes(path, maxBytes);
+        }
+        catch (XmlZipPackageException ex) when (ex.FailureKind == XmlZipPackageFailureKind.MaxEntryBytesExceeded)
+        {
+            throw new AsicException(
+                AsicFailureKind.LimitExceeded,
+                limitCode,
+                string.Create(CultureInfo.InvariantCulture, $"Entry '{path}' exceeds maximum allowed size ({maxBytes} bytes)."),
+                path,
+                ex);
+        }
+        catch (XmlZipPackageException ex)
+        {
+            throw MapZipException(ex);
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new AsicException(AsicFailureKind.ZipPackageError, "CXML_ASIC_CORRUPT_ENTRY", $"Archive entry '{path}' contains corrupt compressed data.", path, ex);
+        }
     }
 
     private Stream OpenZipEntryStream(string path)
@@ -681,21 +708,29 @@ public sealed class AsicContainerReader : IDisposable
         return true;
     }
 
-    private static HashAlgorithmName GetHashAlgorithmName(XmlDigestAlgorithm algorithm) => algorithm switch
+    private static HashAlgorithmName GetHashAlgorithmName(XmlDigestAlgorithm algorithm)
     {
-        XmlDigestAlgorithm.Sha256 => HashAlgorithmName.SHA256,
-        XmlDigestAlgorithm.Sha384 => HashAlgorithmName.SHA384,
-        XmlDigestAlgorithm.Sha512 => HashAlgorithmName.SHA512,
-        _ => throw new AsicException(AsicFailureKind.SignatureVerificationFailed, "CXML_ASIC_UNSUPPORTED_DIGEST", "Unsupported or disallowed digest algorithm."),
-    };
+        try
+        {
+            return XmlSignatureCrypto.GetHashAlgorithmName(algorithm);
+        }
+        catch (XmlSecurityException ex)
+        {
+            throw new AsicException(AsicFailureKind.SignatureVerificationFailed, "CXML_ASIC_UNSUPPORTED_DIGEST", "Unsupported or disallowed digest algorithm.", innerException: ex);
+        }
+    }
 
-    private static byte[] ComputeHash(XmlDigestAlgorithm algorithm, ReadOnlySpan<byte> data) => algorithm switch
+    private static byte[] ComputeHash(XmlDigestAlgorithm algorithm, ReadOnlySpan<byte> data)
     {
-        XmlDigestAlgorithm.Sha256 => SHA256.HashData(data),
-        XmlDigestAlgorithm.Sha384 => SHA384.HashData(data),
-        XmlDigestAlgorithm.Sha512 => SHA512.HashData(data),
-        _ => throw new AsicException(AsicFailureKind.SignatureVerificationFailed, "CXML_ASIC_UNSUPPORTED_DIGEST", "Unsupported or disallowed digest algorithm."),
-    };
+        try
+        {
+            return XmlSignatureCrypto.ComputeDigest(algorithm, data);
+        }
+        catch (XmlSecurityException ex)
+        {
+            throw new AsicException(AsicFailureKind.SignatureVerificationFailed, "CXML_ASIC_UNSUPPORTED_DIGEST", "Unsupported or disallowed digest algorithm.", innerException: ex);
+        }
+    }
 
     private static AsicException MapSecurityException(XmlSecurityException ex, string sigPath)
     {

@@ -91,7 +91,7 @@ public sealed class FrbrUri : IEquatable<FrbrUri>
     {
         ArgumentNullException.ThrowIfNull(input);
         if (!TryParse(input, out FrbrUri? parsed) || parsed is null)
-            throw new FormatException($"Invalid Akoma Ntoso FRBR URI: '{input}'.");
+            throw new FormatException("Invalid Akoma Ntoso FRBR URI.");
         return parsed;
     }
 

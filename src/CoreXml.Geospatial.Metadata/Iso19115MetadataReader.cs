@@ -17,13 +17,13 @@ public static class Iso19115MetadataReader
             using XmlDocument doc = XmlDocument.Parse(utf8Xml);
             return Read(doc);
         }
-        catch (XmlProcessingException ex)
+        catch (XmlProcessingException)
         {
-            throw new Iso19115Exception(Iso19115FailureKind.InvalidXml, ex.Message, ex);
+            throw new Iso19115Exception(Iso19115FailureKind.InvalidXml, "Malformed ISO 19115/19139 XML document.");
         }
-        catch (FormatException ex)
+        catch (FormatException)
         {
-            throw new Iso19115Exception(Iso19115FailureKind.InvalidXml, ex.Message, ex);
+            throw new Iso19115Exception(Iso19115FailureKind.InvalidXml, "Malformed ISO 19115/19139 XML document.");
         }
     }
 
@@ -36,13 +36,13 @@ public static class Iso19115MetadataReader
             using XmlDocument doc = XmlDocument.Parse(utf8Xml);
             return Read(doc);
         }
-        catch (XmlProcessingException ex)
+        catch (XmlProcessingException)
         {
-            throw new Iso19115Exception(Iso19115FailureKind.InvalidXml, ex.Message, ex);
+            throw new Iso19115Exception(Iso19115FailureKind.InvalidXml, "Malformed ISO 19115/19139 XML document.");
         }
-        catch (FormatException ex)
+        catch (FormatException)
         {
-            throw new Iso19115Exception(Iso19115FailureKind.InvalidXml, ex.Message, ex);
+            throw new Iso19115Exception(Iso19115FailureKind.InvalidXml, "Malformed ISO 19115/19139 XML document.");
         }
     }
 
@@ -55,13 +55,13 @@ public static class Iso19115MetadataReader
             using XmlDocument doc = XmlDocument.Parse(xml);
             return Read(doc);
         }
-        catch (XmlProcessingException ex)
+        catch (XmlProcessingException)
         {
-            throw new Iso19115Exception(Iso19115FailureKind.InvalidXml, ex.Message, ex);
+            throw new Iso19115Exception(Iso19115FailureKind.InvalidXml, "Malformed ISO 19115/19139 XML document.");
         }
-        catch (FormatException ex)
+        catch (FormatException)
         {
-            throw new Iso19115Exception(Iso19115FailureKind.InvalidXml, ex.Message, ex);
+            throw new Iso19115Exception(Iso19115FailureKind.InvalidXml, "Malformed ISO 19115/19139 XML document.");
         }
     }
 
@@ -71,11 +71,11 @@ public static class Iso19115MetadataReader
         ArgumentNullException.ThrowIfNull(document);
         XmlElementView root = document.RootElement;
         if (!string.Equals(root.LocalName, "MD_Metadata", StringComparison.Ordinal))
-            throw new Iso19115Exception(Iso19115FailureKind.UnsupportedProfile, $"Expected root <MD_Metadata>, found <{root.LocalName}>.");
+            throw new Iso19115Exception(Iso19115FailureKind.UnsupportedProfile, "Expected root <MD_Metadata> element.");
 
         Iso19115Profile profile = Iso19115Namespaces.DetectProfile(root.NamespaceUri);
         if (profile == Iso19115Profile.Unknown)
-            throw new Iso19115Exception(Iso19115FailureKind.UnsupportedProfile, $"Unsupported ISO 19115/19139 namespace '{root.NamespaceUri}'.");
+            throw new Iso19115Exception(Iso19115FailureKind.UnsupportedProfile, "Unsupported ISO 19115/19139 root namespace.");
 
         var record = new Iso19115MetadataRecord { Profile = profile };
 
@@ -215,7 +215,7 @@ public static class Iso19115MetadataReader
     {
         string text = (FindFirstText(element, "Decimal") ?? element.GetInnerText()).Trim();
         if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value))
-            throw new Iso19115Exception(Iso19115FailureKind.InvalidBoundingBox, $"Invalid bounding box coordinate '{text}'.");
+            throw new Iso19115Exception(Iso19115FailureKind.InvalidBoundingBox, "Invalid geographic bounding box coordinate.");
         return value;
     }
 

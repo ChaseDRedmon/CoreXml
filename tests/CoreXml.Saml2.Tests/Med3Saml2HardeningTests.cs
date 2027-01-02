@@ -223,6 +223,6 @@ public sealed class Med3Saml2HardeningTests
     [TestCase("AAAAA==")]
     public void Issue1315_Saml2_HasCanonicalBase64Padding_RejectsShortOrMisalignedInputs(string malformedB64)
     {
-        Saml2HttpRedirectBinding.HasCanonicalBase64Padding(malformedB64.AsSpan()).ShouldBeFalse();
+        Utf8XmlBase64Decoder.HasCanonicalPaddingBits(malformedB64.AsSpan()).ShouldBeFalse();
     }
 }

@@ -197,9 +197,10 @@ public static class XmlDsigXPathFilter2Transform
 
             int wordCount = ((totalElements + 1) + 63) >> 6;
             ulong[] activeMask = ArrayPool<ulong>.Shared.Rent(wordCount);
-            ulong[] clauseMask = ArrayPool<ulong>.Shared.Rent(wordCount);
+            ulong[]? clauseMask = null;
             try
             {
+                clauseMask = ArrayPool<ulong>.Shared.Rent(wordCount);
                 // W3C REC-xmldsig-filter2-20021108 §3.4:
                 // Start with the input node-set I (all elements 1..totalElements plus top-level root).
                 Array.Clear(activeMask, 0, wordCount);
@@ -317,8 +318,15 @@ public static class XmlDsigXPathFilter2Transform
             }
             finally
             {
-                ArrayPool<ulong>.Shared.Return(activeMask, clearArray: true);
-                ArrayPool<ulong>.Shared.Return(clauseMask, clearArray: true);
+                try
+                {
+                    ArrayPool<ulong>.Shared.Return(activeMask, clearArray: true);
+                }
+                finally
+                {
+                    if (clauseMask is not null)
+                        ArrayPool<ulong>.Shared.Return(clauseMask, clearArray: true);
+                }
             }
         }
     }

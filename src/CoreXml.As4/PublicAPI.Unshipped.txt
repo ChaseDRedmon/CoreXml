@@ -1,1 +1,2 @@
 #nullable enable
+static CoreXml.As4.EbMs3HeaderSerializer.WriteTo(System.Buffers.IBufferWriter<byte>! destination, CoreXml.As4.EbMs3Messaging! messaging, bool includeSoapMustUnderstand = true, bool includeWsuNamespace = false) -> void

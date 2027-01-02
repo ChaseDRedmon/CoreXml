@@ -192,10 +192,12 @@ internal static class PrologRewriter
         bool allowInternalSubset,
         bool hasNamedEntities,
         bool wrapCustomExternalDoctype,
-        long maxCharactersInDocument)
+        long maxCharactersInDocument,
+        ArrayPool<char>? charPool = null)
     {
+        ArrayPool<char> pool = charPool ?? ArrayPool<char>.Shared;
         int scanCap = ComputeScanCharCap(maxCharactersInDocument);
-        char[] buffer = ArrayPool<char>.Shared.Rent(Math.Min(2048, scanCap));
+        char[] buffer = pool.Rent(Math.Min(2048, scanCap));
         int filled = 0;
         bool transferred = false;
 
@@ -213,7 +215,7 @@ internal static class PrologRewriter
                             ThrowPrologVerificationLimitExceeded();
                         }
 
-                        var wrapped = new PrefixChainTextReader(buffer, filled, reader, pooled: true);
+                        var wrapped = new PrefixChainTextReader(buffer, filled, reader, pooled: true, pool);
                         transferred = true;
                         return new RewriteResult<TextReader>(
                             wrapped,
@@ -223,10 +225,11 @@ internal static class PrologRewriter
                     }
 
                     int nextSize = Math.Min(cap * 2, scanCap);
-                    char[] grown = ArrayPool<char>.Shared.Rent(nextSize);
+                    char[] grown = pool.Rent(nextSize);
                     buffer.AsSpan(0, filled).CopyTo(grown);
-                    ZeroingArrayPool.Return(buffer);
+                    char[] oldBuffer = buffer;
                     buffer = grown;
+                    ZeroingArrayPool.Return(oldBuffer, pool);
                     cap = Math.Min(buffer.Length, scanCap);
                 }
 
@@ -240,7 +243,7 @@ internal static class PrologRewriter
                         hasNamedEntities,
                         wrapCustomExternalDoctype,
                         out RewritePlan plan);
-                    return ApplyCharPlan(buffer, filled, reader, plan, out transferred);
+                    return ApplyCharPlan(buffer, filled, reader, plan, pool, out transferred);
                 }
 
                 filled += read;
@@ -252,7 +255,7 @@ internal static class PrologRewriter
                         wrapCustomExternalDoctype,
                         out RewritePlan plan2))
                 {
-                    return ApplyCharPlan(buffer, filled, reader, plan2, out transferred);
+                    return ApplyCharPlan(buffer, filled, reader, plan2, pool, out transferred);
                 }
             }
         }
@@ -260,7 +263,7 @@ internal static class PrologRewriter
         {
             if (!transferred)
             {
-                ZeroingArrayPool.Return(buffer);
+                ZeroingArrayPool.Return(buffer, pool);
             }
         }
     }
@@ -392,11 +395,11 @@ internal static class PrologRewriter
             OwnsInput: true);
     }
 
-    private static RewriteResult<TextReader> ApplyCharPlan(char[] buffer, int filled, TextReader reader, RewritePlan plan, out bool transferred)
+    private static RewriteResult<TextReader> ApplyCharPlan(char[] buffer, int filled, TextReader reader, RewritePlan plan, ArrayPool<char> pool, out bool transferred)
     {
         if (plan.ReplacementText is null)
         {
-            var wrapped = new PrefixChainTextReader(buffer, filled, reader, pooled: true);
+            var wrapped = new PrefixChainTextReader(buffer, filled, reader, pooled: true, pool);
             transferred = true;
             return new RewriteResult<TextReader>(
                 wrapped,
@@ -408,14 +411,14 @@ internal static class PrologRewriter
         transferred = false;
         ReadOnlySpan<char> replacement = plan.ReplacementText.AsSpan();
         int combinedLen = plan.ReplaceStart + replacement.Length + (filled - plan.ReplaceEnd);
-        char[] combined = ArrayPool<char>.Shared.Rent(combinedLen);
+        char[] combined = pool.Rent(combinedLen);
         bool combinedTransferred = false;
         try
         {
             buffer.AsSpan(0, plan.ReplaceStart).CopyTo(combined);
             replacement.CopyTo(combined.AsSpan(plan.ReplaceStart));
             buffer.AsSpan(plan.ReplaceEnd, filled - plan.ReplaceEnd).CopyTo(combined.AsSpan(plan.ReplaceStart + replacement.Length));
-            var wrapped = new PrefixChainTextReader(combined, combinedLen, reader, pooled: true);
+            var wrapped = new PrefixChainTextReader(combined, combinedLen, reader, pooled: true, pool);
             combinedTransferred = true;
             return new RewriteResult<TextReader>(
                 wrapped,
@@ -427,7 +430,7 @@ internal static class PrologRewriter
         {
             if (!combinedTransferred)
             {
-                ZeroingArrayPool.Return(combined);
+                ZeroingArrayPool.Return(combined, pool);
             }
         }
     }
@@ -519,27 +522,18 @@ internal static class PrologRewriter
             return true;
         }
 
-        char[] rented = ArrayPool<char>.Shared.Rent(declBytes.Length);
-        try
+        if (XmlEncoding.TryExtractXmlDeclarationEncoding(declBytes, out ReadOnlySpan<byte> declared))
         {
-            if (Ascii.ToUtf16(declBytes, rented, out int written) == OperationStatus.Done &&
-                XmlEncoding.TryExtractXmlDeclarationEncoding(rented.AsSpan(0, written), out ReadOnlySpan<char> declared))
+            if (Ascii.EqualsIgnoreCase(declared, "iso-8859-1"u8) ||
+                Ascii.EqualsIgnoreCase(declared, "latin1"u8))
             {
-                if (declared.Equals("iso-8859-1", StringComparison.OrdinalIgnoreCase) ||
-                    declared.Equals("latin1", StringComparison.OrdinalIgnoreCase))
-                {
-                    encoding = EncodingKind.Latin1;
-                }
-                else if (declared.Equals("windows-1252", StringComparison.OrdinalIgnoreCase) ||
-                    declared.Equals("cp1252", StringComparison.OrdinalIgnoreCase))
-                {
-                    encoding = EncodingKind.Windows1252;
-                }
+                encoding = EncodingKind.Latin1;
             }
-        }
-        finally
-        {
-            CoreXml.Internal.ZeroingArrayPool.Return(rented);
+            else if (Ascii.EqualsIgnoreCase(declared, "windows-1252"u8) ||
+                Ascii.EqualsIgnoreCase(declared, "cp1252"u8))
+            {
+                encoding = EncodingKind.Windows1252;
+            }
         }
 
         return true;
@@ -566,47 +560,19 @@ internal static class PrologRewriter
 
     private static (EncodingKind Kind, int BomLength) DetectEncoding(ReadOnlySpan<byte> bytes)
     {
-        if (bytes.Length >= 4)
+        if (XmlEncoding.IsEbcdicXmlDeclaration(bytes))
         {
-            if ((bytes[0] == 0x00 && bytes[1] == 0x00 && bytes[2] == 0xFE && bytes[3] == 0xFF) ||
-                (bytes[0] == 0xFF && bytes[1] == 0xFE && bytes[2] == 0x00 && bytes[3] == 0x00) ||
-                (bytes[0] == 0x00 && bytes[1] == 0x00 && bytes[2] == 0x00 && bytes[3] == 0x3C) ||
-                (bytes[0] == 0x3C && bytes[1] == 0x00 && bytes[2] == 0x00 && bytes[3] == 0x00) ||
-                (bytes[0] == 0x4C && bytes[1] == 0x6F && bytes[2] == 0xA7 && bytes[3] == 0x94))
-            {
-                return (EncodingKind.Unknown, 0);
-            }
+            return (EncodingKind.Unknown, 0);
         }
 
-        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+        XmlDetectedEncoding detected = XmlEncoding.DetectEncoding(bytes);
+        return detected switch
         {
-            return (EncodingKind.Utf8, 3);
-        }
-
-        if (bytes.Length >= 2)
-        {
-            if (bytes[0] == 0xFF && bytes[1] == 0xFE)
-            {
-                return (EncodingKind.Utf16Le, 2);
-            }
-
-            if (bytes[0] == 0xFE && bytes[1] == 0xFF)
-            {
-                return (EncodingKind.Utf16Be, 2);
-            }
-
-            if (bytes[0] == 0x3C && bytes[1] == 0x00)
-            {
-                return (EncodingKind.Utf16Le, 0);
-            }
-
-            if (bytes[0] == 0x00 && bytes[1] == 0x3C)
-            {
-                return (EncodingKind.Utf16Be, 0);
-            }
-        }
-
-        return (EncodingKind.Utf8, 0);
+            XmlDetectedEncoding.Utf8 or XmlDetectedEncoding.Utf8WithBom => (EncodingKind.Utf8, XmlEncoding.GetPreambleLength(detected)),
+            XmlDetectedEncoding.Utf16LittleEndian or XmlDetectedEncoding.Utf16LittleEndianWithBom => (EncodingKind.Utf16Le, XmlEncoding.GetPreambleLength(detected)),
+            XmlDetectedEncoding.Utf16BigEndian or XmlDetectedEncoding.Utf16BigEndianWithBom => (EncodingKind.Utf16Be, XmlEncoding.GetPreambleLength(detected)),
+            _ => (EncodingKind.Unknown, 0),
+        };
     }
 
     private readonly ref struct ByteUnitSource(ReadOnlySpan<byte> payload, int baseOffset, EncodingKind encoding)
@@ -1625,7 +1591,7 @@ internal static class PrologRewriter
         return span[valueStart..pos].SequenceEqual("yes".AsSpan());
     }
 
-    private sealed class PrefixChainTextReader(char[] prefix, int prefixLength, TextReader tail, bool pooled) : TextReader
+    private sealed class PrefixChainTextReader(char[] prefix, int prefixLength, TextReader tail, bool pooled, ArrayPool<char>? charPool = null) : TextReader
     {
         private char[]? _prefix = prefix;
         private int _prefixOffset;
@@ -1676,6 +1642,9 @@ internal static class PrologRewriter
 
         public override ValueTask<int> ReadAsync(Memory<char> buffer, CancellationToken cancellationToken = default)
         {
+            if (cancellationToken.IsCancellationRequested)
+                return ValueTask.FromCanceled<int>(cancellationToken);
+
             char[] buf = GetPrefixOrThrow();
             if (_prefixOffset < prefixLength)
             {
@@ -1695,7 +1664,7 @@ internal static class PrologRewriter
             {
                 if (pooled)
                 {
-                    ZeroingArrayPool.Return(arr);
+                    ZeroingArrayPool.Return(arr, charPool ?? ArrayPool<char>.Shared);
                 }
                 else if (arr.Length > 0)
                 {

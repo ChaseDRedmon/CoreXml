@@ -826,17 +826,16 @@ internal static partial class ReflectionFastRead
                 if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
-            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions) || dict.ContainsKey(key))
+            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions))
             {
                 result = null;
                 return false;
             }
-            if (!TryReadDictionaryValueStart(ref r) || !TryReadStringElem(ref r, out string? val) || !TryReadDictionaryEntryEnd(ref r))
+            if (!TryReadDictionaryValueStart(ref r) || !TryReadStringElem(ref r, out string? val) || !TryReadDictionaryEntryEnd(ref r) || !dict.TryAdd(key, val))
             {
                 result = null;
                 return false;
             }
-            dict.Add(key, val);
         }
         result = dict;
         return true;
@@ -867,17 +866,16 @@ internal static partial class ReflectionFastRead
                 if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
-            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions) || dict.ContainsKey(key))
+            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions))
             {
                 result = null;
                 return false;
             }
-            if (!TryReadDictionaryValueStart(ref r) || !TryReadByteArrayElem(ref r, out byte[]? val) || !TryReadDictionaryEntryEnd(ref r))
+            if (!TryReadDictionaryValueStart(ref r) || !TryReadByteArrayElem(ref r, out byte[]? val) || !TryReadDictionaryEntryEnd(ref r) || !dict.TryAdd(key, val))
             {
                 result = null;
                 return false;
             }
-            dict.Add(key, val);
         }
         result = dict;
         return true;
@@ -908,17 +906,16 @@ internal static partial class ReflectionFastRead
                 if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
-            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions) || dict.ContainsKey(key))
+            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions))
             {
                 result = null;
                 return false;
             }
-            if (!TryReadDictionaryValueStart(ref r) || !TryReadUriElem(ref r, out Uri? val) || !TryReadDictionaryEntryEnd(ref r))
+            if (!TryReadDictionaryValueStart(ref r) || !TryReadUriElem(ref r, out Uri? val) || !TryReadDictionaryEntryEnd(ref r) || !dict.TryAdd(key, val))
             {
                 result = null;
                 return false;
             }
-            dict.Add(key, val);
         }
         result = dict;
         return true;
@@ -949,17 +946,16 @@ internal static partial class ReflectionFastRead
                 if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
-            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions) || dict.ContainsKey(key))
+            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions))
             {
                 result = null;
                 return false;
             }
-            if (!TryReadDictionaryValueStart(ref r) || !TryReadVersionElem(ref r, out Version? val) || !TryReadDictionaryEntryEnd(ref r))
+            if (!TryReadDictionaryValueStart(ref r) || !TryReadVersionElem(ref r, out Version? val) || !TryReadDictionaryEntryEnd(ref r) || !dict.TryAdd(key, val))
             {
                 result = null;
                 return false;
             }
-            dict.Add(key, val);
         }
         result = dict;
         return true;
@@ -991,17 +987,16 @@ internal static partial class ReflectionFastRead
                 if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
-            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions) || dict.ContainsKey(key))
+            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions))
             {
                 result = null;
                 return false;
             }
-            if (!TryReadDictionaryValueStart(ref r) || !TryReadRefScalarElem(ref r, out TValue? val) || !TryReadDictionaryEntryEnd(ref r))
+            if (!TryReadDictionaryValueStart(ref r) || !TryReadRefScalarElem(ref r, out TValue? val) || !TryReadDictionaryEntryEnd(ref r) || !dict.TryAdd(key, val))
             {
                 result = null;
                 return false;
             }
-            dict.Add(key, val);
         }
         result = dict;
         return true;
@@ -1077,7 +1072,7 @@ internal static partial class ReflectionFastRead
                 if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
-            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions) || dict.ContainsKey(key))
+            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions))
             {
                 result = null;
                 return false;
@@ -1102,8 +1097,7 @@ internal static partial class ReflectionFastRead
             {
                 val = nonNull;
             }
-            if (!TryReadDictionaryEntryEnd(ref r)) { result = null; return false; }
-            dict.Add(key, val);
+            if (!TryReadDictionaryEntryEnd(ref r) || !dict.TryAdd(key, val)) { result = null; return false; }
         }
         result = dict;
         return true;
@@ -1135,17 +1129,16 @@ internal static partial class ReflectionFastRead
                 if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
-            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions) || dict.ContainsKey(key))
+            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions))
             {
                 result = null;
                 return false;
             }
-            if (!TryReadDictionaryValueStart(ref r) || !TryReadDataContractEnumElem(ref r, out TValue val) || !TryReadDictionaryEntryEnd(ref r))
+            if (!TryReadDictionaryValueStart(ref r) || !TryReadDataContractEnumElem(ref r, out TValue val) || !TryReadDictionaryEntryEnd(ref r) || !dict.TryAdd(key, val))
             {
                 result = null;
                 return false;
             }
-            dict.Add(key, val);
         }
         result = dict;
         return true;
@@ -1177,17 +1170,16 @@ internal static partial class ReflectionFastRead
                 if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
-            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions) || dict.ContainsKey(key))
+            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions))
             {
                 result = null;
                 return false;
             }
-            if (!TryReadDictionaryValueStart(ref r) || !TryReadNullableDataContractEnumElem(ref r, out TValue? val) || !TryReadDictionaryEntryEnd(ref r))
+            if (!TryReadDictionaryValueStart(ref r) || !TryReadNullableDataContractEnumElem(ref r, out TValue? val) || !TryReadDictionaryEntryEnd(ref r) || !dict.TryAdd(key, val))
             {
                 result = null;
                 return false;
             }
-            dict.Add(key, val);
         }
         result = dict;
         return true;
@@ -1218,17 +1210,16 @@ internal static partial class ReflectionFastRead
                 if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
-            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions) || dict.ContainsKey(key))
+            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions))
             {
                 result = null;
                 return false;
             }
-            if (!TryReadDictionaryValueStart(ref r) || !TryReadDataContractDateTimeOffsetElem(ref r, out DateTimeOffset val) || !TryReadDictionaryEntryEnd(ref r))
+            if (!TryReadDictionaryValueStart(ref r) || !TryReadDataContractDateTimeOffsetElem(ref r, out DateTimeOffset val) || !TryReadDictionaryEntryEnd(ref r) || !dict.TryAdd(key, val))
             {
                 result = null;
                 return false;
             }
-            dict.Add(key, val);
         }
         result = dict;
         return true;
@@ -1259,17 +1250,16 @@ internal static partial class ReflectionFastRead
                 if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
-            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions) || dict.ContainsKey(key))
+            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions))
             {
                 result = null;
                 return false;
             }
-            if (!TryReadDictionaryValueStart(ref r) || !TryReadNullableDataContractDateTimeOffsetElem(ref r, out DateTimeOffset? val) || !TryReadDictionaryEntryEnd(ref r))
+            if (!TryReadDictionaryValueStart(ref r) || !TryReadNullableDataContractDateTimeOffsetElem(ref r, out DateTimeOffset? val) || !TryReadDictionaryEntryEnd(ref r) || !dict.TryAdd(key, val))
             {
                 result = null;
                 return false;
             }
-            dict.Add(key, val);
         }
         result = dict;
         return true;
@@ -1302,7 +1292,7 @@ internal static partial class ReflectionFastRead
                 if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
-            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions) || dict.ContainsKey(key))
+            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions))
             {
                 result = null;
                 return false;
@@ -1346,8 +1336,7 @@ internal static partial class ReflectionFastRead
                 item = (TItem)itemObj!;
             }
 
-            if (!TryReadDictionaryEntryEnd(ref r)) { result = null; return false; }
-            dict.Add(key, item);
+            if (!TryReadDictionaryEntryEnd(ref r) || !dict.TryAdd(key, item)) { result = null; return false; }
         }
         result = dict;
         return true;
@@ -1383,7 +1372,7 @@ internal static partial class ReflectionFastRead
                 if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
-            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions) || dict.ContainsKey(key))
+            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions))
             {
                 result = null;
                 return false;
@@ -1426,8 +1415,7 @@ internal static partial class ReflectionFastRead
                 item = (TItem)itemObj!;
             }
 
-            if (!TryReadDictionaryEntryEnd(ref r)) { result = null; return false; }
-            dict.Add(key, item);
+            if (!TryReadDictionaryEntryEnd(ref r) || !dict.TryAdd(key, item)) { result = null; return false; }
         }
         result = dict;
         return true;
@@ -1463,7 +1451,7 @@ internal static partial class ReflectionFastRead
                 if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
-            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions) || dict.ContainsKey(key))
+            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions))
             {
                 result = null;
                 return false;
@@ -1502,8 +1490,7 @@ internal static partial class ReflectionFastRead
                 item = (TItem)itemObj!;
             }
 
-            if (!TryReadDictionaryEntryEnd(ref r)) { result = null; return false; }
-            dict.Add(key, item);
+            if (!TryReadDictionaryEntryEnd(ref r) || !dict.TryAdd(key, item)) { result = null; return false; }
         }
         result = dict;
         return true;

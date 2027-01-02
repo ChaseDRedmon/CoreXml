@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Diagnostics;
 using CoreXml.Serialization;
 using System.Xml;
 using CoreWCF;
@@ -76,19 +77,61 @@ namespace CoreXml.CoreWCF
         protected override void SerializeBody(XmlDictionaryWriter writer, MessageVersion version, string action, MessageDescription messageDescription, object? returnValue, object?[] parameters, bool isRequest)
         {
             var serializer = isRequest ? _requestBodySerializer : _replyBodySerializer;
-            serializer!.SerializeBody(writer, returnValue, parameters);
+            using Activity? activity = CoreXmlCoreWcfTelemetry.StartSerializeBody();
+            long startTimestamp = CoreXmlCoreWcfTelemetry.GetStartTimestamp(activity);
+            try
+            {
+                serializer!.SerializeBody(writer, returnValue, parameters);
+                CoreXmlCoreWcfTelemetry.Record(activity, startTimestamp, "serialize_body", isRequest, version, "success");
+            }
+            catch (Exception ex)
+            {
+                CoreXmlCoreWcfTelemetry.Record(
+                    activity,
+                    startTimestamp,
+                    "serialize_body",
+                    isRequest,
+                    version,
+                    "failure",
+                    CoreXmlCoreWcfTelemetry.FailureKindTag(ex));
+                throw;
+            }
         }
 
         protected override object? DeserializeBody(XmlDictionaryReader reader, MessageVersion version, string action, MessageDescription messageDescription, object?[] parameters, bool isRequest)
         {
             var serializer = isRequest ? _requestBodySerializer : _replyBodySerializer;
+            using Activity? activity = CoreXmlCoreWcfTelemetry.StartDeserializeBody();
+            long startTimestamp = CoreXmlCoreWcfTelemetry.GetStartTimestamp(activity);
             try
             {
-                return serializer!.DeserializeBody(reader, parameters, isRequest);
+                object? result = serializer!.DeserializeBody(reader, parameters, isRequest);
+                CoreXmlCoreWcfTelemetry.Record(activity, startTimestamp, "deserialize_body", isRequest, version, "success");
+                return result;
             }
             catch (Exception ex) when (isRequest && IsInputFailure(ex))
             {
+                CoreXmlCoreWcfTelemetry.Record(
+                    activity,
+                    startTimestamp,
+                    "deserialize_body",
+                    isRequest,
+                    version,
+                    "failure",
+                    CoreXmlCoreWcfTelemetry.FailureKindTag(ex));
                 throw RequestFault(version, ex);
+            }
+            catch (Exception ex)
+            {
+                CoreXmlCoreWcfTelemetry.Record(
+                    activity,
+                    startTimestamp,
+                    "deserialize_body",
+                    isRequest,
+                    version,
+                    "failure",
+                    CoreXmlCoreWcfTelemetry.FailureKindTag(ex));
+                throw;
             }
         }
 
@@ -119,19 +162,24 @@ namespace CoreXml.CoreWCF
             if (serializer is null || serializer.HeaderParts.IsEmpty) return;
 
             MessageHeaders headers = message.Headers;
-            foreach (CoreXmlWcfSerializer.PartInfo part in serializer.HeaderParts)
+            var headerParts = serializer.HeaderParts;
+            object?[] stagedValues = new object?[headerParts.Length];
+            List<MessageHeaderInfo>? stagedUnderstood = null;
+
+            for (int i = 0; i < headerParts.Length; i++)
             {
+                CoreXmlWcfSerializer.PartInfo part = headerParts[i];
                 int index = part.FindHeader(headers);
                 if (index < 0)
                 {
-                    parameters[part.Index] = CoreXmlWcfSerializer.DefaultValue(part.Type);
+                    stagedValues[i] = CoreXmlWcfSerializer.DefaultValue(part.Type);
                     continue;
                 }
 
                 try
                 {
                     using XmlDictionaryReader reader = headers.GetReaderAtHeader(index);
-                    parameters[part.Index] = CoreXmlWcfSerializer.DeserializePart(reader, part.Type, part.Name, part.DeserializeNamespace, _serializerContext, isRequest, _isDataContract, _dataContractOptions);
+                    stagedValues[i] = CoreXmlWcfSerializer.DeserializePart(reader, part.Type, part.Name, part.DeserializeNamespace, _serializerContext, isRequest, _isDataContract, _dataContractOptions);
                 }
                 catch (Exception ex) when ((part.MustUnderstand || part.Relay || part.Actor.Length != 0) &&
                     (IsInputFailure(ex) || ex is InvalidOperationException))
@@ -146,7 +194,22 @@ namespace CoreXml.CoreWCF
                 }
 
                 MessageHeaderInfo selected = headers[index];
-                if (!headers.IsUnderstood(index)) headers.UnderstoodHeaders.Add(selected);
+                if (!headers.IsUnderstood(index))
+                {
+                    stagedUnderstood ??= [];
+                    if (!stagedUnderstood.Contains(selected))
+                        stagedUnderstood.Add(selected);
+                }
+            }
+
+            // Commit staged header values and UnderstoodHeaders atomically only after every declared header succeeds.
+            for (int i = 0; i < headerParts.Length; i++)
+                parameters[headerParts[i].Index] = stagedValues[i];
+
+            if (stagedUnderstood is not null)
+            {
+                for (int i = 0; i < stagedUnderstood.Count; i++)
+                    headers.UnderstoodHeaders.Add(stagedUnderstood[i]);
             }
         }
 

@@ -229,4 +229,86 @@ public sealed class InlineXbrlExtractorTests
         fact.RawValue.ShouldStartWith("&lt;&lt;",Shouldly.Case.Sensitive);
         fact.RawValue.ShouldEndWith("&gt;&gt;",Shouldly.Case.Sensitive);
     }
+
+    [Test]
+    public void Extract_RelationshipPairsQuota_EnforcesExactBoundary_Deduplicates_AndSupportsForwardReferences()
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append("""
+            <html xmlns="http://www.w3.org/1999/xhtml"
+                  xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"
+                  xmlns:xbrli="http://www.xbrl.org/2003/instance"
+                  xmlns:eg="urn:stx:eg"
+                  xml:lang="en">
+              <body>
+                <ix:header><ix:resources>
+                  <xbrli:context id="c1">
+                    <xbrli:entity><xbrli:identifier scheme="s">1</xbrli:identifier></xbrli:entity>
+                    <xbrli:period><xbrli:instant>2025-12-31</xbrli:instant></xbrli:period>
+                  </xbrli:context>
+            """);
+
+        string fromRefs = string.Join(" ", Enumerable.Range(0, 20).Select(static i => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"f{i}")));
+        string toRefs = string.Join(" ", Enumerable.Range(0, 20).Select(static i => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"fn{i}")));
+
+        // Forward reference: ix:relationship appears BEFORE ix:footnote declarations.
+        sb.Append("<ix:relationship fromRefs=\"").Append(fromRefs).Append("\" toRefs=\"").Append(toRefs).Append("\"/>");
+        for (int i = 0; i < 20; i++)
+            sb.Append(System.Globalization.CultureInfo.InvariantCulture, $"<ix:footnote id=\"fn{i}\">Note {i}</ix:footnote>");
+
+        sb.Append("</ix:resources></ix:header>");
+        for (int i = 0; i < 20; i++)
+            sb.Append(System.Globalization.CultureInfo.InvariantCulture, $"<ix:nonNumeric id=\"f{i}\" name=\"eg:Item\" contextRef=\"c1\">V{i}</ix:nonNumeric>");
+        sb.Append("</body></html>");
+
+        string cartesianIxbrl = sb.ToString();
+
+        // Exact boundary: 20 x 20 = 400 pairs succeeds at MaxRelationshipPairs = 400.
+        XbrlInstance ok = InlineXbrlExtractor.Extract(cartesianIxbrl, new XbrlLimits { MaxRelationshipPairs = 400 });
+        ok.Facts.Count.ShouldBe(20);
+        ok.Facts[0].FootnoteRefs.Count.ShouldBe(20);
+        ok.Facts[0].FootnoteRefs[0].ShouldBe("fn0");
+        ok.Facts[0].FootnoteRefs[19].ShouldBe("fn19");
+
+        // Exceeding by 1 fails closed with LimitExceeded + CXML_IXBRL_MAX_RELATIONSHIP_PAIRS.
+        XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(
+            () => InlineXbrlExtractor.Extract(cartesianIxbrl, new XbrlLimits { MaxRelationshipPairs = 399 }));
+        ex.FailureKind.ShouldBe(XbrlFailureKind.LimitExceeded);
+        ex.Code.ShouldBe("CXML_IXBRL_MAX_RELATIONSHIP_PAIRS");
+
+        // Duplicate tokens within a single relationship attribute deduplicate in first-seen order without quadratic expansion,
+        // while repeated <ix:relationship> elements deduplicate fact.FootnoteRefs AND count against MaxRelationshipPairs.
+        const string dupIxbrl = """
+            <html xmlns="http://www.w3.org/1999/xhtml"
+                  xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"
+                  xmlns:xbrli="http://www.xbrl.org/2003/instance"
+                  xmlns:eg="urn:stx:eg"
+                  xml:lang="en">
+              <body>
+                <ix:header><ix:resources>
+                  <xbrli:context id="c1">
+                    <xbrli:entity><xbrli:identifier scheme="s">1</xbrli:identifier></xbrli:entity>
+                    <xbrli:period><xbrli:instant>2025-12-31</xbrli:instant></xbrli:period>
+                  </xbrli:context>
+                  <ix:relationship fromRefs="f1 f1 f1" toRefs="fn2 fn1 fn2"/>
+                  <ix:relationship fromRefs="f1" toRefs="fn1"/>
+                  <ix:relationship fromRefs="f1" toRefs="fn2"/>
+                  <ix:footnote id="fn1">First</ix:footnote>
+                  <ix:footnote id="fn2">Second</ix:footnote>
+                </ix:resources></ix:header>
+                <ix:nonNumeric id="f1" name="eg:Item" contextRef="c1">Val</ix:nonNumeric>
+              </body>
+            </html>
+            """;
+
+        // Element 1 unique pairs = 1x2 = 2; Element 2 = 1; Element 3 = 1 -> total evaluations = 4.
+        XbrlInstance deduped = InlineXbrlExtractor.Extract(dupIxbrl, new XbrlLimits { MaxRelationshipPairs = 4 });
+        XbrlFact singleFact = deduped.Facts.ShouldHaveSingleItem();
+        singleFact.FootnoteRefs.ShouldBe(["fn2", "fn1"]);
+
+        XbrlException dupLimitEx = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(
+            () => InlineXbrlExtractor.Extract(dupIxbrl, new XbrlLimits { MaxRelationshipPairs = 3 }));
+        dupLimitEx.FailureKind.ShouldBe(XbrlFailureKind.LimitExceeded);
+        dupLimitEx.Code.ShouldBe("CXML_IXBRL_MAX_RELATIONSHIP_PAIRS");
+    }
 }

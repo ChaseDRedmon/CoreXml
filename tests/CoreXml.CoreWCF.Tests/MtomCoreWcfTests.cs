@@ -107,6 +107,9 @@ namespace CoreXml.CoreWCF.Tests
                 {
                     options.Listen(IPAddress.Loopback, 0);
                     options.Limits.MaxRequestBodySize = 64 * 1024 * 1024;
+                    // CoreWCF 1.9.2 wraps TransferMode.Streamed responses in BufferedStream and calls
+                    // synchronous Close() -> HttpResponseStream.Flush() in HttpOutput.CloseAsync().
+                    options.AllowSynchronousIO = true;
                 })
                 .ConfigureLogging(logging => logging.ClearProviders())
                 .ConfigureServices(services => services.AddServiceModelServices())

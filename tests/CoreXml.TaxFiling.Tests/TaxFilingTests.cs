@@ -168,6 +168,7 @@ public sealed class TaxFilingTests
         {
             writer.AddEntry("manifest/manifest.xml", Encoding.UTF8.GetBytes(manifest));
             writer.AddEntry("xml/return.xml", "<Return xmlns=\"http://www.irs.gov/efile\"/>"u8);
+            writer.Finish();
         }
 
         goodZip.Position = 0;

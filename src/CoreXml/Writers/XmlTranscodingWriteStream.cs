@@ -27,6 +27,7 @@ public sealed class XmlTranscodingWriteStream : Stream
     private bool _preamble;
     private bool _possibleTail;
     private bool _closed;
+    private bool _faulted;
     private Decoder? _decoder;
     private Encoder? _encoder;
     private char[]? _chars;
@@ -85,6 +86,8 @@ public sealed class XmlTranscodingWriteStream : Stream
     private void Check()
     {
         ObjectDisposedException.ThrowIf(_closed, this);
+        if (_faulted)
+            ThrowHelper.ThrowInvalidOperationException("The transcoding stream is faulted.");
         _token.ThrowIfCancellationRequested();
     }
 
@@ -108,28 +111,36 @@ public sealed class XmlTranscodingWriteStream : Stream
     private void WriteCore(ReadOnlySpan<byte> buffer, bool finish)
     {
         Check();
-        if (_preamble)
+        try
         {
-            _preamble = false;
-            ReadOnlySpan<byte> preamble = _encoding.Preamble;
-            if (!preamble.IsEmpty)
+            if (_preamble)
             {
-                _destination.Write(preamble);
-                Check();
+                _preamble = false;
+                ReadOnlySpan<byte> preamble = _encoding.Preamble;
+                if (!preamble.IsEmpty)
+                {
+                    _destination.Write(preamble);
+                    Check();
+                }
             }
+            if (buffer.IsEmpty && (!finish || _decoder is null)) return;
+            bool done;
+            do
+            {
+                int count = Next(buffer, finish, out int consumed, out bool direct, out done);
+                if (count > 0)
+                {
+                    _destination.Write(direct ? buffer[..count] : _bytes.AsSpan(0, count));
+                    Check();
+                }
+                buffer = buffer[consumed..];
+            } while (!done);
         }
-        if (buffer.IsEmpty && (!finish || _decoder is null)) return;
-        bool done;
-        do
+        catch
         {
-            int count = Next(buffer, finish, out int consumed, out bool direct, out done);
-            if (count > 0)
-            {
-                _destination.Write(direct ? buffer[..count] : _bytes.AsSpan(0, count));
-                Check();
-            }
-            buffer = buffer[consumed..];
-        } while (!done);
+            _faulted = true;
+            throw;
+        }
     }
 
     /// <inheritdoc />
@@ -173,29 +184,54 @@ public sealed class XmlTranscodingWriteStream : Stream
     {
         cancellationToken.ThrowIfCancellationRequested();
         Check();
-        if (_preamble)
+
+        CancellationTokenSource? linked = null;
+        CancellationToken effectiveToken;
+        if (_token.CanBeCanceled && cancellationToken.CanBeCanceled && _token != cancellationToken)
         {
-            _preamble = false;
-            ReadOnlyMemory<byte> preamble = GetPreambleMemory();
-            if (!preamble.IsEmpty)
-            {
-                await _destination.WriteAsync(preamble, cancellationToken).ConfigureAwait(false);
-                Check();
-            }
+            linked = CancellationTokenSource.CreateLinkedTokenSource(_token, cancellationToken);
+            effectiveToken = linked.Token;
         }
-        if (buffer.IsEmpty && (!finish || _decoder is null)) return;
-        bool done;
-        do
+        else
         {
-            int count = Next(buffer.Span, finish, out int consumed, out bool direct, out done);
-            if (count > 0)
+            effectiveToken = cancellationToken.CanBeCanceled ? cancellationToken : _token;
+        }
+
+        try
+        {
+            if (_preamble)
             {
-                await _destination.WriteAsync(direct ? buffer[..count] : _bytes.AsMemory(0, count),
-                    cancellationToken).ConfigureAwait(false);
-                Check();
+                _preamble = false;
+                ReadOnlyMemory<byte> preamble = GetPreambleMemory();
+                if (!preamble.IsEmpty)
+                {
+                    await _destination.WriteAsync(preamble, effectiveToken).ConfigureAwait(false);
+                    Check();
+                }
             }
-            buffer = buffer[consumed..];
-        } while (!done);
+            if (buffer.IsEmpty && (!finish || _decoder is null)) return;
+            bool done;
+            do
+            {
+                int count = Next(buffer.Span, finish, out int consumed, out bool direct, out done);
+                if (count > 0)
+                {
+                    await _destination.WriteAsync(direct ? buffer[..count] : _bytes.AsMemory(0, count),
+                        effectiveToken).ConfigureAwait(false);
+                    Check();
+                }
+                buffer = buffer[consumed..];
+            } while (!done);
+        }
+        catch
+        {
+            _faulted = true;
+            throw;
+        }
+        finally
+        {
+            linked?.Dispose();
+        }
     }
 
     private ReadOnlyMemory<byte> GetPreambleMemory()

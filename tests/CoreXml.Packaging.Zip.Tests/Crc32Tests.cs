@@ -1,9 +1,11 @@
 using System.Text;
+using CoreXml.Internal;
 using NUnit.Framework;
 using Shouldly;
 
 namespace CoreXml.Packaging.Zip.Tests;
 
+[TestFixture]
 public sealed class Crc32Tests
 {
     [Test]
@@ -16,21 +18,19 @@ public sealed class Crc32Tests
             ("a"u8.ToArray(), 0xE8B7BE43u),
             ("abc"u8.ToArray(), 0x352441C2u),
             ("The quick brown fox jumps over the lazy dog"u8.ToArray(), 0x414FA339u),
-            (Encoding.ASCII.GetBytes(new string('A', 64)), Crc32Helper.UpdateScalar(0, Encoding.ASCII.GetBytes(new string('A', 64)))),
-            (Encoding.ASCII.GetBytes(new string('B', 1024)), Crc32Helper.UpdateScalar(0, Encoding.ASCII.GetBytes(new string('B', 1024)))),
+            (Encoding.ASCII.GetBytes(new string('A', 64)), ComputeReferenceScalar(0, Encoding.ASCII.GetBytes(new string('A', 64)))),
+            (Encoding.ASCII.GetBytes(new string('B', 1024)), ComputeReferenceScalar(0, Encoding.ASCII.GetBytes(new string('B', 1024)))),
         ];
 
         foreach ((byte[] data, uint expected) in vectors)
         {
-            Crc32Helper.UpdateScalar(0, data).ShouldBe(expected);
-            Crc32Helper.UpdateSlicingBy8(0, data).ShouldBe(expected);
-            Crc32Helper.Update(0, data).ShouldBe(expected);
-            Crc32Helper.Compute(data).ShouldBe(expected);
+            XmlCrc32.Update(0, data).ShouldBe(expected);
+            XmlCrc32.Compute(data).ShouldBe(expected);
         }
     }
 
     [Test]
-    public void Scalar_SlicingBy8_And_Accelerated_MatchAcrossLengthsAndAlignments()
+    public void Accelerated_MatchesScalarAcrossLengthsAndAlignments()
     {
         var rng = new Random(0x5A1B_C320);
         byte[] buffer = new byte[4128];
@@ -61,26 +61,19 @@ public sealed class Crc32Tests
         byte[] data = new byte[10_000];
         rng.NextBytes(data);
 
-        uint expected = Crc32Helper.UpdateScalar(0, data);
-        Crc32Helper.Update(0, data).ShouldBe(expected);
+        uint expected = ComputeReferenceScalar(0, data);
+        XmlCrc32.Update(0, data).ShouldBe(expected);
 
         int[] chunkSizes = [1, 3, 7, 8, 13, 16, 63, 64, 65, 257, 1024];
         foreach (int chunkSize in chunkSizes)
         {
             uint crcAccel = 0;
-            uint crcSlice = 0;
-            uint crcScalar = 0;
             for (int i = 0; i < data.Length; i += chunkSize)
             {
                 int n = Math.Min(chunkSize, data.Length - i);
-                ReadOnlySpan<byte> slice = data.AsSpan(i, n);
-                crcAccel = Crc32Helper.Update(crcAccel, slice);
-                crcSlice = Crc32Helper.UpdateSlicingBy8(crcSlice, slice);
-                crcScalar = Crc32Helper.UpdateScalar(crcScalar, slice);
+                crcAccel = XmlCrc32.Update(crcAccel, data.AsSpan(i, n));
             }
 
-            crcScalar.ShouldBe(expected);
-            crcSlice.ShouldBe(expected);
             crcAccel.ShouldBe(expected);
         }
     }
@@ -92,20 +85,29 @@ public sealed class Crc32Tests
         byte[] data = new byte[65537];
         rng.NextBytes(data);
 
-        uint expected = Crc32Helper.UpdateScalar(0x12345678u, data);
-        Crc32Helper.UpdateSlicingBy8(0x12345678u, data).ShouldBe(expected);
-        Crc32Helper.Update(0x12345678u, data).ShouldBe(expected);
+        uint expected = ComputeReferenceScalar(0x12345678u, data);
+        XmlCrc32.Update(0x12345678u, data).ShouldBe(expected);
     }
 
     private static void VerifySlice(ReadOnlySpan<byte> slice)
     {
-        uint expected0 = Crc32Helper.UpdateScalar(0u, slice);
-        Crc32Helper.UpdateSlicingBy8(0u, slice).ShouldBe(expected0);
-        Crc32Helper.Update(0u, slice).ShouldBe(expected0);
+        uint expected0 = ComputeReferenceScalar(0u, slice);
+        XmlCrc32.Update(0u, slice).ShouldBe(expected0);
 
         const uint seed = 0xDEADBEEFu;
-        uint expectedSeed = Crc32Helper.UpdateScalar(seed, slice);
-        Crc32Helper.UpdateSlicingBy8(seed, slice).ShouldBe(expectedSeed);
-        Crc32Helper.Update(seed, slice).ShouldBe(expectedSeed);
+        uint expectedSeed = ComputeReferenceScalar(seed, slice);
+        XmlCrc32.Update(seed, slice).ShouldBe(expectedSeed);
+    }
+
+    private static uint ComputeReferenceScalar(uint crc, ReadOnlySpan<byte> data)
+    {
+        uint c = ~crc;
+        for (int i = 0; i < data.Length; i++)
+        {
+            c ^= data[i];
+            for (int b = 0; b < 8; b++)
+                c = (c & 1) != 0 ? (c >> 1) ^ 0xEDB88320u : c >> 1;
+        }
+        return ~c;
     }
 }

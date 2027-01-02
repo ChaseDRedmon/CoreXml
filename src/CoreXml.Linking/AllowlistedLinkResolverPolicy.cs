@@ -148,11 +148,18 @@ public sealed class AllowlistedLinkResolverPolicy : IXmlLinkResolver, IDisposabl
         XmlIpNetwork.Parse("172.16.0.0/12"),
         XmlIpNetwork.Parse("192.168.0.0/16"),
         XmlIpNetwork.Parse("100.64.0.0/10"),
+        XmlIpNetwork.Parse("192.0.0.0/24"),
         XmlIpNetwork.Parse("198.18.0.0/15"),
         XmlIpNetwork.Parse("240.0.0.0/4"),
         XmlIpNetwork.Parse("fc00::/7"),
         XmlIpNetwork.Parse("::/96"),
+        XmlIpNetwork.Parse("::ffff:0:0:0/96"),
         XmlIpNetwork.Parse("64:ff9b::/96"),
+        XmlIpNetwork.Parse("64:ff9b:1::/48"),
+        XmlIpNetwork.Parse("100::/64"),
+        XmlIpNetwork.Parse("2001::/32"),
+        XmlIpNetwork.Parse("2002::/16"),
+        XmlIpNetwork.Parse("fec0::/10"),
     ];
 
     private static readonly XmlIpNetwork[] s_multicastNetworks =
@@ -266,12 +273,7 @@ public sealed class AllowlistedLinkResolverPolicy : IXmlLinkResolver, IDisposabl
 
         if (httpMessageHandler is not null)
         {
-            if (httpMessageHandler is SocketsHttpHandler { AllowAutoRedirect: true } or HttpClientHandler { AllowAutoRedirect: true })
-            {
-                throw new ArgumentException(
-                    "Caller-supplied HttpMessageHandler must disable AllowAutoRedirect so redirects can be re-validated against SSRF policy.",
-                    nameof(httpMessageHandler));
-            }
+            ValidateHttpMessageHandler(httpMessageHandler);
             _httpClient = new HttpClient(httpMessageHandler, disposeHandler: false);
         }
         else
@@ -359,9 +361,15 @@ public sealed class AllowlistedLinkResolverPolicy : IXmlLinkResolver, IDisposabl
                 if (redirectCount >= _maxRedirects || response.Headers.Location is null)
                     return null;
 
-                Uri nextUri = response.Headers.Location.IsAbsoluteUri
-                    ? response.Headers.Location
-                    : new Uri(currentUri, response.Headers.Location);
+                Uri? nextUri;
+                if (response.Headers.Location.IsAbsoluteUri)
+                {
+                    nextUri = response.Headers.Location;
+                }
+                else if (!Uri.TryCreate(currentUri, response.Headers.Location, out nextUri))
+                {
+                    return null;
+                }
 
                 if (!EvaluateUri(nextUri).IsAllowed)
                     return null;
@@ -449,7 +457,7 @@ public sealed class AllowlistedLinkResolverPolicy : IXmlLinkResolver, IDisposabl
                 throw XmlLinkingException.Create(
                     XmlLinkingFailureKind.ExternalLinkDenied,
                     "CXML_LINK_SSRF_BLOCKED",
-                    string.Create(CultureInfo.InvariantCulture, $"Resolved IP address '{address}' for host '{context.DnsEndPoint.Host}' is blocked by SSRF policy."),
+                    "Resolved target address is blocked by SSRF policy.",
                     context.DnsEndPoint.Host);
             }
 
@@ -509,6 +517,45 @@ public sealed class AllowlistedLinkResolverPolicy : IXmlLinkResolver, IDisposabl
             }
 
             return writer.ToArray();
+        }
+    }
+
+    private static void ValidateHttpMessageHandler(HttpMessageHandler httpMessageHandler)
+    {
+        const int MaxHandlerChainDepth = 32;
+        HashSet<object?>? visited = null;
+        HttpMessageHandler? current = httpMessageHandler;
+        int depth = 0;
+
+        while (current is not null)
+        {
+            if (current is SocketsHttpHandler { AllowAutoRedirect: true } or HttpClientHandler { AllowAutoRedirect: true })
+            {
+                throw new ArgumentException(
+                    "Caller-supplied HttpMessageHandler must disable AllowAutoRedirect so redirects can be re-validated against SSRF policy.",
+                    nameof(httpMessageHandler));
+            }
+
+            if (current is not DelegatingHandler delegating)
+                break;
+
+            if (depth >= MaxHandlerChainDepth)
+            {
+                throw new ArgumentException(
+                    "Caller-supplied DelegatingHandler chain exceeds maximum supported depth.",
+                    nameof(httpMessageHandler));
+            }
+
+            visited ??= [with(ReferenceEqualityComparer.Instance)];
+            if (!visited.Add(current))
+            {
+                throw new ArgumentException(
+                    "Caller-supplied DelegatingHandler chain contains a cycle.",
+                    nameof(httpMessageHandler));
+            }
+
+            current = delegating.InnerHandler;
+            depth++;
         }
     }
 

@@ -12,9 +12,9 @@ public sealed class P28CryptographyBclTests
     [NonParallelizable]
     public void FixedTimeEqualsHexThumbprint_ZeroAllocAndExceptionFreeOnValidAndMalformedHex()
     {
-        string left = StaticRsaDecryptionKeyResolver.ComputeSha256HexLower("cert-der-bytes"u8);
+        string left = XmlSignatureCrypto.ComputeSha256Hex("cert-der-bytes"u8, lowercase: true);
         string rightSame = left.ToUpperInvariant();
-        string rightDiff = StaticRsaDecryptionKeyResolver.ComputeSha256HexLower("other-cert-der"u8);
+        string rightDiff = XmlSignatureCrypto.ComputeSha256Hex("other-cert-der"u8, lowercase: true);
         string malformed = new string('Z', 64);
 
         // Warm up
@@ -98,7 +98,7 @@ public sealed class P28CryptographyBclTests
     {
         byte[] input = Encoding.UTF8.GetBytes("sample-certificate-der");
         string expected = Convert.ToHexStringLower(SHA256.HashData(input));
-        StaticRsaDecryptionKeyResolver.ComputeSha256HexLower(input).ShouldBe(expected);
+        XmlSignatureCrypto.ComputeSha256Hex(input, lowercase: true).ShouldBe(expected);
     }
 
     [Test]

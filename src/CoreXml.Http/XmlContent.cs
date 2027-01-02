@@ -202,8 +202,7 @@ public sealed class XmlContent : HttpContent
         xml = null;
         if (_context is null || _context.GetType().IsDefined(typeof(XmlSerializableAttribute), inherit: false))
             return false;
-        if (ObjectType == typeof(void) || ObjectType.IsByRef || ObjectType.IsPointer ||
-            ObjectType.IsByRefLike || ObjectType.IsFunctionPointer || ObjectType.ContainsGenericParameters)
+        if (!XmlSerializerOptions.IsValidRootType(ObjectType))
         {
             throw new NotSupportedException($"'{ObjectType}' cannot be used as an XML metadata root.");
         }

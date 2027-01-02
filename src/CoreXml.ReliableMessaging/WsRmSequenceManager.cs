@@ -234,12 +234,12 @@ public sealed class WsRmSequenceManager
         if (!TryCheckActiveCapacity(out WsRmException? capacityError))
         {
             if (_sequences.ContainsKey(id))
-                throw new WsRmException($"Sequence '{id}' already exists.", WsRmFailureKind.DuplicateSequence);
+                throw new WsRmException("Sequence already exists.", WsRmFailureKind.DuplicateSequence);
             throw capacityError!;
         }
 
         if (!_sequences.TryAdd(id, new SequenceEntry(id, expires)))
-            throw new WsRmException($"Sequence '{id}' already exists.", WsRmFailureKind.DuplicateSequence);
+            throw new WsRmException("Sequence already exists.", WsRmFailureKind.DuplicateSequence);
     }
 
     /// <summary>Allocates the next outbound message number for <paramref name="identifier"/> using checked arithmetic.</summary>
@@ -377,7 +377,7 @@ public sealed class WsRmSequenceManager
         {
             SequenceEntry entry = GetRequiredEntry(identifier);
             if (entry.State == WsRmSequenceState.Terminated)
-                throw new WsRmException($"Sequence '{identifier}' is terminated.", WsRmFailureKind.SequenceTerminated);
+                throw new WsRmException("Sequence is terminated.", WsRmFailureKind.SequenceTerminated);
 
             var candidate = new List<WsRmMessageRange>(entry.OutboundAcked);
             for (int i = 0; i < acknowledgement.AcknowledgementRanges.Count; i++)
@@ -420,12 +420,13 @@ public sealed class WsRmSequenceManager
         {
             SequenceEntry entry = GetRequiredEntry(identifier);
             if (entry.State == WsRmSequenceState.Terminated)
-                throw new WsRmException($"Sequence '{identifier}' is already terminated.", WsRmFailureKind.SequenceTerminated);
+                throw new WsRmException("Sequence is already terminated.", WsRmFailureKind.SequenceTerminated);
 
+            WsRmSequenceAcknowledgement finalAck = BuildAcknowledgementCore(entry, includeNacks: true, final: true);
             if (lastMessageNumber is not null)
                 entry.LastMessageNumber = lastMessageNumber;
             entry.State = WsRmSequenceState.Closed;
-            return BuildAcknowledgementCore(entry, includeNacks: true, final: true);
+            return finalAck;
         }
     }
 
@@ -440,12 +441,11 @@ public sealed class WsRmSequenceManager
         {
             SequenceEntry entry = GetRequiredEntry(identifier);
             if (entry.State == WsRmSequenceState.Terminated)
-                throw new WsRmException($"Sequence '{identifier}' is already terminated.", WsRmFailureKind.SequenceTerminated);
-
-            if (lastMessageNumber is not null)
-                entry.LastMessageNumber = lastMessageNumber;
+                throw new WsRmException("Sequence is already terminated.", WsRmFailureKind.SequenceTerminated);
 
             WsRmSequenceAcknowledgement finalAck = BuildAcknowledgementCore(entry, includeNacks: true, final: true);
+            if (lastMessageNumber is not null)
+                entry.LastMessageNumber = lastMessageNumber;
             entry.State = WsRmSequenceState.Terminated;
             entry.PendingOutOfOrder.Clear();
             return finalAck;
@@ -642,16 +642,16 @@ public sealed class WsRmSequenceManager
     private SequenceEntry GetRequiredEntry(string identifier)
     {
         if (!_sequences.TryGetValue(identifier, out SequenceEntry? entry))
-            throw new WsRmException($"Unknown sequence identifier '{identifier}'.", WsRmFailureKind.SequenceNotFound);
+            throw new WsRmException("Unknown sequence identifier.", WsRmFailureKind.SequenceNotFound);
         return entry;
     }
 
     private static void EnsureAccepting(SequenceEntry entry)
     {
         if (entry.State == WsRmSequenceState.Closed)
-            throw new WsRmException($"Sequence '{entry.Identifier}' is closed.", WsRmFailureKind.SequenceClosed);
+            throw new WsRmException("Sequence is closed.", WsRmFailureKind.SequenceClosed);
         if (entry.State == WsRmSequenceState.Terminated)
-            throw new WsRmException($"Sequence '{entry.Identifier}' is terminated.", WsRmFailureKind.SequenceTerminated);
+            throw new WsRmException("Sequence is terminated.", WsRmFailureKind.SequenceTerminated);
     }
 
     private void ValidateIdentifier(string identifier)

@@ -11,6 +11,8 @@ namespace CoreXml.Cryptography.XAdES;
 /// </summary>
 internal static class XadesRevocationCodec
 {
+    internal static readonly TimeSpan DefaultMaxOcspAge = TimeSpan.FromHours(24);
+
     private static readonly Asn1Tag Context0Constructed = new(TagClass.ContextSpecific, 0, isConstructed: true);
     private static readonly Asn1Tag Context0Primitive = new(TagClass.ContextSpecific, 0, isConstructed: false);
     private static readonly Asn1Tag Context1Constructed = new(TagClass.ContextSpecific, 1, isConstructed: true);
@@ -25,6 +27,7 @@ internal static class XadesRevocationCodec
         IXmlSignerTrustPolicy? revocationTrustPolicy,
         bool requireSignature,
         int minimumRsaKeySizeBits,
+        IReadOnlyList<XmlEcCurve> allowedEcCurves,
         DateTimeOffset evaluationTimeUtc,
         out bool signatureVerified)
     {
@@ -52,6 +55,7 @@ internal static class XadesRevocationCodec
                     throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_CRL_BAD_VERSION", "Unsupported X.509 CRL version.");
             }
 
+            ReadOnlyMemory<byte> innerAlgIdDer = tbs.HasData ? tbs.PeekEncodedValue() : ReadOnlyMemory<byte>.Empty;
             if (!XadesTimestampCodec.TryParseAlgorithmIdentifier(tbs, out string innerSigOid, out XmlDigestAlgorithm? innerPssDigest) ||
                 !XadesTimestampCodec.TryMapSignatureAlgorithmOid(innerSigOid, innerPssDigest, fallbackDigestAlg: null, out XmlSignatureAlgorithm innerSigAlg))
             {
@@ -68,17 +72,12 @@ internal static class XadesRevocationCodec
             if (tbs.HasData && (tbs.PeekTag() == Asn1Tag.UtcTime || tbs.PeekTag() == Asn1Tag.GeneralizedTime))
                 nextUpdate = ReadTime(tbs);
 
-            // Enforce freshness window fail-closed.
-            if (nextUpdate is { } nu && nu < thisUpdate)
-                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_CRL_INVALID_WINDOW", "Embedded CRL nextUpdate precedes thisUpdate.");
-            if (evaluationTimeUtc < thisUpdate)
-                throw new XmlSecurityException(XmlSecurityFailureKind.UntrustedSigner, "CXML_XADES_CRL_NOT_YET_VALID", "Embedded CRL is not yet valid at the evaluation time.");
-            if (nextUpdate is { } nu2 && evaluationTimeUtc > nu2)
-                throw new XmlSecurityException(XmlSecurityFailureKind.UntrustedSigner, "CXML_XADES_CRL_EXPIRED", "Embedded CRL has expired at the evaluation time.");
-
             bool coversSigner = issuerDer.Span.SequenceEqual(signerCertificate.IssuerName.RawData);
+            bool hasNegativeSerial = false;
+            bool signerRevoked = false;
+            bool hasUnhandledCriticalExtension = false;
 
-            // Optional revokedCertificates SEQUENCE
+            // Optional revokedCertificates SEQUENCE — defer semantic/revocation checks until after issuer signature verification.
             if (tbs.HasData && tbs.PeekTag() == Asn1Tag.Sequence)
             {
                 AsnReader revokedSeq = tbs.ReadSequence();
@@ -87,49 +86,41 @@ internal static class XadesRevocationCodec
                     AsnReader entry = revokedSeq.ReadSequence();
                     BigInteger revokedSerial = entry.ReadInteger();
                     if (revokedSerial < 0)
-                        throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_CRL_INVALID_SERIAL", "Embedded CRL contains a negative revoked certificate serial number.");
+                        hasNegativeSerial = true;
                     _ = ReadTime(entry); // revocationDate
                     if (entry.HasData && entry.PeekTag() == Asn1Tag.Sequence)
-                        _ = entry.ReadEncodedValue(); // crlEntryExtensions
+                    {
+                        if (HasCriticalExtension(entry.ReadSequence()))
+                            hasUnhandledCriticalExtension = true;
+                    }
                     entry.ThrowIfNotEmpty();
 
-                    if (coversSigner)
+                    if (coversSigner && revokedSerial >= 0 && !signerRevoked)
                     {
                         byte[] revokedSerialBytes = revokedSerial.ToByteArray(isUnsigned: true, isBigEndian: true);
                         if (XadesTimestampCodec.SerialNumbersEqual(revokedSerialBytes, signerCertificate.SerialNumberBytes.Span))
-                            throw new XmlSecurityException(XmlSecurityFailureKind.UntrustedSigner, "CXML_XADES_SIGNER_CERT_REVOKED", "Signer certificate is listed as revoked in embedded CRL.");
+                            signerRevoked = true;
                     }
                 }
             }
 
-            // Optional crlExtensions [0] EXPLICIT SEQUENCE OF Extension — reject any unhandled critical extensions (e.g. deltaCRLIndicator, issuingDistributionPoint).
+            // Optional crlExtensions [0] EXPLICIT SEQUENCE OF Extension — defer unhandled critical extension rejection until after signature verification.
             if (tbs.HasData && tbs.PeekTag() == Context0Constructed)
             {
                 AsnReader extCtx = tbs.ReadSequence(Context0Constructed);
-                AsnReader extSeq = extCtx.ReadSequence();
-                while (extSeq.HasData)
-                {
-                    AsnReader ext = extSeq.ReadSequence();
-                    _ = ext.ReadObjectIdentifier();
-                    bool critical = false;
-                    if (ext.HasData && ext.PeekTag() == Asn1Tag.Boolean)
-                        critical = ext.ReadBoolean();
-                    _ = ext.ReadOctetString();
-                    ext.ThrowIfNotEmpty();
-
-                    if (critical)
-                        throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "CXML_XADES_CRL_UNHANDLED_CRITICAL_EXT", "Embedded CRL contains an unhandled critical extension.");
-                }
+                if (HasCriticalExtension(extCtx.ReadSequence()))
+                    hasUnhandledCriticalExtension = true;
                 extCtx.ThrowIfNotEmpty();
             }
             tbs.ThrowIfNotEmpty();
 
+            ReadOnlyMemory<byte> outerAlgIdDer = certList.HasData ? certList.PeekEncodedValue() : ReadOnlyMemory<byte>.Empty;
             if (!XadesTimestampCodec.TryParseAlgorithmIdentifier(certList, out string outerSigOid, out XmlDigestAlgorithm? outerPssDigest) ||
                 !XadesTimestampCodec.TryMapSignatureAlgorithmOid(outerSigOid, outerPssDigest, fallbackDigestAlg: null, out XmlSignatureAlgorithm outerSigAlg))
             {
                 throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_XADES_CRL_DISALLOWED_ALG", "Embedded CRL outer signature algorithm is disallowed.");
             }
-            if (outerSigAlg != innerSigAlg)
+            if (outerSigAlg != innerSigAlg || !innerAlgIdDer.Span.SequenceEqual(outerAlgIdDer.Span))
                 throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "CXML_XADES_CRL_ALG_MISMATCH", "Embedded CRL inner and outer signature algorithms do not match.");
 
             byte[] signatureBytes = certList.ReadBitString(out int unusedBits);
@@ -137,6 +128,7 @@ internal static class XadesRevocationCodec
                 throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_CRL_INVALID_SIGNATURE", "Embedded CRL signature bit string has non-zero unused bits.");
             certList.ThrowIfNotEmpty();
 
+            // Verify CRL issuer signature FIRST so unauthenticated CRLs cannot trigger freshness, revocation, or extension oracles.
             if (revocationTrustPolicy is not null)
             {
                 VerifyCrlIssuerSignature(
@@ -145,16 +137,35 @@ internal static class XadesRevocationCodec
                     outerSigAlg,
                     issuerDer.Span,
                     revocationTrustPolicy,
+                    limits,
                     minimumRsaKeySizeBits,
+                    allowedEcCurves,
                     evaluationTimeUtc);
                 signatureVerified = true;
             }
 
+            // Enforce mandatory nextUpdate and freshness window fail-closed.
+            if (nextUpdate is not { } nu)
+                throw new XmlSecurityException(XmlSecurityFailureKind.UntrustedSigner, "CXML_XADES_CRL_MISSING_NEXT_UPDATE", "Embedded CRL is missing mandatory nextUpdate.");
+            if (nu < thisUpdate)
+                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_CRL_INVALID_WINDOW", "Embedded CRL nextUpdate precedes thisUpdate.");
+            if (evaluationTimeUtc < thisUpdate)
+                throw new XmlSecurityException(XmlSecurityFailureKind.UntrustedSigner, "CXML_XADES_CRL_NOT_YET_VALID", "Embedded CRL is not yet valid at the evaluation time.");
+            if (evaluationTimeUtc > nu)
+                throw new XmlSecurityException(XmlSecurityFailureKind.UntrustedSigner, "CXML_XADES_CRL_EXPIRED", "Embedded CRL has expired at the evaluation time.");
+
+            if (hasNegativeSerial)
+                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_CRL_INVALID_SERIAL", "Embedded CRL contains a negative revoked certificate serial number.");
+            if (signerRevoked)
+                throw new XmlSecurityException(XmlSecurityFailureKind.UntrustedSigner, "CXML_XADES_SIGNER_CERT_REVOKED", "Signer certificate is listed as revoked in embedded CRL.");
+            if (hasUnhandledCriticalExtension)
+                throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "CXML_XADES_CRL_UNHANDLED_CRITICAL_EXT", "Embedded CRL contains an unhandled critical extension.");
+
             return coversSigner;
         }
-        catch (AsnContentException ex)
+        catch (AsnContentException)
         {
-            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_CRL_MALFORMED_DER", "Embedded CRL is not valid ASN.1 DER.", ex);
+            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_CRL_MALFORMED_DER", "Embedded CRL is not valid ASN.1 DER.");
         }
     }
 
@@ -166,6 +177,7 @@ internal static class XadesRevocationCodec
         IXmlSignerTrustPolicy? revocationTrustPolicy,
         bool requireSignature,
         int minimumRsaKeySizeBits,
+        IReadOnlyList<XmlEcCurve> allowedEcCurves,
         DateTimeOffset evaluationTimeUtc,
         out bool signatureVerified)
     {
@@ -235,14 +247,15 @@ internal static class XadesRevocationCodec
             }
 
             DateTimeOffset producedAt = tbs.ReadGeneralizedTime().ToUniversalTime();
-            if (evaluationTimeUtc < producedAt)
-                throw new XmlSecurityException(XmlSecurityFailureKind.UntrustedSigner, "CXML_XADES_OCSP_NOT_YET_VALID", "Embedded OCSP producedAt is in the future relative to evaluation time.");
 
             AsnReader responses = tbs.ReadSequence();
             if (!responses.HasData)
                 throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_OCSP_EMPTY_RESPONSES", "Embedded OCSP response contains no SingleResponse entries.");
 
             var singleResponses = new List<ParsedOcspSingle>(4);
+            bool hasNegativeSerial = false;
+            bool hasInvalidWindow = false;
+            bool hasUnhandledCriticalExtension = false;
             while (responses.HasData)
             {
                 AsnReader single = responses.ReadSequence();
@@ -256,11 +269,18 @@ internal static class XadesRevocationCodec
                 byte[] issuerNameHash = certId.ReadOctetString();
                 byte[] issuerKeyHash = certId.ReadOctetString();
                 BigInteger respSerial = certId.ReadInteger();
-                if (respSerial < 0)
-                    throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_OCSP_INVALID_SERIAL", "Embedded OCSP CertID contains a negative serial number.");
                 certId.ThrowIfNotEmpty();
 
-                byte[] respSerialBytes = respSerial.ToByteArray(isUnsigned: true, isBigEndian: true);
+                byte[] respSerialBytes;
+                if (respSerial < 0)
+                {
+                    hasNegativeSerial = true;
+                    respSerialBytes = [];
+                }
+                else
+                {
+                    respSerialBytes = respSerial.ToByteArray(isUnsigned: true, isBigEndian: true);
+                }
                 Asn1Tag statusTag = single.PeekTag();
                 OcspCertStatus certStatus;
                 if (statusTag == Context0Primitive)
@@ -292,17 +312,27 @@ internal static class XadesRevocationCodec
                     nuCtx.ThrowIfNotEmpty();
                 }
                 if (single.HasData && single.PeekTag() == Context1Constructed)
-                    _ = single.ReadEncodedValue(); // singleExtensions
+                {
+                    AsnReader sExtCtx = single.ReadSequence(Context1Constructed);
+                    if (HasCriticalExtension(sExtCtx.ReadSequence()))
+                        hasUnhandledCriticalExtension = true;
+                    sExtCtx.ThrowIfNotEmpty();
+                }
                 single.ThrowIfNotEmpty();
 
                 if (nextUpdate is { } nu && nu < thisUpdate)
-                    throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_OCSP_INVALID_WINDOW", "Embedded OCSP nextUpdate precedes thisUpdate.");
+                    hasInvalidWindow = true;
 
                 singleResponses.Add(new ParsedOcspSingle(certIdHashAlg, issuerNameHash, issuerKeyHash, respSerialBytes, certStatus, thisUpdate, nextUpdate));
             }
 
             if (tbs.HasData && tbs.PeekTag() == Context1Constructed)
-                _ = tbs.ReadEncodedValue(); // responseExtensions
+            {
+                AsnReader rExtCtx = tbs.ReadSequence(Context1Constructed);
+                if (HasCriticalExtension(rExtCtx.ReadSequence()))
+                    hasUnhandledCriticalExtension = true;
+                rExtCtx.ThrowIfNotEmpty();
+            }
             tbs.ThrowIfNotEmpty();
 
             if (!XadesTimestampCodec.TryParseAlgorithmIdentifier(basicResp, out string sigOid, out XmlDigestAlgorithm? pssDigest) ||
@@ -337,7 +367,7 @@ internal static class XadesRevocationCodec
             }
             basicResp.ThrowIfNotEmpty();
 
-            // Verify responder signature & resolve the trusted responder certificate.
+            // Verify responder signature & resolve the trusted responder certificate BEFORE checking producedAt or SingleResponse entries.
             X509Certificate2? verifiedResponderCert = null;
             if (revocationTrustPolicy is not null)
             {
@@ -352,12 +382,37 @@ internal static class XadesRevocationCodec
                     revocationTrustPolicy,
                     limits,
                     minimumRsaKeySizeBits,
+                    allowedEcCurves,
                     evaluationTimeUtc);
                 signatureVerified = true;
             }
 
+            if (evaluationTimeUtc < producedAt)
+                throw new XmlSecurityException(XmlSecurityFailureKind.UntrustedSigner, "CXML_XADES_OCSP_NOT_YET_VALID", "Embedded OCSP producedAt is in the future relative to evaluation time.");
+            if (hasNegativeSerial)
+                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_OCSP_INVALID_SERIAL", "Embedded OCSP CertID contains a negative serial number.");
+            if (hasInvalidWindow)
+                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_OCSP_INVALID_WINDOW", "Embedded OCSP nextUpdate precedes thisUpdate.");
+            if (hasUnhandledCriticalExtension)
+                throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "CXML_XADES_OCSP_UNHANDLED_CRITICAL_EXT", "Embedded OCSP response contains an unhandled critical extension.");
+
             // Now bind SingleResponse entries strictly to signerCertificate (issuerNameHash + issuerKeyHash + serial + freshness + status).
             bool coversSigner = false;
+            byte[]? verifiedResponderSpki = null;
+            byte[]? verifiedResponderKeyBits = null;
+            if (verifiedResponderCert is not null)
+            {
+                try
+                {
+                    verifiedResponderSpki = verifiedResponderCert.PublicKey.ExportSubjectPublicKeyInfo();
+                    verifiedResponderKeyBits = verifiedResponderCert.PublicKey.EncodedKeyValue.RawData;
+                }
+                catch (CryptographicException)
+                {
+                    throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_INVALID_CERT_DER", "Invalid OCSP responder certificate public key.");
+                }
+            }
+
             for (int i = 0; i < singleResponses.Count; i++)
             {
                 ParsedOcspSingle sr = singleResponses[i];
@@ -370,8 +425,8 @@ internal static class XadesRevocationCodec
 
                 if (verifiedResponderCert is not null)
                 {
-                    byte[] expectedSpkiHash = XadesConstants.ComputeHash(sr.CertIdHashAlgorithm, verifiedResponderCert.PublicKey.ExportSubjectPublicKeyInfo());
-                    byte[] expectedKeyBitsHash = XadesConstants.ComputeHash(sr.CertIdHashAlgorithm, verifiedResponderCert.PublicKey.EncodedKeyValue.RawData);
+                    byte[] expectedSpkiHash = XadesConstants.ComputeHash(sr.CertIdHashAlgorithm, verifiedResponderSpki);
+                    byte[] expectedKeyBitsHash = XadesConstants.ComputeHash(sr.CertIdHashAlgorithm, verifiedResponderKeyBits);
                     if (!CryptographicOperations.FixedTimeEquals(expectedSpkiHash, sr.IssuerKeyHash) &&
                         !CryptographicOperations.FixedTimeEquals(expectedKeyBitsHash, sr.IssuerKeyHash))
                     {
@@ -382,8 +437,15 @@ internal static class XadesRevocationCodec
                 // Freshness check on the covering response.
                 if (evaluationTimeUtc < sr.ThisUpdate)
                     throw new XmlSecurityException(XmlSecurityFailureKind.UntrustedSigner, "CXML_XADES_OCSP_NOT_YET_VALID", "Embedded OCSP SingleResponse is not yet valid at the evaluation time.");
-                if (sr.NextUpdate is { } nu && evaluationTimeUtc > nu)
-                    throw new XmlSecurityException(XmlSecurityFailureKind.UntrustedSigner, "CXML_XADES_OCSP_EXPIRED", "Embedded OCSP SingleResponse has expired at the evaluation time.");
+                if (sr.NextUpdate is { } nu)
+                {
+                    if (evaluationTimeUtc > nu)
+                        throw new XmlSecurityException(XmlSecurityFailureKind.UntrustedSigner, "CXML_XADES_OCSP_EXPIRED", "Embedded OCSP SingleResponse has expired at the evaluation time.");
+                }
+                else if (evaluationTimeUtc - sr.ThisUpdate > DefaultMaxOcspAge || evaluationTimeUtc - producedAt > DefaultMaxOcspAge)
+                {
+                    throw new XmlSecurityException(XmlSecurityFailureKind.UntrustedSigner, "CXML_XADES_OCSP_EXPIRED", "Embedded OCSP SingleResponse has no nextUpdate and exceeds maximum allowed age.");
+                }
 
                 if (sr.Status == OcspCertStatus.Revoked)
                     throw new XmlSecurityException(XmlSecurityFailureKind.UntrustedSigner, "CXML_XADES_SIGNER_CERT_REVOKED", "Signer certificate status is revoked in embedded OCSP response.");
@@ -395,9 +457,9 @@ internal static class XadesRevocationCodec
 
             return coversSigner;
         }
-        catch (AsnContentException ex)
+        catch (AsnContentException)
         {
-            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_OCSP_MALFORMED_DER", "Embedded OCSP response is not valid ASN.1 DER.", ex);
+            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_OCSP_MALFORMED_DER", "Embedded OCSP response is not valid ASN.1 DER.");
         }
     }
 
@@ -407,12 +469,17 @@ internal static class XadesRevocationCodec
         XmlSignatureAlgorithm sigAlg,
         ReadOnlySpan<byte> issuerDer,
         IXmlSignerTrustPolicy trustPolicy,
+        XadesLimits limits,
         int minimumRsaKeySizeBits,
+        IReadOnlyList<XmlEcCurve> allowedEcCurves,
         DateTimeOffset evaluationTimeUtc)
     {
         IReadOnlyList<X509Certificate2> candidates = trustPolicy.ResolveCandidateCertificates(XmlSignerHint.Empty);
         if (candidates is not null)
         {
+            var keyPolicy = new XmlKeyConstraintPolicy(minimumRsaKeySizeBits, allowedEcCurves);
+            string sigAlgUri = XmlSecurityAlgorithmUris.GetUri(sigAlg);
+            int verificationAttempts = 0;
             for (int i = 0; i < candidates.Count; i++)
             {
                 X509Certificate2 candidate = candidates[i];
@@ -424,7 +491,21 @@ internal static class XadesRevocationCodec
                     continue;
                 if (!HasCrlSignKeyUsage(candidate))
                     continue;
-                if (XadesTimestampCodec.VerifyRawSignature(tbsDer, signatureBytes, sigAlg, candidate, minimumRsaKeySizeBits))
+                if (++verificationAttempts > limits.MaxCandidateVerificationAttempts)
+                    throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "CXML_XADES_CANDIDATE_KEY_LIMIT", "Candidate CRL issuer verification attempts exceeded configured limit.");
+
+                XmlTrustDecision decision = trustPolicy.EvaluateSigner(new XmlSignerEvaluationContext(
+                    candidate,
+                    sigAlgUri,
+                    sigAlg,
+                    keyPolicy,
+                    XmlCryptoProviderSet.Empty)
+                {
+                    RequiredKeyUsage = X509KeyUsageFlags.CrlSign,
+                });
+                if (!decision.IsTrusted)
+                    continue;
+                if (XadesTimestampCodec.VerifyRawSignature(tbsDer, signatureBytes, sigAlg, candidate, minimumRsaKeySizeBits, allowedEcCurves))
                     return;
             }
         }
@@ -443,6 +524,7 @@ internal static class XadesRevocationCodec
         IXmlSignerTrustPolicy trustPolicy,
         XadesLimits limits,
         int minimumRsaKeySizeBits,
+        IReadOnlyList<XmlEcCurve> allowedEcCurves,
         DateTimeOffset evaluationTimeUtc)
     {
         // Match the hint cert from embeddedCerts against responderID (never assume index 0).
@@ -460,6 +542,9 @@ internal static class XadesRevocationCodec
         IReadOnlyList<X509Certificate2> candidates = trustPolicy.ResolveCandidateCertificates(hint);
         if (candidates is not null)
         {
+            var keyPolicy = new XmlKeyConstraintPolicy(minimumRsaKeySizeBits, allowedEcCurves);
+            string sigAlgUri = XmlSecurityAlgorithmUris.GetUri(sigAlg);
+            int verificationAttempts = 0;
             for (int i = 0; i < candidates.Count; i++)
             {
                 X509Certificate2 candidate = candidates[i];
@@ -473,7 +558,18 @@ internal static class XadesRevocationCodec
                 bool isDirectIssuer = candidate.SubjectName.RawData.AsSpan().SequenceEqual(signerCertificate.IssuerName.RawData);
                 if (!isDirectIssuer && !HasOcspSigningEku(candidate))
                     continue;
-                if (XadesTimestampCodec.VerifyRawSignature(tbsDer, signatureBytes, sigAlg, candidate, minimumRsaKeySizeBits))
+                if (++verificationAttempts > limits.MaxCandidateVerificationAttempts)
+                    throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "CXML_XADES_CANDIDATE_KEY_LIMIT", "Candidate OCSP responder verification attempts exceeded configured limit.");
+
+                XmlTrustDecision decision = trustPolicy.EvaluateSigner(new XmlSignerEvaluationContext(
+                    candidate,
+                    sigAlgUri,
+                    sigAlg,
+                    keyPolicy,
+                    XmlCryptoProviderSet.Empty));
+                if (!decision.IsTrusted)
+                    continue;
+                if (XadesTimestampCodec.VerifyRawSignature(tbsDer, signatureBytes, sigAlg, candidate, minimumRsaKeySizeBits, allowedEcCurves))
                     return candidate;
             }
         }
@@ -490,9 +586,16 @@ internal static class XadesRevocationCodec
             byte[] ski = ExtractSubjectKeyIdentifier(cert);
             if (ski.Length > 0 && ski.AsSpan().SequenceEqual(byKeyHash))
                 return true;
-            byte[] sha256Spki = SHA256.HashData(cert.PublicKey.ExportSubjectPublicKeyInfo());
-            if (sha256Spki.AsSpan().SequenceEqual(byKeyHash))
-                return true;
+            try
+            {
+                byte[] sha256Spki = SHA256.HashData(cert.PublicKey.ExportSubjectPublicKeyInfo());
+                if (sha256Spki.AsSpan().SequenceEqual(byKeyHash))
+                    return true;
+            }
+            catch (CryptographicException)
+            {
+                return false;
+            }
         }
         return false;
     }
@@ -538,6 +641,24 @@ internal static class XadesRevocationCodec
             }
         }
         return false;
+    }
+
+    private static bool HasCriticalExtension(AsnReader extSeq)
+    {
+        bool hasCritical = false;
+        while (extSeq.HasData)
+        {
+            AsnReader ext = extSeq.ReadSequence();
+            _ = ext.ReadObjectIdentifier();
+            bool critical = false;
+            if (ext.HasData && ext.PeekTag() == Asn1Tag.Boolean)
+                critical = ext.ReadBoolean();
+            _ = ext.ReadOctetString();
+            ext.ThrowIfNotEmpty();
+            if (critical)
+                hasCritical = true;
+        }
+        return hasCritical;
     }
 
     private static DateTimeOffset ReadTime(AsnReader reader) =>

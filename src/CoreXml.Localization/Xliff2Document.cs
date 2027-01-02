@@ -46,6 +46,7 @@ public sealed class Xliff2Document
 
     private readonly XmlSpanPatcher _patcher;
     private readonly string _newline;
+    private HashSet<XmlTriviaElement>? _stateEditedSegments;
 
     private Xliff2Document(XmlTriviaDocument document)
     {
@@ -132,17 +133,33 @@ public sealed class Xliff2Document
         ArgumentNullException.ThrowIfNull(targetText);
 
         Xliff2Segment segment = FindSegment(unitId, segmentId);
+        XmlVersion xmlVersion = Document.Options.XmlVersion;
         if (state is not null)
         {
-            _patcher.SetAttribute(segment.Element, "state", state);
+            LocalizationXmlHelper.ValidateXmlChars(state, xmlVersion);
+            LocalizationXmlHelper.ValidateAttributeAdditionCapacity(segment.Element, "state");
+            EnsureSegmentStateNotAlreadyEdited(segment.Element);
         }
+
+        LocalizationXmlHelper.ValidateXmlChars(targetText, xmlVersion);
 
         if (segment.Target is not null)
         {
+            if (preserveWhitespace)
+            {
+                LocalizationXmlHelper.ValidateAttributeAdditionCapacity(segment.Target.Element, "xml:space");
+            }
+
             _patcher.ReplaceElementText(segment.Target.Element, targetText);
             if (preserveWhitespace)
             {
                 _patcher.SetAttribute(segment.Target.Element, "xml:space", "preserve");
+            }
+
+            if (state is not null)
+            {
+                _patcher.SetAttribute(segment.Element, "state", state);
+                (_stateEditedSegments ??= []).Add(segment.Element);
             }
 
             return this;
@@ -163,6 +180,12 @@ public sealed class Xliff2Document
             writer.Text(targetText);
             writer.FullEndElement();
         });
+        if (state is not null)
+        {
+            _patcher.SetAttribute(segment.Element, "state", state);
+            (_stateEditedSegments ??= []).Add(segment.Element);
+        }
+
         return this;
     }
 
@@ -181,24 +204,31 @@ public sealed class Xliff2Document
         ArgumentNullException.ThrowIfNull(targetInnerXml);
 
         Xliff2Segment segment = FindSegment(unitId, segmentId);
-        byte[] innerUtf8 = LocalizationXmlHelper.EncodeStrictUtf8(targetInnerXml);
-
         if (state is not null)
         {
-            _patcher.SetAttribute(segment.Element, "state", state);
+            LocalizationXmlHelper.ValidateXmlChars(state, Document.Options.XmlVersion);
+            LocalizationXmlHelper.ValidateAttributeAdditionCapacity(segment.Element, "state");
+            EnsureSegmentStateNotAlreadyEdited(segment.Element);
         }
+
+        byte[] innerUtf8 = LocalizationXmlHelper.EncodeStrictUtf8(targetInnerXml);
 
         if (segment.Target is not null)
         {
             XmlTriviaElement existingTarget = segment.Target.Element;
-            _patcher.InsertElementAfter(existingTarget, writer =>
+            _patcher.ReplaceElement(existingTarget, writer =>
             {
                 writer.StartElement(existingTarget.Name);
                 LocalizationXmlHelper.WritePreservedAttributes(writer, existingTarget, preserveWhitespace);
                 writer.WriteRawUtf8(innerUtf8);
                 writer.FullEndElement();
             });
-            _patcher.RemoveElement(existingTarget);
+            if (state is not null)
+            {
+                _patcher.SetAttribute(segment.Element, "state", state);
+                (_stateEditedSegments ??= []).Add(segment.Element);
+            }
+
             return this;
         }
 
@@ -217,7 +247,21 @@ public sealed class Xliff2Document
             writer.WriteRawUtf8(innerUtf8);
             writer.FullEndElement();
         });
+        if (state is not null)
+        {
+            _patcher.SetAttribute(segment.Element, "state", state);
+            (_stateEditedSegments ??= []).Add(segment.Element);
+        }
+
         return this;
+    }
+
+    private void EnsureSegmentStateNotAlreadyEdited(XmlTriviaElement segmentElement)
+    {
+        if (_stateEditedSegments is not null && _stateEditedSegments.Contains(segmentElement))
+        {
+            throw new InvalidOperationException("The 'state' attribute on this <segment> has already been edited.");
+        }
     }
 
     /// <summary>Writes the patched UTF-8 XLIFF 2.x XML to <paramref name="destination"/>.</summary>

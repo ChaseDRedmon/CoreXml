@@ -1,1 +1,2 @@
 #nullable enable
+CoreXml.Trivia.XmlSpanPatcher.ReplaceElement(CoreXml.Trivia.XmlTriviaElement! element, System.Action<CoreXml.Utf8XmlWriter!>! writeReplacement) -> CoreXml.Trivia.XmlSpanPatcher!

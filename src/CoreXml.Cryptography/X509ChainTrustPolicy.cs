@@ -2,7 +2,6 @@ using System.Collections.Immutable;
 using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using CoreXml.Internal;
 
 namespace CoreXml.Cryptography;
 
@@ -78,7 +77,7 @@ public sealed class X509ChainTrustPolicyOptions
 /// with strict CRL/OCSP revocation enforcement, anti-SSRF local anchor gating, EKU/KeyUsage/subject/SAN checks,
 /// and <see cref="XmlKeyConstraintPolicy"/> enforcement.
 /// </summary>
-public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
+public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IAsyncXmlSignerTrustPolicy, IDisposable
 {
     private static readonly TimeSpan MaxClockSkew = TimeSpan.FromHours(24);
     private static readonly TimeSpan MaxUrlRetrievalTimeout = TimeSpan.FromMinutes(2);
@@ -106,8 +105,8 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
     private readonly int _maxCertificateDerBytes;
 
     private readonly Lock _cacheLock = new();
-    private readonly Dictionary<string, LeafCacheEntry> _leafCache;
-    private readonly LinkedList<string> _leafCacheOrder = [];
+    private readonly Dictionary<Thumbprint256, LeafCacheEntry> _leafCache;
+    private readonly LinkedList<Thumbprint256> _leafCacheOrder = [];
     private int _leafCacheCount;
     private bool _disposed;
 
@@ -156,10 +155,6 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
 
         _intermediates = CopyCertificates(options.IntermediateCertificates, nameof(options.IntermediateCertificates));
         _knownSigners = CopyCertificates(options.KnownSignerCertificates, nameof(options.KnownSignerCertificates));
-        var knownBuilder = ImmutableArray.CreateBuilder<KnownSignerEntry>(_knownSigners.Length);
-        for (int i = 0; i < _knownSigners.Length; i++)
-            knownBuilder.Add(new KnownSignerEntry(_knownSigners[i]));
-        _knownSignerEntries = knownBuilder.MoveToImmutable();
 
         ImmutableArray<ReadOnlyMemory<byte>> copiedCrls = CopyCrls(options.OfflineCrls, nameof(options.OfflineCrls));
         _parsedOfflineCrls = X509OfflineCrlValidator.ParseCrls(copiedCrls);
@@ -179,7 +174,15 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
         _enforceValidityWindow = options.EnforceValidityWindow;
         _maxCachedLeafCertificates = options.MaxCachedLeafCertificates;
         _maxCertificateDerBytes = options.MaxCertificateDerBytes;
-        _leafCache = new Dictionary<string, LeafCacheEntry>(Math.Min(_maxCachedLeafCertificates, 16), StringComparer.Ordinal);
+        _leafCache = [with(Math.Min(_maxCachedLeafCertificates, 16))];
+
+        var knownBuilder = ImmutableArray.CreateBuilder<KnownSignerEntry>(_knownSigners.Length);
+        for (int i = 0; i < _knownSigners.Length; i++)
+        {
+            X509Certificate2 knownCert = _knownSigners[i];
+            knownBuilder.Add(new KnownSignerEntry(knownCert, EvaluateLeafExtensionPolicy(knownCert)));
+        }
+        _knownSignerEntries = knownBuilder.MoveToImmutable();
     }
 
     /// <inheritdoc/>
@@ -218,7 +221,7 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
                 return _knownSignerEntries[i].SingleList;
         }
 
-        string thumbprint = ComputeSha256Hex(hintedDer);
+        Thumbprint256 thumbprint = Thumbprint256.Compute(hintedDer);
         using (_cacheLock.EnterScope())
         {
             ThrowIfDisposed();
@@ -237,23 +240,30 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
         }
 
         // Local-only anchor gate: never perform network CRL/OCSP fetches or cache entries for untrusted roots.
+        List<X509Certificate2>? untrustedIntermediates = LoadUntrustedIntermediates(
+            untrustedHint.CertificateChainDer,
+            startIndex: 1);
         LeafCacheEntry entry;
         try
         {
-            if (!PassesLocalAnchorGate(parsed, out _))
+            if (!PassesLocalAnchorGate(parsed, out _, untrustedIntermediates))
             {
                 parsed.Dispose();
                 return [];
             }
 
-            // Extract key metadata before acquiring _cacheLock or mutating eviction state so any native
-            // key-extraction error disposes `parsed` cleanly without corrupting _leafCache/_leafCacheOrder.
-            entry = new LeafCacheEntry(parsed);
+            // Extract key and immutable extension metadata before acquiring _cacheLock or mutating eviction state
+            // so any native extraction error disposes `parsed` cleanly without corrupting _leafCache/_leafCacheOrder.
+            entry = new LeafCacheEntry(parsed, EvaluateLeafExtensionPolicy(parsed));
         }
         catch
         {
             parsed.Dispose();
             throw;
+        }
+        finally
+        {
+            DisposeCertificates(untrustedIntermediates);
         }
 
         using (_cacheLock.EnterScope())
@@ -274,8 +284,8 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
             {
                 // Prefer evicting the oldest unverified entry before FIFO-evicting verified entries so empty-hint
                 // thumbprint lookups stay stable while both _leafCache and _leafCacheOrder stay strictly bounded.
-                LinkedListNode<string>? victimNode = null;
-                for (LinkedListNode<string>? node = _leafCacheOrder.First; node is not null; node = node.Next)
+                LinkedListNode<Thumbprint256>? victimNode = null;
+                for (LinkedListNode<Thumbprint256>? node = _leafCacheOrder.First; node is not null; node = node.Next)
                 {
                     if (_leafCache.TryGetValue(node.Value, out LeafCacheEntry? candidate) && !candidate.VerifiedByEvaluateSigner)
                     {
@@ -298,6 +308,26 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
     }
 
     /// <inheritdoc/>
+    public ValueTask<IReadOnlyList<X509Certificate2>> ResolveCandidateCertificatesAsync(
+        XmlSignerHint untrustedHint,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(untrustedHint);
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(ResolveCandidateCertificates(untrustedHint));
+    }
+
+    /// <inheritdoc/>
+    public ValueTask<XmlTrustDecision> EvaluateSignerAsync(
+        XmlSignerEvaluationContext context,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(EvaluateSigner(context));
+    }
+
+    /// <inheritdoc/>
     public XmlTrustDecision EvaluateSigner(XmlSignerEvaluationContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -305,8 +335,14 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
 
         X509Certificate2 verifiedCert = context.VerifiedCertificate;
         FindCachedSigner(verifiedCert, out KnownSignerEntry? knownEntry, out LeafCacheEntry? cachedLeaf);
+        LeafExtensionPolicySnapshot? cachedLeafPolicy = knownEntry?.LeafPolicy ?? cachedLeaf?.LeafPolicy;
 
-        XmlTrustDecision? chainFailure = ValidateCertificateChainAndConstraints(verifiedCert, skipLocalAnchorGate: cachedLeaf is not null);
+        XmlTrustDecision? chainFailure = ValidateCertificateChainAndConstraints(
+            verifiedCert,
+            skipLocalAnchorGate: cachedLeaf is not null,
+            context.RequiredKeyUsage,
+            cachedLeafPolicy,
+            context.UntrustedIntermediateCertificatesDer);
         if (chainFailure is not null)
             return chainFailure;
 
@@ -331,8 +367,12 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
         ThrowIfDisposed();
 
         FindCachedSigner(verifiedCertificate, out KnownSignerEntry? knownEntry, out LeafCacheEntry? cachedLeaf);
+        LeafExtensionPolicySnapshot? cachedLeafPolicy = knownEntry?.LeafPolicy ?? cachedLeaf?.LeafPolicy;
 
-        XmlTrustDecision? chainFailure = ValidateCertificateChainAndConstraints(verifiedCertificate, skipLocalAnchorGate: cachedLeaf is not null);
+        XmlTrustDecision? chainFailure = ValidateCertificateChainAndConstraints(
+            verifiedCertificate,
+            skipLocalAnchorGate: cachedLeaf is not null,
+            cachedLeafPolicy: cachedLeafPolicy);
         if (chainFailure is not null)
             return chainFailure;
 
@@ -407,7 +447,7 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
         if (Volatile.Read(ref _leafCacheCount) == 0)
             return;
 
-        string thumbprint = ComputeSha256Hex(certificate.RawDataMemory.Span);
+        Thumbprint256 thumbprint = Thumbprint256.Compute(certificate.RawDataMemory.Span);
         using (_cacheLock.EnterScope())
         {
             if (!_disposed)
@@ -435,9 +475,9 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
         if (context.BuiltInAlgorithm is { } builtIn)
         {
             if (knownEntry is not null)
-                return XmlSignerKeyValidation.EvaluateBuiltInConstraints(knownEntry.RsaKeySize, knownEntry.EcdsaKeySize, knownEntry.EcdsaCurveOid, builtIn, context.KeyConstraints);
+                return XmlSignerKeyValidation.EvaluateBuiltInConstraints(knownEntry.RsaKeySize, knownEntry.EcdsaKeySize, knownEntry.EcdsaCurveOid, knownEntry.PublicKeyOid, knownEntry.RsaPssRestrictedHash, builtIn, context.KeyConstraints);
             if (cachedLeaf is not null)
-                return XmlSignerKeyValidation.EvaluateBuiltInConstraints(cachedLeaf.RsaKeySize, cachedLeaf.EcdsaKeySize, cachedLeaf.EcdsaCurveOid, builtIn, context.KeyConstraints);
+                return XmlSignerKeyValidation.EvaluateBuiltInConstraints(cachedLeaf.RsaKeySize, cachedLeaf.EcdsaKeySize, cachedLeaf.EcdsaCurveOid, cachedLeaf.PublicKeyOid, cachedLeaf.RsaPssRestrictedHash, builtIn, context.KeyConstraints);
         }
 
         return XmlSignerKeyValidation.EvaluateKeyConstraints(certificate, context);
@@ -451,140 +491,171 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
         LeafCacheEntry? cachedLeaf)
     {
         if (knownEntry is not null)
-            return XmlSignerKeyValidation.EvaluateLegacyBuiltInConstraints(knownEntry.RsaKeySize, knownEntry.EcdsaKeySize, knownEntry.EcdsaCurveOid, algorithm, minimumRsaKeySizeBits);
+            return XmlSignerKeyValidation.EvaluateLegacyBuiltInConstraints(knownEntry.RsaKeySize, knownEntry.EcdsaKeySize, knownEntry.EcdsaCurveOid, knownEntry.PublicKeyOid, knownEntry.RsaPssRestrictedHash, algorithm, minimumRsaKeySizeBits);
         if (cachedLeaf is not null)
-            return XmlSignerKeyValidation.EvaluateLegacyBuiltInConstraints(cachedLeaf.RsaKeySize, cachedLeaf.EcdsaKeySize, cachedLeaf.EcdsaCurveOid, algorithm, minimumRsaKeySizeBits);
+            return XmlSignerKeyValidation.EvaluateLegacyBuiltInConstraints(cachedLeaf.RsaKeySize, cachedLeaf.EcdsaKeySize, cachedLeaf.EcdsaCurveOid, cachedLeaf.PublicKeyOid, cachedLeaf.RsaPssRestrictedHash, algorithm, minimumRsaKeySizeBits);
 
         return XmlSignerKeyValidation.EvaluateLegacyKeyConstraints(certificate, algorithm, minimumRsaKeySizeBits);
     }
 
-    private XmlTrustDecision? ValidateCertificateChainAndConstraints(X509Certificate2 certificate, bool skipLocalAnchorGate)
+    private XmlTrustDecision? ValidateCertificateChainAndConstraints(
+        X509Certificate2 certificate,
+        bool skipLocalAnchorGate,
+        X509KeyUsageFlags requiredKeyUsage = X509KeyUsageFlags.DigitalSignature,
+        LeafExtensionPolicySnapshot? cachedLeafPolicy = null,
+        IReadOnlyList<ReadOnlyMemory<byte>>? untrustedIntermediatesDer = null)
     {
         // Fast local leaf policy checks run before any chain build or online revocation lookup.
-        if (!XmlSignerKeyValidation.IsKeyUsageAllowedForSigning(certificate, _requireDigitalSignatureKeyUsage))
-            return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_USAGE_INVALID");
-        if (!HasAllRequiredEkus(certificate))
-            return XmlTrustDecision.Untrusted("CXML_TRUST_EKU_MISMATCH");
-        if (!MatchesAllowedNames(certificate))
-            return XmlTrustDecision.Untrusted("CXML_TRUST_SUBJECT_MISMATCH");
-
-        // Anti-SSRF pre-gate: in Online mode, verify anchor membership locally before issuing any CRL/OCSP request
-        // (cached leaf entries already passed PassesLocalAnchorGate during ResolveCandidateCertificates).
-        if (_revocationMode == X509RevocationMode.Online && !skipLocalAnchorGate && !PassesLocalAnchorGate(certificate, out string gateCode))
-            return XmlTrustDecision.Untrusted(gateCode);
-
-        DateTimeOffset nowUtc = _timeProvider.GetUtcNow();
-        bool useOfflineCrls = _revocationMode == X509RevocationMode.Offline && !_parsedOfflineCrls.IsDefaultOrEmpty;
-
-        using var chain = new X509Chain();
-        ConfigureChainAnchorAndIntermediates(chain);
-        chain.ChainPolicy.DisableCertificateDownloads = _disableCertificateDownloads;
-        chain.ChainPolicy.VerificationTimeIgnored = false;
-        chain.ChainPolicy.VerificationTime = nowUtc.UtcDateTime;
-        chain.ChainPolicy.UrlRetrievalTimeout = _urlRetrievalTimeout;
-        chain.ChainPolicy.RevocationFlag = _revocationFlag;
-        chain.ChainPolicy.RevocationMode = useOfflineCrls ? X509RevocationMode.NoCheck : _revocationMode;
-        bool ignoreNotTimeValid = !_enforceValidityWindow || _clockSkew > TimeSpan.Zero;
-        chain.ChainPolicy.VerificationFlags = ignoreNotTimeValid
-            ? X509VerificationFlags.IgnoreNotTimeValid
-            : X509VerificationFlags.NoFlag;
-
-        bool built = chain.Build(certificate);
-        string? statusFailure = MapChainStatusFailure(chain, certificate, nowUtc, ignoreNotTimeValid);
-        if (statusFailure is not null)
-            return XmlTrustDecision.Untrusted(statusFailure);
-        if (!built || chain.ChainElements.Count == 0)
-            return XmlTrustDecision.Untrusted("CXML_TRUST_CHAIN_INVALID");
-
-        int count = chain.ChainElements.Count;
-        long nowTicks = nowUtc.UtcTicks;
-        long skewTicks = _clockSkew.Ticks;
-        if (_enforceValidityWindow)
+        if (cachedLeafPolicy is { } leafPolicy)
         {
-            for (int i = 0; i < count; i++)
+            if (!leafPolicy.IsKeyUsageAllowed(requiredKeyUsage, _requireDigitalSignatureKeyUsage))
+                return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_USAGE_INVALID");
+            if (!leafPolicy.HasAllRequiredEkus)
+                return XmlTrustDecision.Untrusted("CXML_TRUST_EKU_MISMATCH");
+            if (!leafPolicy.MatchesAllowedNames)
+                return XmlTrustDecision.Untrusted("CXML_TRUST_SUBJECT_MISMATCH");
+        }
+        else
+        {
+            if (!XmlSignerKeyValidation.IsKeyUsageAllowed(certificate, requiredKeyUsage, _requireDigitalSignatureKeyUsage))
+                return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_USAGE_INVALID");
+            if (!HasAllRequiredEkus(certificate))
+                return XmlTrustDecision.Untrusted("CXML_TRUST_EKU_MISMATCH");
+            if (!MatchesAllowedNames(certificate))
+                return XmlTrustDecision.Untrusted("CXML_TRUST_SUBJECT_MISMATCH");
+        }
+
+        List<X509Certificate2>? extraIntermediates = LoadUntrustedIntermediates(untrustedIntermediatesDer, startIndex: 0);
+        try
+        {
+            // Anti-SSRF pre-gate: in Online mode, verify anchor membership locally before issuing any CRL/OCSP request
+            // (cached leaf entries already passed PassesLocalAnchorGate during ResolveCandidateCertificates).
+            if (_revocationMode == X509RevocationMode.Online && !skipLocalAnchorGate && !PassesLocalAnchorGate(certificate, out string gateCode, extraIntermediates))
+                return XmlTrustDecision.Untrusted(gateCode);
+
+            DateTimeOffset nowUtc = _timeProvider.GetUtcNow();
+            bool useOfflineCrls = _revocationMode == X509RevocationMode.Offline && !_parsedOfflineCrls.IsDefaultOrEmpty;
+
+            using var chain = new X509Chain();
+            ConfigureChainAnchorAndIntermediates(chain, extraIntermediates);
+            chain.ChainPolicy.DisableCertificateDownloads = _disableCertificateDownloads;
+            chain.ChainPolicy.VerificationTimeIgnored = false;
+            chain.ChainPolicy.VerificationTime = nowUtc.UtcDateTime;
+            chain.ChainPolicy.UrlRetrievalTimeout = _urlRetrievalTimeout;
+            chain.ChainPolicy.RevocationFlag = _revocationFlag;
+            chain.ChainPolicy.RevocationMode = useOfflineCrls ? X509RevocationMode.NoCheck : _revocationMode;
+            bool ignoreNotTimeValid = !_enforceValidityWindow || _clockSkew > TimeSpan.Zero;
+            chain.ChainPolicy.VerificationFlags = ignoreNotTimeValid
+                ? X509VerificationFlags.IgnoreNotTimeValid
+                : X509VerificationFlags.NoFlag;
+
+            bool built = chain.Build(certificate);
+            string? statusFailure = MapChainStatusFailure(chain, certificate, nowUtc, ignoreNotTimeValid);
+            if (statusFailure is not null)
+                return XmlTrustDecision.Untrusted(statusFailure);
+            if (!built || chain.ChainElements.Count == 0)
+                return XmlTrustDecision.Untrusted("CXML_TRUST_CHAIN_INVALID");
+
+            int count = chain.ChainElements.Count;
+            long nowTicks = nowUtc.UtcTicks;
+            long skewTicks = _clockSkew.Ticks;
+            if (_enforceValidityWindow)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    X509Certificate2 elemCert = chain.ChainElements[i].Certificate;
+                    long notBeforeTicks = elemCert.NotBefore.ToUniversalTime().Ticks;
+                    long notAfterTicks = elemCert.NotAfter.ToUniversalTime().Ticks;
+                    if (notBeforeTicks - nowTicks > skewTicks)
+                        return XmlTrustDecision.Untrusted("CXML_TRUST_CERT_NOT_YET_VALID");
+                    if (nowTicks - notAfterTicks > skewTicks)
+                        return XmlTrustDecision.Untrusted("CXML_TRUST_CERT_EXPIRED");
+                }
+            }
+
+            // Enforce chain cryptographic hygiene on non-root elements (or sole self-signed element).
+            int hygieneLimit = count > 1 ? count - 1 : 1;
+            for (int i = 0; i < hygieneLimit; i++)
             {
                 X509Certificate2 elemCert = chain.ChainElements[i].Certificate;
-                long notBeforeTicks = elemCert.NotBefore.ToUniversalTime().Ticks;
-                long notAfterTicks = elemCert.NotAfter.ToUniversalTime().Ticks;
-                if (notBeforeTicks - nowTicks > skewTicks)
-                    return XmlTrustDecision.Untrusted("CXML_TRUST_CERT_NOT_YET_VALID");
-                if (nowTicks - notAfterTicks > skewTicks)
-                    return XmlTrustDecision.Untrusted("CXML_TRUST_CERT_EXPIRED");
-            }
-        }
+                bool sigAlgAllowed = i == 0 && cachedLeafPolicy is { } cachedLeafHygiene
+                    ? cachedLeafHygiene.HasAllowedSignatureAlgorithm
+                    : X509OfflineCrlValidator.HasAllowedCertificateSignatureAlgorithm(elemCert);
+                if (!sigAlgAllowed)
+                    return XmlTrustDecision.Untrusted("CXML_TRUST_ALGORITHM_UNSUPPORTED");
 
-        // Enforce chain cryptographic hygiene on non-root elements (or sole self-signed element).
-        int hygieneLimit = count > 1 ? count - 1 : 1;
-        for (int i = 0; i < hygieneLimit; i++)
+                if (i > 0)
+                {
+                    using RSA? caRsa = XmlSignatureCrypto.TryExtractRsaPublicKey(elemCert, out _);
+                    if (caRsa is not null)
+                    {
+                        if (caRsa.KeySize < 2048)
+                            return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_SIZE_TOO_SMALL");
+                        continue;
+                    }
+
+                    using ECDsa? caEcdsa = elemCert.GetECDsaPublicKey();
+                    if (caEcdsa is not null)
+                    {
+                        string? curveOid = XmlSignatureCrypto.TryGetEcCurveOidFromCertificate(elemCert) ??
+                            XmlSignatureCrypto.TryGetEcCurveOid(caEcdsa);
+                        if (!XmlKeyConstraintPolicy.TryGetEcCurveFromOid(curveOid, out _))
+                            return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_CURVE_MISMATCH");
+                        continue;
+                    }
+
+                    return XmlTrustDecision.Untrusted("CXML_TRUST_ALGORITHM_UNSUPPORTED");
+                }
+            }
+
+            if (useOfflineCrls)
+            {
+                int revocationCount = _revocationFlag switch
+                {
+                    X509RevocationFlag.EndCertificateOnly => 1,
+                    X509RevocationFlag.ExcludeRoot => count > 1 ? count - 1 : 0,
+                    _ => count,
+                };
+
+                if (count == 1 && _revocationFlag == X509RevocationFlag.ExcludeRoot && !IsExplicitTrustedRoot(chain.ChainElements[0].Certificate))
+                    revocationCount = 1;
+
+                for (int i = 0; i < revocationCount; i++)
+                {
+                    X509Certificate2 subjectCert = chain.ChainElements[i].Certificate;
+                    X509Certificate2 issuerCert = i + 1 < count
+                        ? chain.ChainElements[i + 1].Certificate
+                        : subjectCert;
+
+                    if (!X509OfflineCrlValidator.ValidateCertificateAgainstCrls(
+                        subjectCert,
+                        issuerCert,
+                        _parsedOfflineCrls,
+                        nowUtc,
+                        _clockSkew,
+                        out string crlFailureCode))
+                    {
+                        return XmlTrustDecision.Untrusted(crlFailureCode);
+                    }
+                }
+            }
+
+            return null;
+        }
+        finally
         {
-            X509Certificate2 elemCert = chain.ChainElements[i].Certificate;
-            if (!X509OfflineCrlValidator.HasAllowedCertificateSignatureAlgorithm(elemCert))
-                return XmlTrustDecision.Untrusted("CXML_TRUST_ALGORITHM_UNSUPPORTED");
-
-            if (i > 0)
-            {
-                using RSA? caRsa = elemCert.GetRSAPublicKey();
-                if (caRsa is not null)
-                {
-                    if (caRsa.KeySize < 2048)
-                        return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_SIZE_TOO_SMALL");
-                    continue;
-                }
-
-                using ECDsa? caEcdsa = elemCert.GetECDsaPublicKey();
-                if (caEcdsa is not null)
-                {
-                    ECParameters parameters = caEcdsa.ExportParameters(includePrivateParameters: false);
-                    string? curveOid = parameters.Curve.IsNamed ? parameters.Curve.Oid?.Value : null;
-                    if (!XmlKeyConstraintPolicy.TryGetEcCurveFromOid(curveOid, out _))
-                        return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_CURVE_MISMATCH");
-                    continue;
-                }
-
-                return XmlTrustDecision.Untrusted("CXML_TRUST_ALGORITHM_UNSUPPORTED");
-            }
+            DisposeCertificates(extraIntermediates);
         }
-
-        if (useOfflineCrls)
-        {
-            int revocationCount = _revocationFlag switch
-            {
-                X509RevocationFlag.EndCertificateOnly => 1,
-                X509RevocationFlag.ExcludeRoot => count > 1 ? count - 1 : 0,
-                _ => count,
-            };
-
-            if (count == 1 && _revocationFlag == X509RevocationFlag.ExcludeRoot && !IsExplicitTrustedRoot(chain.ChainElements[0].Certificate))
-                revocationCount = 1;
-
-            for (int i = 0; i < revocationCount; i++)
-            {
-                X509Certificate2 subjectCert = chain.ChainElements[i].Certificate;
-                X509Certificate2 issuerCert = i + 1 < count
-                    ? chain.ChainElements[i + 1].Certificate
-                    : subjectCert;
-
-                if (!X509OfflineCrlValidator.ValidateCertificateAgainstCrls(
-                    subjectCert,
-                    issuerCert,
-                    _parsedOfflineCrls,
-                    nowUtc,
-                    _clockSkew,
-                    out string crlFailureCode))
-                {
-                    return XmlTrustDecision.Untrusted(crlFailureCode);
-                }
-            }
-        }
-
-        return null;
     }
 
-    private bool PassesLocalAnchorGate(X509Certificate2 certificate, out string failureCode)
+    private bool PassesLocalAnchorGate(
+        X509Certificate2 certificate,
+        out string failureCode,
+        IReadOnlyList<X509Certificate2>? extraIntermediates = null)
     {
         DateTimeOffset nowUtc = _timeProvider.GetUtcNow();
         using var gateChain = new X509Chain();
-        ConfigureChainAnchorAndIntermediates(gateChain);
+        ConfigureChainAnchorAndIntermediates(gateChain, extraIntermediates);
         gateChain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
         gateChain.ChainPolicy.DisableCertificateDownloads = true;
         gateChain.ChainPolicy.VerificationTimeIgnored = false;
@@ -608,7 +679,9 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
         return true;
     }
 
-    private void ConfigureChainAnchorAndIntermediates(X509Chain chain)
+    private void ConfigureChainAnchorAndIntermediates(
+        X509Chain chain,
+        IReadOnlyList<X509Certificate2>? extraIntermediates = null)
     {
         if (_useSystemRootTrust)
         {
@@ -623,6 +696,51 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
 
         for (int i = 0; i < _intermediates.Length; i++)
             chain.ChainPolicy.ExtraStore.Add(_intermediates[i]);
+
+        // Untrusted intermediates from message ds:KeyInfo are added strictly to ExtraStore for chain building only,
+        // NEVER to CustomTrustStore.
+        if (extraIntermediates is not null)
+        {
+            for (int i = 0; i < extraIntermediates.Count; i++)
+                chain.ChainPolicy.ExtraStore.Add(extraIntermediates[i]);
+        }
+    }
+
+    private List<X509Certificate2>? LoadUntrustedIntermediates(
+        IReadOnlyList<ReadOnlyMemory<byte>>? certificatesDer,
+        int startIndex)
+    {
+        if (certificatesDer is null || certificatesDer.Count <= startIndex)
+            return null;
+
+        const int maxUntrustedIntermediates = 64;
+        int limit = Math.Min(certificatesDer.Count, startIndex + maxUntrustedIntermediates);
+        List<X509Certificate2>? loaded = null;
+        for (int i = startIndex; i < limit; i++)
+        {
+            ReadOnlySpan<byte> der = certificatesDer[i].Span;
+            if (der.IsEmpty || der.Length > _maxCertificateDerBytes)
+                continue;
+
+            try
+            {
+                X509Certificate2 intermediate = X509CertificateLoader.LoadCertificate(der);
+                (loaded ??= []).Add(intermediate);
+            }
+            catch (CryptographicException)
+            {
+                // Ignore malformed untrusted intermediate DER so chain building fails closed if no valid chain exists.
+            }
+        }
+        return loaded;
+    }
+
+    private static void DisposeCertificates(List<X509Certificate2>? certificates)
+    {
+        if (certificates is null)
+            return;
+        for (int i = 0; i < certificates.Count; i++)
+            certificates[i].Dispose();
     }
 
     private bool IsExplicitTrustedRoot(X509Certificate2 certificate)
@@ -828,14 +946,6 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
         return false;
     }
 
-    private static string ComputeSha256Hex(ReadOnlySpan<byte> der)
-    {
-        StackBuffer32<byte> hashStorage = default;
-        Span<byte> hash = hashStorage.AsSpan(SHA256.HashSizeInBytes);
-        SHA256.HashData(der, hash);
-        return Convert.ToHexString(hash);
-    }
-
     private static ImmutableArray<X509Certificate2> CopyCertificates(IReadOnlyList<X509Certificate2>? source, string paramName)
     {
         if (source is null || source.Count == 0)
@@ -881,6 +991,168 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
         return builder.MoveToImmutable();
     }
 
+    private LeafExtensionPolicySnapshot EvaluateLeafExtensionPolicy(X509Certificate2 certificate)
+    {
+        bool hasKeyUsageExtension = false;
+        X509KeyUsageFlags effectiveKeyUsages = X509KeyUsageFlags.None;
+
+        int requiredEkuCount = _requiredEkuOids.Length;
+        int ekuMatchedMask = 0;
+        int ekuTargetMask = requiredEkuCount is > 0 and <= 4 ? (1 << requiredEkuCount) - 1 : 0;
+        HashSet<string>? presentEkus = null;
+
+        bool needDns = !_allowedDnsNames.IsEmpty;
+        bool dnsMatched = !needDns;
+        bool needUri = !_allowedUriNames.IsEmpty;
+        bool uriMatched = !needUri;
+
+        bool subjectMatched = true;
+        if (!_allowedSubjectNames.IsEmpty)
+        {
+            subjectMatched = false;
+            string subject = certificate.Subject;
+            for (int i = 0; i < _allowedSubjectNames.Length; i++)
+            {
+                if (string.Equals(subject, _allowedSubjectNames[i], StringComparison.Ordinal))
+                {
+                    subjectMatched = true;
+                    break;
+                }
+            }
+        }
+
+        foreach (X509Extension extension in certificate.Extensions)
+        {
+            if (extension is X509KeyUsageExtension keyUsage)
+            {
+                if (!hasKeyUsageExtension)
+                {
+                    hasKeyUsageExtension = true;
+                    effectiveKeyUsages = keyUsage.KeyUsages;
+                }
+                else
+                {
+                    effectiveKeyUsages &= keyUsage.KeyUsages;
+                }
+            }
+            else if (requiredEkuCount > 0 && extension is X509EnhancedKeyUsageExtension ekuExt)
+            {
+                if (requiredEkuCount <= 4)
+                {
+                    if (ekuMatchedMask != ekuTargetMask)
+                    {
+                        foreach (Oid oid in ekuExt.EnhancedKeyUsages)
+                        {
+                            string? value = oid.Value;
+                            if (string.IsNullOrEmpty(value))
+                                continue;
+                            for (int i = 0; i < requiredEkuCount; i++)
+                            {
+                                if ((ekuMatchedMask & (1 << i)) == 0 && string.Equals(value, _requiredEkuOids[i], StringComparison.Ordinal))
+                                    ekuMatchedMask |= 1 << i;
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    presentEkus ??= [with(StringComparer.Ordinal)];
+                    foreach (Oid oid in ekuExt.EnhancedKeyUsages)
+                    {
+                        if (!string.IsNullOrEmpty(oid.Value))
+                            presentEkus.Add(oid.Value);
+                    }
+                }
+            }
+            else if ((!dnsMatched || !uriMatched) && extension is X509SubjectAlternativeNameExtension san)
+            {
+                if (!dnsMatched)
+                {
+                    foreach (string dnsName in san.EnumerateDnsNames())
+                    {
+                        for (int i = 0; i < _allowedDnsNames.Length; i++)
+                        {
+                            if (string.Equals(dnsName, _allowedDnsNames[i], StringComparison.OrdinalIgnoreCase))
+                            {
+                                dnsMatched = true;
+                                break;
+                            }
+                        }
+                        if (dnsMatched)
+                            break;
+                    }
+                }
+
+                if (!uriMatched && MatchesAllowedSanUri(san.RawData, _allowedUriNames))
+                    uriMatched = true;
+            }
+        }
+
+        bool hasAllRequiredEkus;
+        if (requiredEkuCount == 0)
+        {
+            hasAllRequiredEkus = true;
+        }
+        else if (requiredEkuCount <= 4)
+        {
+            hasAllRequiredEkus = ekuMatchedMask == ekuTargetMask;
+        }
+        else if (presentEkus is null)
+        {
+            hasAllRequiredEkus = false;
+        }
+        else
+        {
+            hasAllRequiredEkus = true;
+            for (int i = 0; i < requiredEkuCount; i++)
+            {
+                if (!presentEkus.Contains(_requiredEkuOids[i]))
+                {
+                    hasAllRequiredEkus = false;
+                    break;
+                }
+            }
+        }
+
+        bool matchesAllowedNames = subjectMatched && dnsMatched && uriMatched;
+        bool hasAllowedSignatureAlgorithm = X509OfflineCrlValidator.HasAllowedCertificateSignatureAlgorithm(certificate);
+        return new LeafExtensionPolicySnapshot(
+            hasKeyUsageExtension,
+            effectiveKeyUsages,
+            hasAllRequiredEkus,
+            matchesAllowedNames,
+            hasAllowedSignatureAlgorithm);
+    }
+
+    private readonly struct LeafExtensionPolicySnapshot
+    {
+        public bool HasKeyUsageExtension { get; }
+        public X509KeyUsageFlags EffectiveKeyUsages { get; }
+        public bool HasAllRequiredEkus { get; }
+        public bool MatchesAllowedNames { get; }
+        public bool HasAllowedSignatureAlgorithm { get; }
+
+        public LeafExtensionPolicySnapshot(
+            bool hasKeyUsageExtension,
+            X509KeyUsageFlags effectiveKeyUsages,
+            bool hasAllRequiredEkus,
+            bool matchesAllowedNames,
+            bool hasAllowedSignatureAlgorithm)
+        {
+            HasKeyUsageExtension = hasKeyUsageExtension;
+            EffectiveKeyUsages = effectiveKeyUsages;
+            HasAllRequiredEkus = hasAllRequiredEkus;
+            MatchesAllowedNames = matchesAllowedNames;
+            HasAllowedSignatureAlgorithm = hasAllowedSignatureAlgorithm;
+        }
+
+        public bool IsKeyUsageAllowed(X509KeyUsageFlags requiredUsage, bool requireExtensionPresent) =>
+            requiredUsage != X509KeyUsageFlags.None &&
+            (HasKeyUsageExtension
+                ? EffectiveKeyUsages.HasFlag(requiredUsage)
+                : !requireExtensionPresent);
+    }
+
     private sealed class KnownSignerEntry
     {
         private XmlTrustDecision? _trustedDecision;
@@ -890,12 +1162,16 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
         public int RsaKeySize { get; }
         public int EcdsaKeySize { get; }
         public string? EcdsaCurveOid { get; }
+        public string? PublicKeyOid { get; }
+        public HashAlgorithmName? RsaPssRestrictedHash { get; }
+        public LeafExtensionPolicySnapshot LeafPolicy { get; }
 
-        public KnownSignerEntry(X509Certificate2 certificate)
+        public KnownSignerEntry(X509Certificate2 certificate, LeafExtensionPolicySnapshot leafPolicy)
         {
             Certificate = certificate;
             SingleList = ImmutableArray.Create(certificate);
-            (RsaKeySize, EcdsaKeySize, EcdsaCurveOid) = XmlSignerKeyValidation.ExtractKeyInfo(certificate);
+            (RsaKeySize, EcdsaKeySize, EcdsaCurveOid, PublicKeyOid, RsaPssRestrictedHash) = XmlSignerKeyValidation.ExtractKeyInfo(certificate);
+            LeafPolicy = leafPolicy;
         }
 
         public XmlTrustDecision GetOrCreateTrustedDecision()
@@ -919,17 +1195,21 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
         public int RsaKeySize { get; }
         public int EcdsaKeySize { get; }
         public string? EcdsaCurveOid { get; }
+        public string? PublicKeyOid { get; }
+        public HashAlgorithmName? RsaPssRestrictedHash { get; }
+        public LeafExtensionPolicySnapshot LeafPolicy { get; }
         public bool VerifiedByEvaluateSigner
         {
             get => Volatile.Read(ref _verifiedByEvaluateSigner);
             set => Volatile.Write(ref _verifiedByEvaluateSigner, value);
         }
 
-        public LeafCacheEntry(X509Certificate2 certificate)
+        public LeafCacheEntry(X509Certificate2 certificate, LeafExtensionPolicySnapshot leafPolicy)
         {
             Certificate = certificate;
             SingleList = ImmutableArray.Create(certificate);
-            (RsaKeySize, EcdsaKeySize, EcdsaCurveOid) = XmlSignerKeyValidation.ExtractKeyInfo(certificate);
+            (RsaKeySize, EcdsaKeySize, EcdsaCurveOid, PublicKeyOid, RsaPssRestrictedHash) = XmlSignerKeyValidation.ExtractKeyInfo(certificate);
+            LeafPolicy = leafPolicy;
         }
 
         public XmlTrustDecision GetOrCreateTrustedDecision()

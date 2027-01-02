@@ -145,7 +145,7 @@ namespace CoreXml.CoreWCF
             if (verifyObjectName && !IsStartObject(reader))
             {
                 throw new SerializationException(
-                    $"Expected fault detail element '{{{_rootNamespace}}}{_rootName}' but found '{{{reader.NamespaceURI}}}{reader.LocalName}'.");
+                    $"Expected fault detail element '{{{_rootNamespace}}}{_rootName}'.");
             }
 
             string effectiveName = verifyObjectName ? _rootName : reader.LocalName;

@@ -1,8 +1,13 @@
+using System.Text;
+
 namespace CoreXml.As4;
 
 /// <summary>Canonical XML namespace, property, and URI constants for OASIS ebMS 3.0 Core, AS4 1.0, and EU eDelivery AS4.</summary>
 public static class As4Namespaces
 {
+    internal const string ExcC14n = "http://www.w3.org/2001/10/xml-exc-c14n#";
+    internal const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
+
     /// <summary>SOAP 1.2 Envelope namespace URI.</summary>
     public const string Soap12 = "http://www.w3.org/2003/05/soap-envelope";
 
@@ -50,4 +55,19 @@ public static class As4Namespaces
 
     /// <summary>Default ebMS 3.0 role URI.</summary>
     public const string DefaultRole = "http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/defaultRole";
+
+    internal static string DecodeKnownNamespace(ReadOnlySpan<byte> nsUtf8)
+    {
+        if (nsUtf8.IsEmpty) return string.Empty;
+        if (nsUtf8.SequenceEqual("http://www.w3.org/2003/05/soap-envelope"u8)) return Soap12;
+        if (nsUtf8.SequenceEqual("http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/"u8)) return EbMs3;
+        if (nsUtf8.SequenceEqual("http://docs.oasis-open.org/ebxml-bp/ebbp-signals-2.0"u8)) return EbbpSignals20;
+        if (nsUtf8.SequenceEqual("http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"u8)) return Wsse;
+        if (nsUtf8.SequenceEqual("http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"u8)) return Wsu;
+        if (nsUtf8.SequenceEqual("http://www.w3.org/2000/09/xmldsig#"u8)) return XmlDsig;
+        if (nsUtf8.SequenceEqual("http://www.w3.org/2001/04/xmlenc#"u8)) return XmlEnc;
+        if (nsUtf8.SequenceEqual("http://www.w3.org/2001/10/xml-exc-c14n#"u8)) return ExcC14n;
+        if (nsUtf8.SequenceEqual("http://www.w3.org/XML/1998/namespace"u8)) return XmlNamespace;
+        return Encoding.UTF8.GetString(nsUtf8);
+    }
 }

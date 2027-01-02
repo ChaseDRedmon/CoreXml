@@ -19,7 +19,6 @@ public sealed class XmlZipPackageWriter : IDisposable
     private const ushort FlagUtf8 = 0x0800;
 
     private readonly Stream _stream;
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Aliased by _stream when non-seekable and disposed via _stream when !_leaveOpen; holds no unmanaged/pooled resources.")]
     private readonly CountingWriteStream? _nonSeekCounter;
     private readonly bool _leaveOpen;
     private readonly XmlZipPackageLimits _limits;
@@ -29,6 +28,7 @@ public sealed class XmlZipPackageWriter : IDisposable
     private readonly HashSet<string> _caseSeen = [with(StringComparer.Ordinal)];
     private Stream? _activeEntryStream;
     private bool _finished;
+    private bool _faulted;
     private bool _disposed;
 
     private sealed class WrittenEntry
@@ -55,7 +55,7 @@ public sealed class XmlZipPackageWriter : IDisposable
         _baseOffset = _canSeek ? stream.Position : 0;
         if (!_canSeek)
         {
-            _nonSeekCounter = new CountingWriteStream(stream);
+            _nonSeekCounter = new CountingWriteStream(stream, leaveOpen: leaveOpen);
             _stream = _nonSeekCounter;
         }
     }
@@ -88,15 +88,24 @@ public sealed class XmlZipPackageWriter : IDisposable
                 throw new ArgumentException("Media type must contain only ASCII characters.", nameof(mediaType));
         }
 
-        string validatedPath = ValidateAndReservePath(entryPath);
+        string validatedPath = ValidatePath(entryPath, out string lower);
         byte[] nameBytes = Encoding.UTF8.GetBytes(validatedPath);
         byte[] payload = Encoding.ASCII.GetBytes(mediaType);
-        uint crc = Crc32Helper.Compute(payload);
+        uint crc = XmlCrc32.Compute(payload);
 
         long localOffset = CurrentOffset();
-        WriteLocalHeader(nameBytes, flags: 0, method: ZipHeaderInspector.MethodStored, crc, (uint)payload.Length, (uint)payload.Length);
-        _stream.Write(payload);
+        try
+        {
+            WriteLocalHeader(nameBytes, flags: 0, method: ZipHeaderInspector.MethodStored, crc, (uint)payload.Length, (uint)payload.Length);
+            _stream.Write(payload);
+        }
+        catch
+        {
+            _faulted = true;
+            throw;
+        }
 
+        _caseSeen.Add(lower);
         _entries.Add(new WrittenEntry
         {
             NameBytes = nameBytes,
@@ -112,16 +121,42 @@ public sealed class XmlZipPackageWriter : IDisposable
     /// <summary>Adds an entry containing <paramref name="content"/> bytes.</summary>
     public void AddEntry(string path, ReadOnlySpan<byte> content, CompressionLevel compressionLevel = CompressionLevel.Fastest)
     {
-        using Stream s = OpenEntryStream(path, compressionLevel);
-        s.Write(content);
+        Stream s = OpenEntryStream(path, compressionLevel);
+        try
+        {
+            s.Write(content);
+        }
+        catch
+        {
+            if (s is BufferedEntryWriteStream buffered)
+                buffered.Abort();
+            throw;
+        }
+        finally
+        {
+            s.Dispose();
+        }
     }
 
     /// <summary>Adds an entry by copying all bytes from <paramref name="content"/>.</summary>
     public void AddEntry(string path, Stream content, CompressionLevel compressionLevel = CompressionLevel.Fastest)
     {
         ArgumentNullException.ThrowIfNull(content);
-        using Stream s = OpenEntryStream(path, compressionLevel);
-        content.CopyTo(s);
+        Stream s = OpenEntryStream(path, compressionLevel);
+        try
+        {
+            content.CopyTo(s);
+        }
+        catch
+        {
+            if (s is BufferedEntryWriteStream buffered)
+                buffered.Abort();
+            throw;
+        }
+        finally
+        {
+            s.Dispose();
+        }
     }
 
     /// <summary>Opens a writable entry stream that streams compressed or stored bytes directly to the archive.</summary>
@@ -129,8 +164,10 @@ public sealed class XmlZipPackageWriter : IDisposable
     {
         ThrowIfUnavailable();
         EnsureNoActiveEntry();
+        if (!Enum.IsDefined(compressionLevel))
+            throw new ArgumentOutOfRangeException(nameof(compressionLevel));
 
-        string validatedPath = ValidateAndReservePath(path);
+        string validatedPath = ValidatePath(path, out string lower);
         byte[] nameBytes = Encoding.UTF8.GetBytes(validatedPath);
         bool useDeflate = compressionLevel != CompressionLevel.NoCompression;
         ushort method = useDeflate ? ZipHeaderInspector.MethodDeflate : ZipHeaderInspector.MethodStored;
@@ -140,7 +177,6 @@ public sealed class XmlZipPackageWriter : IDisposable
 
         long localOffset = CurrentOffset();
         ushort lfhVersionNeeded = localOffset >= uint.MaxValue ? VersionNeededZip64 : VersionNeededDefault;
-        WriteLocalHeader(nameBytes, flags, method, crc32: 0, compressedLength: 0, uncompressedLength: 0, lfhVersionNeeded);
 
         var entry = new WrittenEntry
         {
@@ -149,72 +185,98 @@ public sealed class XmlZipPackageWriter : IDisposable
             Method = method,
             LocalHeaderOffset = localOffset,
         };
-        _entries.Add(entry);
 
-        var rawCounting = new CountingWriteStream(_stream);
-        BufferedEntryWriteStream? buffered = null;
-        buffered = new BufferedEntryWriteStream(
+        var rawCounting = new CountingWriteStream(_stream, leaveOpen: true);
+        var buffered = new BufferedEntryWriteStream(
             rawCounting,
             useDeflate,
             compressionLevel,
             onClose: (uncompressedLength, crc32) =>
             {
-                long compressedLength = rawCounting.BytesWritten;
-                entry.Crc32 = crc32;
-                entry.CompressedLength = compressedLength;
-                entry.UncompressedLength = uncompressedLength;
+                try
+                {
+                    long compressedLength = rawCounting.BytesWritten;
+                    entry.Crc32 = crc32;
+                    entry.CompressedLength = compressedLength;
+                    entry.UncompressedLength = uncompressedLength;
 
-                bool sizesNeedZip64 = compressedLength >= uint.MaxValue || uncompressedLength >= uint.MaxValue;
-                if (_canSeek && !sizesNeedZip64)
-                {
-                    long savedPos = _stream.Position;
-                    _stream.Position = _baseOffset + localOffset + 14;
-                    StackBuffer16<byte> patchStorage = default;
-                    Span<byte> patch = patchStorage.AsSpan(12);
-                    BinaryPrimitives.WriteUInt32LittleEndian(patch[..4], crc32);
-                    BinaryPrimitives.WriteUInt32LittleEndian(patch.Slice(4, 4), (uint)compressedLength);
-                    BinaryPrimitives.WriteUInt32LittleEndian(patch.Slice(8, 4), (uint)uncompressedLength);
-                    _stream.Write(patch);
-                    _stream.Position = savedPos;
-                }
-                else if (sizesNeedZip64)
-                {
-                    if (_canSeek)
+                    bool sizesNeedZip64 = compressedLength >= uint.MaxValue || uncompressedLength >= uint.MaxValue;
+                    if (_canSeek && !sizesNeedZip64)
                     {
-                        entry.Flags |= FlagDataDescriptor;
                         long savedPos = _stream.Position;
-                        _stream.Position = _baseOffset + localOffset + 4;
-                        StackBuffer4<byte> lfhPatchStorage = default;
-                        Span<byte> lfhPatch = lfhPatchStorage.AsSpan();
-                        BinaryPrimitives.WriteUInt16LittleEndian(lfhPatch[..2], VersionNeededZip64);
-                        BinaryPrimitives.WriteUInt16LittleEndian(lfhPatch.Slice(2, 2), entry.Flags);
-                        _stream.Write(lfhPatch);
+                        _stream.Position = _baseOffset + localOffset + 14;
+                        StackBuffer16<byte> patchStorage = default;
+                        Span<byte> patch = patchStorage.AsSpan(12);
+                        BinaryPrimitives.WriteUInt32LittleEndian(patch[..4], crc32);
+                        BinaryPrimitives.WriteUInt32LittleEndian(patch.Slice(4, 4), (uint)compressedLength);
+                        BinaryPrimitives.WriteUInt32LittleEndian(patch.Slice(8, 4), (uint)uncompressedLength);
+                        _stream.Write(patch);
                         _stream.Position = savedPos;
                     }
+                    else if (sizesNeedZip64)
+                    {
+                        if (_canSeek)
+                        {
+                            entry.Flags |= FlagDataDescriptor;
+                            long savedPos = _stream.Position;
+                            _stream.Position = _baseOffset + localOffset + 4;
+                            StackBuffer4<byte> lfhPatchStorage = default;
+                            Span<byte> lfhPatch = lfhPatchStorage.AsSpan();
+                            BinaryPrimitives.WriteUInt16LittleEndian(lfhPatch[..2], VersionNeededZip64);
+                            BinaryPrimitives.WriteUInt16LittleEndian(lfhPatch.Slice(2, 2), entry.Flags);
+                            _stream.Write(lfhPatch);
+                            _stream.Position = savedPos;
+                        }
 
-                    // 24-byte ZIP64 Data Descriptor: signature + CRC32 + 8-byte compressed + 8-byte uncompressed.
-                    StackBuffer32<byte> descriptorStorage = default;
-                    Span<byte> descriptor = descriptorStorage.AsSpan(24);
-                    BinaryPrimitives.WriteUInt32LittleEndian(descriptor[..4], ZipHeaderInspector.DataDescriptorSignature);
-                    BinaryPrimitives.WriteUInt32LittleEndian(descriptor.Slice(4, 4), crc32);
-                    BinaryPrimitives.WriteUInt64LittleEndian(descriptor.Slice(8, 8), (ulong)compressedLength);
-                    BinaryPrimitives.WriteUInt64LittleEndian(descriptor.Slice(16, 8), (ulong)uncompressedLength);
-                    _stream.Write(descriptor);
+                        // 24-byte ZIP64 Data Descriptor: signature + CRC32 + 8-byte compressed + 8-byte uncompressed.
+                        StackBuffer32<byte> descriptorStorage = default;
+                        Span<byte> descriptor = descriptorStorage.AsSpan(24);
+                        BinaryPrimitives.WriteUInt32LittleEndian(descriptor[..4], ZipHeaderInspector.DataDescriptorSignature);
+                        BinaryPrimitives.WriteUInt32LittleEndian(descriptor.Slice(4, 4), crc32);
+                        BinaryPrimitives.WriteUInt64LittleEndian(descriptor.Slice(8, 8), (ulong)compressedLength);
+                        BinaryPrimitives.WriteUInt64LittleEndian(descriptor.Slice(16, 8), (ulong)uncompressedLength);
+                        _stream.Write(descriptor);
+                    }
+                    else
+                    {
+                        StackBuffer16<byte> descriptorStorage = default;
+                        Span<byte> descriptor = descriptorStorage.AsSpan();
+                        BinaryPrimitives.WriteUInt32LittleEndian(descriptor[..4], ZipHeaderInspector.DataDescriptorSignature);
+                        BinaryPrimitives.WriteUInt32LittleEndian(descriptor.Slice(4, 4), crc32);
+                        BinaryPrimitives.WriteUInt32LittleEndian(descriptor.Slice(8, 4), (uint)compressedLength);
+                        BinaryPrimitives.WriteUInt32LittleEndian(descriptor.Slice(12, 4), (uint)uncompressedLength);
+                        _stream.Write(descriptor);
+                    }
                 }
-                else
+                catch
                 {
-                    StackBuffer16<byte> descriptorStorage = default;
-                    Span<byte> descriptor = descriptorStorage.AsSpan();
-                    BinaryPrimitives.WriteUInt32LittleEndian(descriptor[..4], ZipHeaderInspector.DataDescriptorSignature);
-                    BinaryPrimitives.WriteUInt32LittleEndian(descriptor.Slice(4, 4), crc32);
-                    BinaryPrimitives.WriteUInt32LittleEndian(descriptor.Slice(8, 4), (uint)compressedLength);
-                    BinaryPrimitives.WriteUInt32LittleEndian(descriptor.Slice(12, 4), (uint)uncompressedLength);
-                    _stream.Write(descriptor);
+                    _faulted = true;
+                    throw;
                 }
-
+                finally
+                {
+                    _activeEntryStream = null;
+                }
+            },
+            onAbort: () =>
+            {
                 _activeEntryStream = null;
+                _faulted = true;
             });
 
+        try
+        {
+            WriteLocalHeader(nameBytes, flags, method, crc32: 0, compressedLength: 0, uncompressedLength: 0, lfhVersionNeeded);
+        }
+        catch
+        {
+            buffered.Abort();
+            buffered.Dispose();
+            throw;
+        }
+
+        _caseSeen.Add(lower);
+        _entries.Add(entry);
         _activeEntryStream = buffered;
         return buffered;
     }
@@ -239,13 +301,22 @@ public sealed class XmlZipPackageWriter : IDisposable
         if (_finished)
             return;
         ObjectDisposedException.ThrowIf(_disposed, this);
-        FinishCore();
+        if (_faulted)
+            throw new InvalidOperationException("Cannot finish ZIP package after an entry write failed or was aborted.");
+        EnsureNoActiveEntry();
+        try
+        {
+            FinishCore();
+        }
+        catch
+        {
+            _faulted = true;
+            throw;
+        }
     }
 
     private void FinishCore()
     {
-        _activeEntryStream?.Dispose();
-        _activeEntryStream = null;
 
         long cdOffset = CurrentOffset();
         StackBuffer64<byte> cdHeaderStorage = default;
@@ -345,7 +416,10 @@ public sealed class XmlZipPackageWriter : IDisposable
         _finished = true;
     }
 
-    /// <summary>Finishes the archive if not already finished and disposes the underlying stream unless <c>leaveOpen</c> was specified.</summary>
+    /// <summary>
+    /// Disposes the writer and underlying stream (unless <c>leaveOpen</c> was specified).
+    /// Unfinished archives are aborted without writing a central directory or EOCD; call <see cref="Finish"/> explicitly to finalize.
+    /// </summary>
     public void Dispose()
     {
         if (!_disposed)
@@ -353,25 +427,32 @@ public sealed class XmlZipPackageWriter : IDisposable
             _disposed = true;
             try
             {
-                if (!_finished)
-                    FinishCore();
+                if (!_finished && _activeEntryStream is not null)
+                {
+                    if (_activeEntryStream is BufferedEntryWriteStream buffered)
+                        buffered.Abort();
+                    _activeEntryStream.Dispose();
+                    _activeEntryStream = null;
+                }
             }
             finally
             {
-                if (!_leaveOpen)
+                if (_nonSeekCounter is not null)
+                    _nonSeekCounter.Dispose();
+                else if (!_leaveOpen)
                     _stream.Dispose();
             }
         }
     }
 
-    private string ValidateAndReservePath(string rawPath)
+    private string ValidatePath(string rawPath, out string lower)
     {
         if (_entries.Count >= _limits.MaxEntries)
             throw new XmlZipPackageException(XmlZipPackageFailureKind.MaxEntriesExceeded, string.Create(CultureInfo.InvariantCulture, $"Package exceeds MaxEntries ({_limits.MaxEntries})."), rawPath);
 
         string normalized = ZipPathValidator.ValidateZipEntryPath(rawPath, _limits, allowDirectoryTrailingSlash: false);
-        string lower = ZipPathValidator.ToAsciiLowerKey(normalized);
-        if (!_caseSeen.Add(lower))
+        lower = XmlZipPathValidator.ToAsciiLowerKey(normalized);
+        if (_caseSeen.Contains(lower))
             throw new XmlZipPackageException(XmlZipPackageFailureKind.CaseCollision, $"Duplicate or ASCII case-colliding ZIP entry '{normalized}'.", normalized);
 
         return normalized;
@@ -401,6 +482,8 @@ public sealed class XmlZipPackageWriter : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_finished)
             throw new InvalidOperationException("The package writer has already been finished.");
+        if (_faulted)
+            throw new InvalidOperationException("The package writer has faulted and cannot accept further writes.");
     }
 
     private void EnsureNoActiveEntry()

@@ -121,6 +121,9 @@ public static class XadesVerifier
         long startTs = Stopwatch.GetTimestamp();
         using Activity? activity = XadesTelemetry.StartActivity("verify-detached-async");
         PreparedVerification? prep = null;
+        XadesVerificationResult result;
+        string sigMethodUri;
+        XmlAlgorithmSecurityTier securityTier;
         try
         {
             prep = PrepareVerification(
@@ -142,7 +145,7 @@ public static class XadesVerifier
                 prep.OwnedAtsHasherList,
                 cancellationToken).ConfigureAwait(false);
 
-            XadesVerificationResult result = FinalizeVerification(
+            result = FinalizeVerification(
                 detachedSignatureXmlUtf8.Span,
                 prep,
                 effective,
@@ -151,14 +154,8 @@ public static class XadesVerifier
                 envelopingObjectId: null,
                 verifiedTargetXmlUtf8: ReadOnlyMemory<byte>.Empty,
                 cancellationToken);
-            XadesTelemetry.RecordSuccess(
-                activity,
-                prep.SigMethodUri,
-                prep.SecurityTier,
-                result.Signer.ThumbprintSha256,
-                startTs,
-                effective);
-            return result;
+            sigMethodUri = prep.SigMethodUri;
+            securityTier = prep.SecurityTier;
         }
         catch (XmlSecurityException ex)
         {
@@ -169,6 +166,17 @@ public static class XadesVerifier
         {
             prep?.Dispose();
         }
+
+        // Invoke RecordSuccess / AuditCallback outside catch (XmlSecurityException)
+        // so a callback throwing XmlSecurityException never triggers a spurious second RecordFailure.
+        XadesTelemetry.RecordSuccess(
+            activity,
+            sigMethodUri,
+            securityTier,
+            result.Signer.ThumbprintSha256,
+            startTs,
+            effective);
+        return result;
     }
 
     /// <summary>
@@ -221,7 +229,7 @@ public static class XadesVerifier
                     if (parsed.HasTransformsElement || parsed.Transforms.Count != 0)
                         throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "CXML_XADES_TRANSFORM_MISMATCH", "Detached binary reference cannot declare transforms.");
                     if (!seenTargetUris.Add(parsed.Uri))
-                        throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "CXML_XADES_DUPLICATE_REFERENCE", $"Duplicate target ds:Reference URI '{parsed.Uri}'.");
+                        throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "CXML_XADES_DUPLICATE_REFERENCE", "Duplicate target ds:Reference URI.");
                     targetRefs.Add(new XadesDetachedTargetReference(parsed.Uri, parsed.DigestAlgorithm));
                 }
             }
@@ -361,90 +369,110 @@ public static class XadesVerifier
         long startTs = Stopwatch.GetTimestamp();
         using Activity? activity = XadesTelemetry.StartActivity("verify");
         PreparedVerification? prep = null;
+        byte[]? canonicalTargetBytes = null;
+        bool ownershipTransferred = false;
         try
         {
-            prep = PrepareVerification(
-                signedXmlUtf8,
-                detachedResources,
-                trustPolicy,
-                options,
-                limits,
-                prehashedMode,
-                expectedPrehashedUris,
-                callerAtsDataHashers,
-                cancellationToken);
-
-            // 13. Verify target reference digest(s) according to packaging mode (feeding ATS hashers in SignedInfo document order).
-            XmlCanonicalizationAlgorithm targetC14nAlg = prep.C14nAlg;
-            string? envelopingObjectId = null;
-            ReadOnlyMemory<byte> verifiedTargetXmlUtf8 = ReadOnlyMemory<byte>.Empty;
-            if (prep.Packaging == XadesPackaging.Detached)
+            XadesVerificationResult result;
+            string sigMethodUri;
+            XmlAlgorithmSecurityTier securityTier;
+            try
             {
-                if (prehashedMode)
+                prep = PrepareVerification(
+                    signedXmlUtf8,
+                    detachedResources,
+                    trustPolicy,
+                    options,
+                    limits,
+                    prehashedMode,
+                    expectedPrehashedUris,
+                    callerAtsDataHashers,
+                    cancellationToken);
+
+                // 13. Verify target reference digest(s) according to packaging mode (feeding ATS hashers in SignedInfo document order).
+                XmlCanonicalizationAlgorithm targetC14nAlg = prep.C14nAlg;
+                string? envelopingObjectId = null;
+                ReadOnlyMemory<byte> verifiedTargetXmlUtf8 = ReadOnlyMemory<byte>.Empty;
+                if (prep.Packaging == XadesPackaging.Detached)
                 {
-                    VerifyPrehashedDetachedBinaryReferences(
-                        prep.TargetRefs,
-                        expectedPrehashedUris!,
-                        precomputedBinaryDigests!);
+                    if (prehashedMode)
+                    {
+                        VerifyPrehashedDetachedBinaryReferences(
+                            prep.TargetRefs,
+                            expectedPrehashedUris!,
+                            precomputedBinaryDigests!);
+                    }
+                    else
+                    {
+                        VerifyDetachedTargetReferences(
+                            prep.TargetRefs,
+                            detachedResources!,
+                            prep.C14nAlg,
+                            options,
+                            limits,
+                            prep.OwnedAtsHasherList,
+                            cancellationToken);
+                    }
                 }
                 else
                 {
-                    VerifyDetachedTargetReferences(
-                        prep.TargetRefs,
-                        detachedResources!,
+                    VerifySingleXmlTargetReference(
+                        signedXmlUtf8,
+                        prep.Doc,
+                        prep.Packaging,
+                        prep.FirstTargetRef,
+                        prep.ObjectElems,
+                        prep.QpObjectElem,
+                        prep.SigPath,
                         prep.C14nAlg,
                         options,
                         limits,
-                        prep.OwnedAtsHasherList,
-                        cancellationToken);
+                        cancellationToken,
+                        out targetC14nAlg,
+                        out envelopingObjectId,
+                        out canonicalTargetBytes);
+                    verifiedTargetXmlUtf8 = canonicalTargetBytes;
                 }
-            }
-            else
-            {
-                VerifySingleXmlTargetReference(
+
+                result = FinalizeVerification(
                     signedXmlUtf8,
-                    prep.Doc,
-                    prep.Packaging,
-                    prep.FirstTargetRef,
-                    prep.ObjectElems,
-                    prep.QpObjectElem,
-                    prep.SigPath,
-                    prep.C14nAlg,
+                    prep,
                     options,
                     limits,
-                    cancellationToken,
-                    out targetC14nAlg,
-                    out envelopingObjectId,
-                    out byte[] canonicalTargetBytes);
-                verifiedTargetXmlUtf8 = canonicalTargetBytes;
+                    targetC14nAlg,
+                    envelopingObjectId,
+                    verifiedTargetXmlUtf8,
+                    cancellationToken);
+                sigMethodUri = prep.SigMethodUri;
+                securityTier = prep.SecurityTier;
+            }
+            catch (XmlSecurityException ex)
+            {
+                XadesTelemetry.RecordFailure(activity, ex, startTs, options);
+                throw;
+            }
+            finally
+            {
+                prep?.Dispose();
             }
 
-            XadesVerificationResult result = FinalizeVerification(
-                signedXmlUtf8,
-                prep,
-                options,
-                limits,
-                targetC14nAlg,
-                envelopingObjectId,
-                verifiedTargetXmlUtf8,
-                cancellationToken);
+            // Invoke RecordSuccess / AuditCallback outside catch (XmlSecurityException)
+            // so a callback throwing XmlSecurityException never triggers a spurious second RecordFailure.
+            // Keep ownershipTransferred false until RecordSuccess returns so canonicalTargetBytes is zeroed if it throws.
             XadesTelemetry.RecordSuccess(
                 activity,
-                prep.SigMethodUri,
-                prep.SecurityTier,
+                sigMethodUri,
+                securityTier,
                 result.Signer.ThumbprintSha256,
                 startTs,
                 options);
+            ownershipTransferred = true;
             return result;
-        }
-        catch (XmlSecurityException ex)
-        {
-            XadesTelemetry.RecordFailure(activity, ex, startTs, options);
-            throw;
         }
         finally
         {
-            prep?.Dispose();
+            if (!ownershipTransferred && canonicalTargetBytes is not null)
+                CryptographicOperations.ZeroMemory(canonicalTargetBytes);
         }
     }
 
@@ -657,6 +685,8 @@ public static class XadesVerifier
             builtInSigAlg = sigAlg;
         }
 
+        XmlSignatureMethodParameters? sigMethodParams = ParseSignatureMethodParameters(sigMethodElem, sigMethodUri!, customSigProv);
+
         var refs = new List<ParsedReference>(4);
         int c14nMethodCount = 0;
         int sigMethodCount = 0;
@@ -775,20 +805,36 @@ public static class XadesVerifier
             cancellationToken);
 
         byte[] sigBytes = XadesXmlHelpers.DecodeBase64Bounded(sigValue.Value.GetInnerText(), limits.MaxDecodedBase64Bytes, "CXML_XADES_LIMIT_BASE64");
+        if (customSigProv is not null && !customSigProv.IsSignatureLengthValid(sigMethodUri!, sigBytes.Length, keyConstraints))
+            throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XADES_SIGNATURE_INVALID", "SignatureValue length is invalid for the configured signature provider.");
+
         X509Certificate2? verifiedCert = null;
         XmlVerifiedSigner? verifiedSigner = null;
         int verificationAttempts = 0;
         for (int i = 0; i < trustedCandidates.Count; i++)
         {
             X509Certificate2 candidateCert = trustedCandidates[i].Cert;
-            if (customSigProv is null && !IsCertificateKeyCompatibleWithBuiltInAlgorithm(candidateCert, sigAlg))
+            if (customSigProv is null && !XmlSignatureCrypto.IsCertificateKeyCompatible(candidateCert, sigAlg))
                 continue;
             if (++verificationAttempts > limits.MaxCandidateVerificationAttempts)
                 throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "CXML_XADES_CANDIDATE_KEY_LIMIT", "Candidate signer certificate verification attempts exceeded configured limit.");
 
-            bool valid = customSigProv is not null
-                ? customSigProv.Verify(canonicalSignedInfo, sigBytes, sigMethodUri!, candidateCert)
-                : VerifyXmlDsig(canonicalSignedInfo, sigBytes, sigAlg, candidateCert, options.MinimumRsaKeySizeBits, options.AllowedEcCurves);
+            bool valid;
+            if (customSigProv is not null)
+            {
+                try
+                {
+                    valid = customSigProv.Verify(canonicalSignedInfo, sigBytes, sigMethodUri!, candidateCert, sigMethodParams);
+                }
+                catch (CryptographicException)
+                {
+                    valid = false;
+                }
+            }
+            else
+            {
+                valid = VerifyXmlDsig(canonicalSignedInfo, sigBytes, sigAlg, candidateCert, options.MinimumRsaKeySizeBits, options.AllowedEcCurves);
+            }
             if (valid)
             {
                 verifiedCert = candidateCert;
@@ -947,6 +993,21 @@ public static class XadesVerifier
             if (rsa is not null)
                 rsaBits = rsa.KeySize;
         }
+        if (rsaBits is null && string.Equals(verifiedCert.PublicKey.Oid?.Value, XadesConstants.RsaPssOid, StringComparison.Ordinal))
+        {
+            try
+            {
+                byte[] keyBytes = verifiedCert.PublicKey.EncodedKeyValue.RawData;
+                using RSA fallbackRsa = RSA.Create();
+                fallbackRsa.ImportRSAPublicKey(keyBytes, out int bytesRead);
+                if (bytesRead == keyBytes.Length)
+                    rsaBits = fallbackRsa.KeySize;
+            }
+            catch (CryptographicException)
+            {
+                // Leave rsaBits null when the SPKI key value cannot be imported.
+            }
+        }
         return XmlSecurityAlgorithmUris.GetSecurityTier(sigMethodUri, rsaBits);
     }
 
@@ -1024,7 +1085,7 @@ public static class XadesVerifier
                             tsInclusivePrefixes,
                             cancellationToken);
 
-                        XadesTimestampInfo verified = XadesTimestampCodec.ParseAndValidateTimestampToken(
+                        XadesTimestampInfo verified = XadesTimestampCodec.ParseAndValidateTimestampTokenCore(
                             tokenDer,
                             expectedImprint,
                             options.AllowedDigestAlgorithms,
@@ -1032,7 +1093,8 @@ public static class XadesVerifier
                             options.TimestampTrustPolicy,
                             options.TimestampTrustValidator,
                             options.MinimumRsaKeySizeBits,
-                            options.EvaluationTimeUtc);
+                            options.EvaluationTimeUtc,
+                            options.AllowedEcCurves);
                         verifiedSigTimestamps.Add(verified);
                         sigTsIndices.Add(childIndex);
                     }
@@ -1078,6 +1140,7 @@ public static class XadesVerifier
                                     options.RevocationTrustPolicy,
                                     options.RequireRevocationSignatures,
                                     options.MinimumRsaKeySizeBits,
+                                    options.AllowedEcCurves,
                                     revEvalTime,
                                     out bool sigVerified);
                                 allRevocationSigsVerified &= sigVerified;
@@ -1108,6 +1171,7 @@ public static class XadesVerifier
                                     options.RevocationTrustPolicy,
                                     options.RequireRevocationSignatures,
                                     options.MinimumRsaKeySizeBits,
+                                    options.AllowedEcCurves,
                                     revEvalTime,
                                     out bool sigVerified);
                                 allRevocationSigsVerified &= sigVerified;
@@ -1168,7 +1232,7 @@ public static class XadesVerifier
                                 unsignedPropC14nCache,
                                 cancellationToken);
 
-                        XadesTimestampInfo verifiedAts = XadesTimestampCodec.ParseAndValidateTimestampToken(
+                        XadesTimestampInfo verifiedAts = XadesTimestampCodec.ParseAndValidateTimestampTokenCore(
                             atsTokenDer,
                             expectedAtsImprint,
                             options.AllowedDigestAlgorithms,
@@ -1176,7 +1240,8 @@ public static class XadesVerifier
                             options.TimestampTrustPolicy,
                             options.TimestampTrustValidator,
                             options.MinimumRsaKeySizeBits,
-                            options.EvaluationTimeUtc);
+                            options.EvaluationTimeUtc,
+                            options.AllowedEcCurves);
                         verifiedArchiveTimestamps.Add(verifiedAts);
                         archiveTsIndices.Add(childIndex);
                     }
@@ -1255,13 +1320,13 @@ public static class XadesVerifier
         {
             ParsedReference targetRef = targetRefs[i];
             if (!remaining.Remove(targetRef.Uri))
-                throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "CXML_XADES_TARGET_URI_MISMATCH", $"Detached reference URI '{targetRef.Uri}' does not match any expected container entry.");
+                throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "CXML_XADES_TARGET_URI_MISMATCH", "Detached reference URI does not match any expected container entry.");
             if (targetRef.Transforms.Count != 0)
                 throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "CXML_XADES_TRANSFORM_MISMATCH", "Detached binary reference cannot declare transforms.");
             if (!precomputedDigests.TryGetValue((targetRef.Uri, targetRef.DigestAlgorithm), out ReadOnlyMemory<byte> actualDigest))
-                throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XADES_DIGEST_NOT_COMPUTED", $"Digest for '{targetRef.Uri}' was not precomputed.");
+                throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XADES_DIGEST_NOT_COMPUTED", "Digest for detached reference was not precomputed.");
             if (!CryptographicOperations.FixedTimeEquals(actualDigest.Span, targetRef.DigestBytes))
-                throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XADES_TARGET_DIGEST_MISMATCH", $"Detached target digest mismatch for '{targetRef.Uri}'.");
+                throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XADES_TARGET_DIGEST_MISMATCH", "Detached target digest mismatch.");
         }
         if (remaining.Count != 0)
             throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "CXML_XADES_MISSING_TARGET_REFERENCE", "Not all expected container entries were covered by ds:Reference elements.");
@@ -1285,7 +1350,7 @@ public static class XadesVerifier
         {
             ParsedReference targetRef = targetRefs[i];
             if (!byUri.Remove(targetRef.Uri, out XmlDetachedResource? res))
-                throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "CXML_XADES_TARGET_URI_MISMATCH", $"Detached reference URI '{targetRef.Uri}' does not match any caller-supplied resource.");
+                throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "CXML_XADES_TARGET_URI_MISMATCH", "Detached reference URI does not match any caller-supplied resource.");
 
             XmlCanonicalizationAlgorithm targetC14nAlg;
             switch (res.ContentKind)
@@ -1325,7 +1390,7 @@ public static class XadesVerifier
             byte[] actualDigest = digestResult.Digest;
 
             if (!CryptographicOperations.FixedTimeEquals(actualDigest, targetRef.DigestBytes))
-                throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XADES_TARGET_DIGEST_MISMATCH", $"Detached target digest mismatch for '{targetRef.Uri}'.");
+                throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XADES_TARGET_DIGEST_MISMATCH", "Detached target digest mismatch.");
         }
 
         if (byUri.Count != 0)
@@ -1350,7 +1415,7 @@ public static class XadesVerifier
         {
             ParsedReference targetRef = targetRefs[i];
             if (!byUri.Remove(targetRef.Uri, out XmlDetachedResource? res))
-                throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "CXML_XADES_TARGET_URI_MISMATCH", $"Detached reference URI '{targetRef.Uri}' does not match any caller-supplied resource.");
+                throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "CXML_XADES_TARGET_URI_MISMATCH", "Detached reference URI does not match any caller-supplied resource.");
 
             XmlCanonicalizationAlgorithm targetC14nAlg;
             switch (res.ContentKind)
@@ -1381,7 +1446,7 @@ public static class XadesVerifier
                 cancellationToken).ConfigureAwait(false);
 
             if (!CryptographicOperations.FixedTimeEquals(digestResult.Digest, targetRef.DigestBytes))
-                throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XADES_TARGET_DIGEST_MISMATCH", $"Detached target digest mismatch for '{targetRef.Uri}'.");
+                throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XADES_TARGET_DIGEST_MISMATCH", "Detached target digest mismatch.");
         }
 
         if (byUri.Count != 0)
@@ -1627,7 +1692,7 @@ public static class XadesVerifier
         {
             string token = tokens[i];
             if (!string.Equals(token, "#default", StringComparison.Ordinal) && !XmlName.IsValidNCName(token))
-                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_INVALID_PREFIX_LIST", $"Invalid Exclusive C14N PrefixList token '{token}'.");
+                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_INVALID_PREFIX_LIST", "Invalid Exclusive C14N PrefixList token.");
             if (seen.Add(token))
                 result.Add(token);
         }
@@ -1683,20 +1748,31 @@ public static class XadesVerifier
         return inclusivePrefixes ?? [];
     }
 
-    private static bool IsCertificateKeyCompatibleWithBuiltInAlgorithm(X509Certificate2 cert, XmlSignatureAlgorithm algorithm)
+    private static XmlSignatureMethodParameters? ParseSignatureMethodParameters(
+        XmlElementView sigMethodElem,
+        string sigMethodUri,
+        IXmlSignatureAlgorithmProvider? customSigProv)
     {
-        string? oid = cert.PublicKey.Oid?.Value;
-        return algorithm switch
+        bool allowsParams = customSigProv is not null && customSigProv.AllowsSignatureMethodParameters(sigMethodUri);
+        byte[]? contextBytes = null;
+        foreach (XmlElementView child in sigMethodElem.EnumerateElements())
         {
-            XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512 =>
-                string.Equals(oid, "1.2.840.113549.1.1.1", StringComparison.Ordinal),
-            XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512 =>
-                string.Equals(oid, "1.2.840.113549.1.1.1", StringComparison.Ordinal) ||
-                string.Equals(oid, "1.2.840.113549.1.1.10", StringComparison.Ordinal),
-            XmlSignatureAlgorithm.EcdsaSha256 or XmlSignatureAlgorithm.EcdsaSha384 or XmlSignatureAlgorithm.EcdsaSha512 =>
-                string.Equals(oid, "1.2.840.10045.2.1", StringComparison.Ordinal),
-            _ => true,
-        };
+            if (!allowsParams)
+                throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "CXML_XADES_UNEXPECTED_SIG_PARAMS", "Unexpected child parameter element inside ds:SignatureMethod.");
+
+            if (!child.NamespaceUriEquals(XadesConstants.XmlDsigMore2026Namespace) || !child.LocalNameEquals("SignatureContext"))
+                throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "CXML_XADES_UNEXPECTED_SIG_PARAMS", "Unexpected child parameter element inside ds:SignatureMethod.");
+
+            if (contextBytes is not null)
+                throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "CXML_XADES_DUPLICATE_SIG_CONTEXT", "Multiple dsig-more:SignatureContext elements inside ds:SignatureMethod.");
+
+            foreach (XmlElementView _ in child.EnumerateElements())
+                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_UNEXPECTED_SIG_PARAMS", "dsig-more:SignatureContext cannot contain child elements.");
+
+            contextBytes = XadesXmlHelpers.DecodeBase64Bounded(child.GetInnerText(), 255, "CXML_XADES_LIMIT_SIGNATURE_CONTEXT");
+        }
+
+        return contextBytes is not null ? new XmlSignatureMethodParameters(contextBytes) : null;
     }
 
     private static byte[] ReadEncapsulatedTimeStamp(XmlElementView timestampElem, XadesLimits limits)
@@ -1714,27 +1790,17 @@ public static class XadesVerifier
         int minimumRsaKeySizeBits,
         IReadOnlyList<XmlEcCurve> allowedEcCurves)
     {
-        HashAlgorithmName hashAlg = XadesConstants.GetHashAlgorithmName(algorithm);
-        switch (algorithm)
+        if (!XmlSignatureCrypto.IsCertificateKeyCompatible(cert, algorithm))
+            return false;
+
+        try
         {
-            case XmlSignatureAlgorithm.RsaSha256:
-            case XmlSignatureAlgorithm.RsaSha384:
-            case XmlSignatureAlgorithm.RsaSha512:
+            if (XmlSignatureCrypto.IsRsaAlgorithm(algorithm))
+                return XmlSignatureCrypto.VerifyData(canonicalSignedInfo, sigBytes, algorithm, cert, minimumRsaKeySizeBits);
+
+            if (XmlSignatureCrypto.IsEcdsaAlgorithm(algorithm))
             {
-                using RSA? rsa = cert.GetRSAPublicKey();
-                return rsa is not null && rsa.KeySize >= minimumRsaKeySizeBits && rsa.VerifyData(canonicalSignedInfo, sigBytes, hashAlg, RSASignaturePadding.Pkcs1);
-            }
-            case XmlSignatureAlgorithm.RsaPssSha256:
-            case XmlSignatureAlgorithm.RsaPssSha384:
-            case XmlSignatureAlgorithm.RsaPssSha512:
-            {
-                using RSA? rsa = cert.GetRSAPublicKey();
-                return rsa is not null && rsa.KeySize >= minimumRsaKeySizeBits && rsa.VerifyData(canonicalSignedInfo, sigBytes, hashAlg, RSASignaturePadding.Pss);
-            }
-            case XmlSignatureAlgorithm.EcdsaSha256:
-            case XmlSignatureAlgorithm.EcdsaSha384:
-            case XmlSignatureAlgorithm.EcdsaSha512:
-            {
+                HashAlgorithmName hashAlg = XadesConstants.GetHashAlgorithmName(algorithm);
                 using ECDsa? ecdsa = cert.GetECDsaPublicKey();
                 if (ecdsa is null)
                     return false;
@@ -1750,17 +1816,15 @@ public static class XadesVerifier
                 {
                     return false;
                 }
-                int expectedLen = algorithm switch
-                {
-                    XmlSignatureAlgorithm.EcdsaSha256 => 64,
-                    XmlSignatureAlgorithm.EcdsaSha384 => 96,
-                    XmlSignatureAlgorithm.EcdsaSha512 => 132,
-                    _ => -1,
-                };
+                int expectedLen = XmlSignatureCrypto.GetExpectedEcdsaSignatureByteLength(algorithm);
                 return sigBytes.Length == expectedLen && ecdsa.VerifyData(canonicalSignedInfo, sigBytes, hashAlg, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
             }
-            default:
-                return false;
+
+            return false;
+        }
+        catch (CryptographicException)
+        {
+            return false;
         }
     }
 

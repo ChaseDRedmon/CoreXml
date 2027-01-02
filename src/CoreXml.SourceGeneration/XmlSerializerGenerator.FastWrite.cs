@@ -43,7 +43,8 @@ public sealed partial class XmlSerializerGenerator
         INamedTypeSymbol? contextType,
         Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans,
         Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans,
-        out HashSet<INamedTypeSymbol> cyclicWriteModels)
+        out HashSet<INamedTypeSymbol> cyclicWriteModels,
+        Dictionary<INamedTypeSymbol, string>? bailoutReasons = null)
     {
         bool extendedWriteScalars = CanEmitExtendedWriteScalars(coreAssembly);
         bool fastBase64 = CanEmitFastBase64Write(coreAssembly);
@@ -54,6 +55,8 @@ public sealed partial class XmlSerializerGenerator
             var reason = IsWriteLocallySupportedModel(coreAssembly, module, modelSet, model, extendedWriteScalars, fastBase64, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, polyPlans, unionPlans);
             if (reason is null)
                 supported.Add(model);
+            else
+                bailoutReasons?.TryAdd(model, reason);
         }
 
         void PruneUnreferenced()
@@ -64,9 +67,11 @@ public sealed partial class XmlSerializerGenerator
                 changed = false;
                 foreach (var model in supported.ToArray())
                 {
-                    if (!AreAllWriteReferencedModelsEligible(coreAssembly, module, model, supported, extendedWriteScalars, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, polyPlans, unionPlans))
+                    if (!AreAllWriteReferencedModelsEligible(coreAssembly, module, model, supported, extendedWriteScalars, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, polyPlans, unionPlans, out INamedTypeSymbol? ineligibleChild))
                     {
                         supported.Remove(model);
+                        if (bailoutReasons is not null && ineligibleChild is not null && !bailoutReasons.ContainsKey(model))
+                            bailoutReasons[model] = FormatCascadedBailoutReason(ineligibleChild, bailoutReasons);
                         changed = true;
                     }
                 }
@@ -86,6 +91,7 @@ public sealed partial class XmlSerializerGenerator
             if (ComputeStaticMaxWriteDepth(coreAssembly, module, model, supported, depthMemo, contextPreserveInitOnly, contextPropertyNamingPolicy, polyPlans, unionPlans) > DefaultMaxDepth)
             {
                 supported.Remove(model);
+                bailoutReasons?.TryAdd(model, "static write depth exceeds default MaxDepth (64)");
                 depthPruned = true;
             }
         }
@@ -107,8 +113,10 @@ public sealed partial class XmlSerializerGenerator
         int contextPropertyNamingPolicy,
         INamedTypeSymbol? contextType,
         Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans,
-        Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans = null)
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans,
+        out INamedTypeSymbol? ineligibleChild)
     {
+        ineligibleChild = null;
         if (unionPlans is not null && unionPlans.TryGetValue(model, out var up))
         {
             for (int ci = 0; ci < up.Cases.Length; ci++)
@@ -124,6 +132,7 @@ public sealed partial class XmlSerializerGenerator
                             !IsWriteSupportedScalarOrEnum(coreAssembly, childNamed, extendedWriteScalars, contextType) &&
                             !supported.Contains(childNamed))
                         {
+                            ineligibleChild = childNamed;
                             return false;
                         }
                     }
@@ -136,7 +145,10 @@ public sealed partial class XmlSerializerGenerator
             for (int i = 0; i < pp.DerivedEntries.Length; i++)
             {
                 if (!supported.Contains(pp.DerivedEntries[i].DerivedType))
+                {
+                    ineligibleChild = pp.DerivedEntries[i].DerivedType;
                     return false;
+                }
             }
         }
         if (IsAbstractOrInterface(model))
@@ -159,6 +171,7 @@ public sealed partial class XmlSerializerGenerator
                         !IsWriteSupportedScalarOrEnum(coreAssembly, childNamed, extendedWriteScalars, contextType) &&
                         !supported.Contains(childNamed))
                     {
+                        ineligibleChild = childNamed;
                         return false;
                     }
                 }
@@ -1636,7 +1649,7 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static void EmitNullElement(SourceWriter w, in FastMember member, INamedTypeSymbol model,
-        HashSet<INamedTypeSymbol> nsModels, bool supportsUtf8Literals, bool supportIndentation, bool useScopedNil = false)
+        HashSet<INamedTypeSymbol> nsModels, bool supportsUtf8Literals, bool supportIndentation, bool useScopedNil = false, bool checkCyclicChildDepth = false)
     {
         string? cond = ElementNullWriteCondition(member);
         if (cond is null) return;
@@ -1644,6 +1657,8 @@ public sealed partial class XmlSerializerGenerator
         {
             if (!member.IsGetNullable)
                 w.WriteLine($"if (Options.RespectNullableAnnotations) throw new global::CoreXml.XmlProcessingException({Literal($"Member '{member.XmlName}' does not allow a null getter result.")});");
+            if (checkCyclicChildDepth)
+                w.WriteLine("if (depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
             if (supportIndentation)
                 w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
             if (useScopedNil)
@@ -1764,6 +1779,7 @@ public sealed partial class XmlSerializerGenerator
         bool hasPolyWrite = (activePolyWritePlans is { Count: > 0 }) || (activeUnionWritePlans is { Count: > 0 });
         bool callerInQNameScope = qNameScopeModels.Contains(model);
         bool usePolyScope = hasPolyWrite && callerInQNameScope;
+        bool isCyclic = cyclicWriteModels is not null && cyclicWriteModels.Contains(model);
         var propAccess = FormatFastMemberAccess(model, member, "o");
         var writeMode = member.WriteIgnoreMode;
         if (writeMode == GenIgnoreWriteMode.AlwaysOmit)
@@ -1790,7 +1806,8 @@ public sealed partial class XmlSerializerGenerator
                 w.WriteLine("if (__qScope.HasSyntheticBindings || __qScope.XsiInScope) { __qScope.DeclinedCollision = true; return; }");
             string fullType = FormatTypeNoTupleNames(member.Type);
             string parentNsArg = nsModels.Contains(model) ? "(parentNs ?? \"\")" : "\"\"";
-            string depthArg = supportIndentation ? "depth + 1" : "1";
+            bool hasDepth = supportIndentation || (cyclicWriteModels is not null && cyclicWriteModels.Contains(model));
+            string depthArg = hasDepth ? "depth + 1" : "1";
             string condArg = member.EffectiveIgnoreCondition is { } ec ? ConditionLiteral(ec) : "null";
             string defValArg = member.HasDefaultValue ? member.DefaultValue.BoxedExpr : "null";
             string call = "global::CoreXml.Internal.FastConverterBridge.TryWriteLeafWithConverter(ref sb, " +
@@ -1821,10 +1838,12 @@ public sealed partial class XmlSerializerGenerator
             w.WriteLine($"var {local} = {propAccess};");
             using (w.If($"{local} is null"))
             {
-                EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope);
+                EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope, checkCyclicChildDepth: isCyclic);
             }
             using (w.Else())
             {
+                if (isCyclic)
+                    w.WriteLine("if (depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                 if (dynamicChildPrefix)
                     w.WriteLine($"if (__qScope.HasSyntheticBindings && __qScope.TryLookupNonEmpty({Literal(childNs!)}) is not null) {{ __qScope.DeclinedCollision = true; return; }}");
                 if (supportIndentation)
@@ -1870,10 +1889,12 @@ public sealed partial class XmlSerializerGenerator
                 w.WriteLine($"var {local} = {propAccess};");
                 using (w.If($"{local} is null"))
                 {
-                    EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope);
+                    EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope, checkCyclicChildDepth: isCyclic);
                 }
                 using (nonNullGuard.Length > 0 ? w.ElseIf(nonNullGuard) : w.Else())
                 {
+                    if (isCyclic)
+                        w.WriteLine("if (depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                     if (supportIndentation)
                         w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
                     if (dynamicChildPrefix)
@@ -1916,6 +1937,8 @@ public sealed partial class XmlSerializerGenerator
                 string condExpr = WriteElementNonNullDefaultGuard(member, local, namedScalar, canBeNull: false);
                 if (condExpr.Length == 0)
                 {
+                    if (isCyclic)
+                        w.WriteLine("if (depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                     if (supportIndentation)
                         w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
                     if (dynamicChildPrefix)
@@ -1957,6 +1980,8 @@ public sealed partial class XmlSerializerGenerator
                     w.WriteLine($"var {local} = {propAccess};");
                     using (w.If(condExpr))
                     {
+                        if (isCyclic)
+                            w.WriteLine("if (depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                         if (supportIndentation)
                             w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
                         if (dynamicChildPrefix)
@@ -2001,10 +2026,12 @@ public sealed partial class XmlSerializerGenerator
             w.WriteLine($"var {local} = {propAccess};");
             using (w.If($"{local} is null"))
             {
-                EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope);
+                EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope, checkCyclicChildDepth: isCyclic);
             }
             using (w.Else())
             {
+                if (isCyclic)
+                    w.WriteLine("if (depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                 if (supportIndentation)
                     w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
                 var teVar = "__te" + memberIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -2055,7 +2082,7 @@ public sealed partial class XmlSerializerGenerator
                 {
                     using (w.If($"{local} is null"))
                     {
-                        EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: true);
+                        EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: true, checkCyclicChildDepth: isCyclic);
                     }
                     using (w.Else())
                     {
@@ -2079,7 +2106,7 @@ public sealed partial class XmlSerializerGenerator
                 w.WriteLine($"var {local} = {propAccess};");
                 using (w.If($"{local} is null"))
                 {
-                    EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: true);
+                    EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: true, checkCyclicChildDepth: isCyclic);
                 }
                 using (w.Else())
                 {
@@ -2130,6 +2157,8 @@ public sealed partial class XmlSerializerGenerator
                 void EmitNullableTextNestedBody()
                 {
                     EmitIdentityGuard(w, cnValVar, nested, "__idT");
+                    if (isCyclic)
+                        w.WriteLine("if (depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                     if (dynamicChildPrefix)
                         w.WriteLine($"if (__qScope.HasSyntheticBindings && __qScope.TryLookupNonEmpty({Literal(childNs!)}) is not null) {{ __qScope.DeclinedCollision = true; return; }}");
                     if (supportIndentation)
@@ -2182,7 +2211,7 @@ public sealed partial class XmlSerializerGenerator
                     cnValVar = cnVar + "v";
                     w.WriteLine($"var {cnVar} = {propAccess};");
                     using (w.If($"!{cnVar}.HasValue"))
-                        EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope);
+                        EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope, checkCyclicChildDepth: isCyclic);
                     using (w.Else())
                     {
                         w.WriteLine($"var {cnValVar} = {cnVar}.Value;");
@@ -2193,7 +2222,7 @@ public sealed partial class XmlSerializerGenerator
                 {
                     w.WriteLine($"var {cnVar} = {propAccess};");
                     using (w.If($"{cnVar} is null"))
-                        EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope);
+                        EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope, checkCyclicChildDepth: isCyclic);
                     using (w.Else())
                         EmitNullableTextNestedBody();
                 }
@@ -2206,6 +2235,8 @@ public sealed partial class XmlSerializerGenerator
                 void EmitNormalNestedBody()
                 {
                     EmitIdentityGuard(w, valLocal, nested, "__idG");
+                    if (isCyclic)
+                        w.WriteLine("if (depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                     if (supportIndentation)
                         w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
                     if (childInQNameScope)
@@ -2305,7 +2336,7 @@ public sealed partial class XmlSerializerGenerator
                     valLocal = local + "v";
                     w.WriteLine($"var {local} = {propAccess};");
                     using (w.If($"!{local}.HasValue"))
-                        EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope);
+                        EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope, checkCyclicChildDepth: isCyclic);
                     using (w.Else())
                     {
                         w.WriteLine($"var {valLocal} = {local}.Value;");
@@ -2316,7 +2347,7 @@ public sealed partial class XmlSerializerGenerator
                 {
                     w.WriteLine($"var {local} = {propAccess};");
                     using (w.If($"{local} is null"))
-                        EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope);
+                        EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope, checkCyclicChildDepth: isCyclic);
                     using (w.Else())
                         EmitNormalNestedBody();
                 }
@@ -2366,13 +2397,15 @@ public sealed partial class XmlSerializerGenerator
                 w.WriteLine($"var {cvVar} = {propAccess};");
                 using (w.If($"!{cvVar}.HasValue"))
                 {
-                    EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope);
+                    EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope, checkCyclicChildDepth: isCyclic);
                 }
                 using (w.Else())
                 {
                     if (dynamicChildPrefix)
                         w.WriteLine($"if (__qScope.HasSyntheticBindings && __qScope.TryLookupNonEmpty({Literal(childNs!)}) is not null) {{ __qScope.DeclinedCollision = true; return; }}");
                     w.WriteLine($"var {immVar} = {cvVar}.Value; if ({immVar}.IsDefault) throw new global::System.InvalidOperationException(\"Cannot serialize an uninitialized ImmutableArray.\");");
+                    if (isCyclic)
+                        w.WriteLine("if (depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                     if (supportIndentation)
                         w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
                     if (usePolyScope) w.WriteLine($"int {colHstVar} = __qScope.HistoryCount; __qScope.HistoryCount++;");
@@ -2390,6 +2423,8 @@ public sealed partial class XmlSerializerGenerator
                 if (dynamicChildPrefix)
                     w.WriteLine($"if (__qScope.HasSyntheticBindings && __qScope.TryLookupNonEmpty({Literal(childNs!)}) is not null) {{ __qScope.DeclinedCollision = true; return; }}");
                 w.WriteLine($"var {cvVar} = {propAccess}; if ({cvVar}.IsDefault) throw new global::System.InvalidOperationException(\"Cannot serialize an uninitialized ImmutableArray.\");");
+                if (isCyclic)
+                    w.WriteLine("if (depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                 if (supportIndentation)
                     w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
                 if (usePolyScope) w.WriteLine($"int {colHstVar} = __qScope.HistoryCount; __qScope.HistoryCount++;");
@@ -2406,12 +2441,14 @@ public sealed partial class XmlSerializerGenerator
                 w.WriteLine($"var {cvVar} = {propAccess};");
                 using (w.If($"{cvVar} is null"))
                 {
-                    EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope);
+                    EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope, checkCyclicChildDepth: isCyclic);
                 }
                 using (w.Else())
                 {
                     if (dynamicChildPrefix)
                         w.WriteLine($"if (__qScope.HasSyntheticBindings && __qScope.TryLookupNonEmpty({Literal(childNs!)}) is not null) {{ __qScope.DeclinedCollision = true; return; }}");
+                    if (isCyclic)
+                        w.WriteLine("if (depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                     if (supportIndentation)
                         w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
                     if (usePolyScope) w.WriteLine($"int {colHstVar} = __qScope.HistoryCount; __qScope.HistoryCount++;");
@@ -2428,6 +2465,8 @@ public sealed partial class XmlSerializerGenerator
             {
                 if (dynamicChildPrefix)
                     w.WriteLine($"if (__qScope.HasSyntheticBindings && __qScope.TryLookupNonEmpty({Literal(childNs!)}) is not null) {{ __qScope.DeclinedCollision = true; return; }}");
+                if (isCyclic)
+                    w.WriteLine("if (depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                 if (supportIndentation)
                     w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
                 if (usePolyScope) w.WriteLine($"int {colHstVar} = __qScope.HistoryCount; __qScope.HistoryCount++;");
@@ -2447,16 +2486,18 @@ public sealed partial class XmlSerializerGenerator
             string dictHstVar = "__qDHst" + memberIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
             bool entryNeedsEmptyNs = member.Namespace.Length != 0;
             bool dictHasDepth = supportIndentation || dictPlan.HasCyclicValue;
-            string dictDepthExpr = (supportIndentation || (cyclicWriteModels is not null && cyclicWriteModels.Contains(model))) ? "depth + 1" : "1";
+            string dictDepthExpr = (supportIndentation || isCyclic) ? "depth + 1" : "1";
             w.WriteLine($"var {dvVar} = {propAccess};");
             using (w.If($"{dvVar} is null"))
             {
-                EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope);
+                EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope, checkCyclicChildDepth: isCyclic);
             }
             using (w.Else())
             {
                 if (dynamicChildPrefix)
                     w.WriteLine($"if (__qScope.HasSyntheticBindings && __qScope.TryLookupNonEmpty({Literal(childNs!)}) is not null) {{ __qScope.DeclinedCollision = true; return; }}");
+                if (isCyclic)
+                    w.WriteLine("if (depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                 if (supportIndentation)
                     w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
                 if (usePolyScope) w.WriteLine($"int {dictHstVar} = __qScope.HistoryCount; __qScope.HistoryCount++;");
@@ -2481,22 +2522,23 @@ public sealed partial class XmlSerializerGenerator
         if (supportIndentation)
             w.WriteLine($"bool {itemWroteVar} = false;");
         bool callerInQNameScope = qNameScopeModels.Contains(model);
-        bool callerHasDepth = supportIndentation || (cyclicWriteModels is not null && cyclicWriteModels.Contains(model));
+        bool callerIsCyclic = cyclicWriteModels is not null && cyclicWriteModels.Contains(model);
+        bool callerHasDepth = supportIndentation || callerIsCyclic;
         bool variesByOption = canUsePropItem &&
             ((member.ArrayItemElementName is null && !string.Equals(member.XmlName, "Item", StringComparison.Ordinal)) ||
              (member.ArrayItemNamespace is null && member.Namespace.Length != 0));
         if (variesByOption)
         {
             using (w.If("Options.UseCollectionPropertyNameAsItemName"))
-                EmitWriteCollectionLoop(w, coreAssembly, module, member, writeModels, nsModels, qNameScopeModels, callerInQNameScope, supportIndentation, callerHasDepth, sourceExpr, itemWroteVar, supportsUtf8Literals,
+                EmitWriteCollectionLoop(w, coreAssembly, module, member, writeModels, nsModels, qNameScopeModels, callerInQNameScope, supportIndentation, callerHasDepth, callerIsCyclic, sourceExpr, itemWroteVar, supportsUtf8Literals,
                     member.ArrayItemElementName ?? member.XmlName, member.ArrayItemNamespace ?? member.Namespace, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, activePolyWritePlans, cyclicWriteModels, activeUnionWritePlans);
             using (w.Else())
-                EmitWriteCollectionLoop(w, coreAssembly, module, member, writeModels, nsModels, qNameScopeModels, callerInQNameScope, supportIndentation, callerHasDepth, sourceExpr, itemWroteVar, supportsUtf8Literals,
+                EmitWriteCollectionLoop(w, coreAssembly, module, member, writeModels, nsModels, qNameScopeModels, callerInQNameScope, supportIndentation, callerHasDepth, callerIsCyclic, sourceExpr, itemWroteVar, supportsUtf8Literals,
                     member.ArrayItemElementName ?? "Item", member.ArrayItemNamespace ?? "", contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, activePolyWritePlans, cyclicWriteModels, activeUnionWritePlans);
         }
         else
         {
-            EmitWriteCollectionLoop(w, coreAssembly, module, member, writeModels, nsModels, qNameScopeModels, callerInQNameScope, supportIndentation, callerHasDepth, sourceExpr, itemWroteVar, supportsUtf8Literals,
+            EmitWriteCollectionLoop(w, coreAssembly, module, member, writeModels, nsModels, qNameScopeModels, callerInQNameScope, supportIndentation, callerHasDepth, callerIsCyclic, sourceExpr, itemWroteVar, supportsUtf8Literals,
                 member.ArrayItemElementName ?? "Item", member.ArrayItemNamespace ?? "", contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, activePolyWritePlans, cyclicWriteModels, activeUnionWritePlans);
         }
         if (supportIndentation)
@@ -2504,7 +2546,7 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static void EmitWriteCollectionLoop(SourceWriter w, IAssemblySymbol coreAssembly, IModuleSymbol module, in FastMember member,
-        List<INamedTypeSymbol> writeModels, HashSet<INamedTypeSymbol> nsModels, HashSet<INamedTypeSymbol> qNameScopeModels, bool callerInQNameScope, bool supportIndentation, bool callerHasDepth, string sourceExpr, string itemWroteVar, bool supportsUtf8Literals,
+        List<INamedTypeSymbol> writeModels, HashSet<INamedTypeSymbol> nsModels, HashSet<INamedTypeSymbol> qNameScopeModels, bool callerInQNameScope, bool supportIndentation, bool callerHasDepth, bool callerIsCyclic, string sourceExpr, string itemWroteVar, bool supportsUtf8Literals,
         string itemName, string itemNsValue, bool contextPreserveInitOnly, int contextPropertyNamingPolicy, INamedTypeSymbol? contextType,
         Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyWritePlans = null, HashSet<INamedTypeSymbol>? cyclicWriteModels = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionWritePlans = null)
     {
@@ -2523,6 +2565,8 @@ public sealed partial class XmlSerializerGenerator
         {
             using (w.ForEach($"var __it in {sourceExpr}"))
             {
+                if (callerIsCyclic)
+                    w.WriteLine("if (depth + 2 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                 if (supportIndentation)
                     w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, depth + 2);");
                 EmitWriteScalarCollectionItem(w, coreAssembly, itemType, itemNamed, itemName, itemNsAttr, itemNsOrNull, dynamicNs: false, supportsUtf8Literals, contextType, inQNameScope: callerInQNameScope, scopedNil: usePolyScope, scopedParentNsExpr: propNsArg);
@@ -2542,6 +2586,8 @@ public sealed partial class XmlSerializerGenerator
                 bool uNullStruct = uStruct && IsNullableValueType(itemType);
                 using (w.ForEach($"var __it in {sourceExpr}"))
                 {
+                    if (callerIsCyclic)
+                        w.WriteLine("if (depth + 2 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                     if (supportIndentation)
                         w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, depth + 2);");
                     if (uStruct && !uNullStruct)
@@ -2571,6 +2617,8 @@ public sealed partial class XmlSerializerGenerator
             {
                 using (w.ForEach($"var __it in {sourceExpr}"))
                 {
+                    if (callerIsCyclic)
+                        w.WriteLine("if (depth + 2 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                     if (supportIndentation)
                         w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, depth + 2);");
                     using (w.If("__it is null"))
@@ -2610,6 +2658,8 @@ public sealed partial class XmlSerializerGenerator
             string itemScopeVar = callerInQNameScope ? "__qScope" : "__qIScope";
             using (w.ForEach($"var __it in {sourceExpr}"))
             {
+                if (callerIsCyclic)
+                    w.WriteLine("if (depth + 2 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                 if (supportIndentation)
                     w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, depth + 2);");
                 string itValVar = "__it";
@@ -2726,7 +2776,8 @@ public sealed partial class XmlSerializerGenerator
         bool modelHasNs = nsModels.Contains(model);
         bool callerInQNameScope = qNameScopeModels.Contains(model);
         bool usePolyScope = hasPolyWrite && callerInQNameScope;
-        bool callerHasDepth = supportIndentation || (cyclicWriteModels is not null && cyclicWriteModels.Contains(model));
+        bool callerIsCyclic = cyclicWriteModels is not null && cyclicWriteModels.Contains(model);
+        bool callerHasDepth = supportIndentation || callerIsCyclic;
         var nsAttrLiteral = " xmlns=\"" + (itemNsOrNull is null ? "" : EscapeXmlAttribute(itemNsOrNull)) + "\"";
         string parentNsExpr = modelHasNs ? "parentNs" : "null";
 
@@ -2734,6 +2785,8 @@ public sealed partial class XmlSerializerGenerator
         {
             using (w.ForEach($"var __it in {sourceExpr}"))
             {
+                if (callerIsCyclic)
+                    w.WriteLine("if (depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                 if (supportIndentation)
                     w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
                 EmitWriteScalarCollectionItem(w, coreAssembly, itemType, itemNamed, itemName, modelHasNs ? nsAttrLiteral : "", itemNsOrNull, dynamicNs: modelHasNs, supportsUtf8Literals, contextType, inQNameScope: callerInQNameScope, scopedNil: usePolyScope, scopedParentNsExpr: parentNsExpr);
@@ -2753,6 +2806,8 @@ public sealed partial class XmlSerializerGenerator
                 bool uNullStruct = uStruct && IsNullableValueType(itemType);
                 using (w.ForEach($"var __it in {sourceExpr}"))
                 {
+                    if (callerIsCyclic)
+                        w.WriteLine("if (depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                     if (supportIndentation)
                         w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
                     if (uStruct && !uNullStruct)
@@ -2782,6 +2837,8 @@ public sealed partial class XmlSerializerGenerator
             {
                 using (w.ForEach($"var __it in {sourceExpr}"))
                 {
+                    if (callerIsCyclic)
+                        w.WriteLine("if (depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                     if (supportIndentation)
                         w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
                     using (w.If("__it is null"))
@@ -2821,6 +2878,8 @@ public sealed partial class XmlSerializerGenerator
             string itemScopeVar = callerInQNameScope ? "__qScope" : "__qUScope";
             using (w.ForEach($"var __it in {sourceExpr}"))
             {
+                if (callerIsCyclic)
+                    w.WriteLine("if (depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                 if (supportIndentation)
                     w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
                 string itValVar = "__it";
@@ -3468,7 +3527,7 @@ public sealed partial class XmlSerializerGenerator
                 else
                 {
                     w.WriteLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
-                    w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
+                    w.WriteLine($"var sb = {FastUtf8BufferZeroCtorExpr(coreAssembly, "__init.AsSpan()")};");
                     using (w.Try())
                     {
                         emitBody();
@@ -3814,7 +3873,7 @@ public sealed partial class XmlSerializerGenerator
         public ITypeSymbol ValueType { get; }
         public string ParamDisplay { get; }
         public bool InQNameScope { get; }
-        public bool HasCyclicValue { get; }
+        public bool HasCyclicValue { get; set; }
         public DictWritePlan? InnerDictPlan { get; }
 
         public DictWritePlan(
@@ -3864,41 +3923,52 @@ public sealed partial class XmlSerializerGenerator
             var table = new DictWritePlanTable();
             bool hasPolyWrite = (activePolyWritePlans is { Count: > 0 }) || (activeUnionWritePlans is { Count: > 0 });
 
-            DictWritePlan Register(ITypeSymbol dictType, bool inQNameScope)
+            void MarkCyclicDepth(DictWritePlan p)
+            {
+                for (DictWritePlan? cur = p; cur is not null && !cur.HasCyclicValue; cur = cur.InnerDictPlan)
+                    cur.HasCyclicValue = true;
+            }
+
+            DictWritePlan Register(ITypeSymbol dictType, bool inQNameScope, bool ownerIsCyclic)
             {
                 string key = KeyFor(dictType);
                 if (table._byKey.TryGetValue((key, inQNameScope), out var existing))
+                {
+                    if (ownerIsCyclic)
+                        MarkCyclicDepth(existing);
                     return existing;
+                }
                 TryClassifyFastDictionary(coreAssembly, module, dictType, out var dictKind, out var valType);
+                bool hasCyclic = ownerIsCyclic || (cyclicWriteModels is not null && RootContainsCyclicModel(coreAssembly, module, dictType, cyclicWriteModels));
                 DictWritePlan? innerPlan = TryClassifyFastDictionary(coreAssembly, module, valType, out _, out _)
-                    ? Register(valType, inQNameScope)
+                    ? Register(valType, inQNameScope, hasCyclic)
                     : null;
-                bool hasCyclic = cyclicWriteModels is not null && RootContainsCyclicModel(coreAssembly, module, dictType, cyclicWriteModels);
                 var plan = new DictWritePlan(table.Plans.Count, dictType, dictKind, valType, key, inQNameScope, hasCyclic, innerPlan);
                 table._byKey[(key, inQNameScope)] = plan;
                 table.Plans.Add(plan);
                 return plan;
             }
 
-            void ScanTypeForDict(ITypeSymbol type, bool inScope, int depth = 0)
+            void ScanTypeForDict(ITypeSymbol type, bool inScope, bool ownerIsCyclic, int depth = 0)
             {
                 if (depth > MaxNestedFastDictionaryValueDepth + 2) return;
                 if (TryClassifyFastDictionary(coreAssembly, module, type, out _, out _))
                 {
-                    Register(type, inScope);
+                    Register(type, inScope, ownerIsCyclic);
                     return;
                 }
                 if (TryClassifyFastCollection(coreAssembly, module, type, out _, out var it))
-                    ScanTypeForDict(it, inScope, depth + 1);
+                    ScanTypeForDict(it, inScope, ownerIsCyclic, depth + 1);
             }
 
             foreach (var m in writeModels)
             {
                 bool inScope = qNameScopeModels.Contains(m);
+                bool ownerIsCyclic = cyclicWriteModels is not null && cyclicWriteModels.Contains(m);
                 if (activeUnionWritePlans is not null && activeUnionWritePlans.TryGetValue(m, out var up))
                 {
                     for (int ci = 0; ci < up.Cases.Length; ci++)
-                        ScanTypeForDict(up.Cases[ci].NonNullCaseType, inScope: true);
+                        ScanTypeForDict(up.Cases[ci].NonNullCaseType, inScope: true, ownerIsCyclic);
                     continue;
                 }
                 if (IsAbstractOrInterface(m)) continue;
@@ -3908,21 +3978,21 @@ public sealed partial class XmlSerializerGenerator
                     if (elem.ChoicePlan is { } cp)
                     {
                         for (int bi = 0; bi < cp.Branches.Length; bi++)
-                            ScanTypeForDict(cp.Branches[bi].BranchType, inScope);
+                            ScanTypeForDict(cp.Branches[bi].BranchType, inScope, ownerIsCyclic);
                         continue;
                     }
                     if (elem.ArrayItemRules.Length > 0)
                     {
                         for (int ri = 0; ri < elem.ArrayItemRules.Length; ri++)
-                            if (elem.ArrayItemRules[ri].ItemType is { } rt) ScanTypeForDict(rt, inScope);
+                            if (elem.ArrayItemRules[ri].ItemType is { } rt) ScanTypeForDict(rt, inScope, ownerIsCyclic);
                     }
-                    ScanTypeForDict(elem.Type, inScope);
+                    ScanTypeForDict(elem.Type, inScope, ownerIsCyclic);
                 }
             }
             foreach (var rootType in fastWriteRoots)
             {
                 if (TryClassifyFastDictionary(coreAssembly, module, rootType, out _, out _))
-                    Register(rootType, inQNameScope: hasPolyWrite && RootUsesPolyWriteScope(coreAssembly, module, rootType, qNameScopeModels));
+                    Register(rootType, inQNameScope: hasPolyWrite && RootUsesPolyWriteScope(coreAssembly, module, rootType, qNameScopeModels), ownerIsCyclic: false);
             }
             return table;
         }
@@ -3953,7 +4023,7 @@ public sealed partial class XmlSerializerGenerator
                     w.WriteLine("global::System.ArgumentNullException.ThrowIfNull(rawKey, \"key\");");
                     w.WriteLine("string converted = keyPolicy.ConvertName(rawKey) ?? throw new global::System.InvalidOperationException(\"The dictionary key naming policy returned null.\");");
                     w.WriteLine("seenKeys ??= new global::System.Collections.Generic.HashSet<string>(global::System.StringComparer.Ordinal);");
-                    w.WriteLine("if (!seenKeys.Add(converted)) throw new global::CoreXml.XmlProcessingException(\"Dictionary key naming policy produced duplicate key '\" + converted + \"'.\");");
+                    w.WriteLine("if (!seenKeys.Add(converted)) throw new global::CoreXml.XmlProcessingException(\"Dictionary key naming policy produced a duplicate key.\");");
                     w.WriteLine("return converted;");
                 }
             }
@@ -4010,6 +4080,8 @@ public sealed partial class XmlSerializerGenerator
                     {
                         w.WriteLine("if (__k is null) { if (__dict is global::System.Collections.IDictionary) __k = string.Empty; else global::System.ArgumentNullException.ThrowIfNull(__k, \"key\"); }");
                     }
+                    if (plan.HasCyclicValue)
+                        w.WriteLine("if (dictDepth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                     if (supportIndentation)
                         w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, dictDepth + 1);");
                     if (usePolyScope)
@@ -4017,6 +4089,8 @@ public sealed partial class XmlSerializerGenerator
                     w.WriteLine($"sb.Write({Utf8BytesExpr("<Entry key=\"", supportsUtf8Literals)});");
                     w.WriteLine("if (__k.Length != 0) AppendEscapedAttr(ref sb, __k);");
                     w.WriteLine($"sb.Write(__entryNeedsEmptyNs ? {Utf8BytesExpr("\" xmlns=\"\">", supportsUtf8Literals)} : {Utf8BytesExpr("\">", supportsUtf8Literals)});");
+                    if (plan.HasCyclicValue)
+                        w.WriteLine("if (dictDepth + 2 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                     if (supportIndentation)
                         w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, dictDepth + 2);");
                     w.WriteLine("var __dv = __kv.Value;");
@@ -4044,7 +4118,7 @@ public sealed partial class XmlSerializerGenerator
                     }
                     else if (TryClassifyFastCollection(coreAssembly, module, plan.ValueType, out var colKind, out var colItem))
                     {
-                        EmitWriteDictNestedCollectionValue(w, plan.ValueType, colKind, colItem, coreAssembly, module, writeModels, nsModels, qNameScopeModels, plan.InQNameScope, supportIndentation, hasDepth, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, activePolyWritePlans, cyclicWriteModels, activeUnionWritePlans);
+                        EmitWriteDictNestedCollectionValue(w, plan.ValueType, colKind, colItem, coreAssembly, module, writeModels, nsModels, qNameScopeModels, plan.InQNameScope, supportIndentation, hasDepth, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, activePolyWritePlans, cyclicWriteModels, activeUnionWritePlans, checkCyclicDepth: plan.HasCyclicValue);
                     }
                     else
                     {
@@ -4257,7 +4331,8 @@ public sealed partial class XmlSerializerGenerator
             INamedTypeSymbol? contextType,
             Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyWritePlans = null,
             HashSet<INamedTypeSymbol>? cyclicWriteModels = null,
-            Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionWritePlans = null)
+            Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionWritePlans = null,
+            bool checkCyclicDepth = false)
         {
             bool hasPolyWrite = (activePolyWritePlans is { Count: > 0 }) || (activeUnionWritePlans is { Count: > 0 });
             bool usePolyScope = hasPolyWrite && callerInQNameScope;
@@ -4275,6 +4350,8 @@ public sealed partial class XmlSerializerGenerator
                 {
                     using (w.ForEach($"var __it in {seqVar}"))
                     {
+                        if (checkCyclicDepth)
+                            w.WriteLine("if (dictDepth + 3 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                         if (supportIndentation)
                             w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, dictDepth + 3);");
                         EmitWriteScalarCollectionItem(w, coreAssembly, itemType, itemNamed, "Item", "", itemNsOrNull: null, dynamicNs: false, supportsUtf8Literals, contextType, inQNameScope: callerInQNameScope, scopedNil: usePolyScope);
@@ -4284,6 +4361,8 @@ public sealed partial class XmlSerializerGenerator
                 {
                     using (w.ForEach($"var __it in {seqVar}"))
                     {
+                        if (checkCyclicDepth)
+                            w.WriteLine("if (dictDepth + 3 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                         if (supportIndentation)
                             w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, dictDepth + 3);");
                         EmitWriteDictModelValue(w, NormalizeTupleNamedType(rawNn), IsNullableValueType(itemType), coreAssembly, module, nsModels, qNameScopeModels, callerInQNameScope, supportIndentation, callerHasDepth, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, "Item", callerHasDepth ? "dictDepth + 3" : "3", "__it", activePolyWritePlans, cyclicWriteModels, activeUnionWritePlans);

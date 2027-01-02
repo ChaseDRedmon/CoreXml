@@ -17,6 +17,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     private const int InitialByteCapacity = 512;
     private const int InitialBindingCapacity = 16;
     private const int LinearPrefixThreshold = 16;
+    private const int LinearInheritedThreshold = 32;
     private const int InitialAttrCapacity = 16;
     private const int LinearAttrThreshold = 32;
     private const int StackUtf8Threshold = 256;
@@ -727,6 +728,326 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         namespaceUriUtf8 = b.UriLength == 0 ? default : buffer.AsSpan(b.ByteStart + b.PrefixLength, b.UriLength);
     }
 
+    /// <summary>
+    /// Writes a single leading-space-prefixed XML namespace declaration (<c> xmlns="..."</c> or
+    /// <c> xmlns:prefix="..."</c>) with XML-escaped attribute value directly into <paramref name="destination"/>
+    /// without wrapping in a dummy element.
+    /// </summary>
+    public static void WriteDeclaration(
+        IBufferWriter<byte> destination,
+        ReadOnlySpan<byte> prefixUtf8,
+        ReadOnlySpan<byte> namespaceUriUtf8)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        if (!prefixUtf8.IsEmpty && !XmlName.IsValidNCName(prefixUtf8))
+            ThrowHelper.ThrowArgumentException("An XML 1.0 Fifth Edition NCName namespace prefix is required.", nameof(prefixUtf8));
+        if (!IsValidDeclarationUtf8(prefixUtf8, namespaceUriUtf8, xml11: false))
+            ThrowHelper.ThrowArgumentException("Invalid XML namespace declaration.", nameof(prefixUtf8));
+
+        if (prefixUtf8.IsEmpty)
+        {
+            Utf8XmlWriter.WriteValidatedAttributeFragment(destination, XmlnsPrefixUtf8, namespaceUriUtf8);
+            return;
+        }
+
+        int nameByteLen = checked(6 + prefixUtf8.Length);
+        StackBuffer128<byte> nameStorage = default;
+        Span<byte> nameStack = nameStorage.AsSpan();
+        byte[]? rentedName = nameByteLen > nameStack.Length ? ArrayPool<byte>.Shared.Rent(nameByteLen) : null;
+        Span<byte> nameBuf = rentedName is not null ? rentedName.AsSpan(0, nameByteLen) : nameStack[..nameByteLen];
+        try
+        {
+            "xmlns:"u8.CopyTo(nameBuf);
+            prefixUtf8.CopyTo(nameBuf[6..]);
+            Utf8XmlWriter.WriteValidatedAttributeFragment(destination, nameBuf, namespaceUriUtf8);
+        }
+        finally
+        {
+            if (rentedName is not null)
+                ZeroingArrayPool.Return(rentedName);
+            else
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(nameBuf);
+        }
+    }
+
+    /// <summary>
+    /// Writes a single leading-space-prefixed XML namespace declaration (<c> xmlns="..."</c> or
+    /// <c> xmlns:prefix="..."</c>) from UTF-16 spans directly into <paramref name="destination"/>
+    /// without allocating concatenated strings or wrapping in a dummy element.
+    /// </summary>
+    public static void WriteDeclaration(
+        IBufferWriter<byte> destination,
+        ReadOnlySpan<char> prefix,
+        ReadOnlySpan<char> namespaceUri)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+
+        StackBuffer64<byte> pfxStorage = default;
+        Span<byte> pfxStack = pfxStorage.AsSpan();
+        StackBuffer256<byte> uriStorage = default;
+        Span<byte> uriStack = uriStorage.AsSpan();
+        byte[]? rentedPfx = null;
+        byte[]? rentedUri = null;
+        try
+        {
+            ReadOnlySpan<byte> pfxUtf8 = Utf8XmlWriter.EncodeStrictUtf8(prefix, pfxStack, ref rentedPfx, nameof(prefix));
+            ReadOnlySpan<byte> uriUtf8 = Utf8XmlWriter.EncodeStrictUtf8(namespaceUri, uriStack, ref rentedUri, nameof(namespaceUri));
+            WriteDeclaration(destination, pfxUtf8, uriUtf8);
+        }
+        finally
+        {
+            if (rentedPfx is not null)
+                ZeroingArrayPool.Return(rentedPfx);
+            else
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(pfxStack);
+            if (rentedUri is not null)
+                ZeroingArrayPool.Return(rentedUri);
+            else
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(uriStack);
+        }
+    }
+
+    /// <summary>
+    /// Writes XML-escaped inherited namespace declarations (<c> xmlns="..."</c> and <c> xmlns:prefix="..."</c>)
+    /// from scopes shallower than <paramref name="targetDepth"/> that are not shadowed by bindings at
+    /// <paramref name="targetDepth"/> (or newer ancestor scopes) directly into <paramref name="destination"/>
+    /// in outermost-to-innermost declaration order, returning the number of declarations written.
+    /// </summary>
+    public int WriteInheritedDeclarations(IBufferWriter<byte> destination, int targetDepth)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(targetDepth);
+
+        int count = _bindingCount;
+        if (count == 0 || targetDepth <= 1)
+            return 0;
+
+        Binding[] bindings = _bindings!;
+        byte[] buffer = _byteBuffer!;
+
+        // Find the exact split between ancestor bindings (Depth < targetDepth) and local bindings (Depth == targetDepth).
+        // Descendant bindings (Depth > targetDepth), if present when CurrentDepth > targetDepth, are excluded.
+        int ancestorEnd = count;
+        while (ancestorEnd > 0 && bindings[ancestorEnd - 1].Depth >= targetDepth)
+            ancestorEnd--;
+
+        if (ancestorEnd == 0)
+            return 0;
+
+        int localEnd = ancestorEnd;
+        while (localEnd < count && bindings[localEnd].Depth == targetDepth)
+            localEnd++;
+
+        if (_prefixedBindingCount == 0)
+        {
+            ref readonly Binding latest = ref bindings[localEnd - 1];
+            if (latest.Depth == targetDepth || latest.UriLength == 0)
+                return 0;
+            WriteDeclaration(destination, default, buffer.AsSpan(latest.ByteStart, latest.UriLength));
+            return 1;
+        }
+
+        if (ancestorEnd <= LinearInheritedThreshold && localEnd - ancestorEnd <= LinearInheritedThreshold)
+            return WriteInheritedDeclarationsLinear(destination, bindings, buffer, ancestorEnd, localEnd);
+
+        return WriteInheritedDeclarationsHashed(destination, bindings, buffer, ancestorEnd, localEnd);
+    }
+
+    private static int WriteInheritedDeclarationsLinear(
+        IBufferWriter<byte> destination,
+        Binding[] bindings,
+        byte[] buffer,
+        int ancestorEnd,
+        int localEnd)
+    {
+        StackBuffer32<int> pickedStorage = default;
+        StackBuffer32<int> seenStorage = default;
+        Span<int> picked = pickedStorage.AsSpan();
+        Span<int> seen = seenStorage.AsSpan();
+        int pickedCount = 0;
+        int seenCount = 0;
+        bool defaultResolved = false;
+
+        for (int local = ancestorEnd; local < localEnd; local++)
+        {
+            if (bindings[local].PrefixLength == 0)
+            {
+                defaultResolved = true;
+                break;
+            }
+        }
+
+        for (int i = ancestorEnd - 1; i >= 0; i--)
+        {
+            ref readonly Binding b = ref bindings[i];
+            if (b.PrefixLength == 0)
+            {
+                if (defaultResolved)
+                    continue;
+                defaultResolved = true;
+                if (b.UriLength > 0)
+                    picked[pickedCount++] = i;
+                continue;
+            }
+
+            ReadOnlySpan<byte> pfx = buffer.AsSpan(b.ByteStart, b.PrefixLength);
+            bool shadowed = false;
+            for (int local = ancestorEnd; local < localEnd; local++)
+            {
+                ref readonly Binding lb = ref bindings[local];
+                if (lb.PrefixLength == b.PrefixLength &&
+                    lb.PrefixHash == b.PrefixHash &&
+                    buffer.AsSpan(lb.ByteStart, lb.PrefixLength).SequenceEqual(pfx))
+                {
+                    shadowed = true;
+                    break;
+                }
+            }
+            if (shadowed)
+                continue;
+
+            for (int s = 0; s < seenCount; s++)
+            {
+                ref readonly Binding sb = ref bindings[seen[s]];
+                if (sb.PrefixLength == b.PrefixLength &&
+                    sb.PrefixHash == b.PrefixHash &&
+                    buffer.AsSpan(sb.ByteStart, sb.PrefixLength).SequenceEqual(pfx))
+                {
+                    shadowed = true;
+                    break;
+                }
+            }
+            if (shadowed)
+                continue;
+
+            seen[seenCount++] = i;
+            if (b.UriLength > 0)
+                picked[pickedCount++] = i;
+        }
+
+        for (int p = pickedCount - 1; p >= 0; p--)
+        {
+            ref readonly Binding b = ref bindings[picked[p]];
+            ReadOnlySpan<byte> pfx = b.PrefixLength == 0 ? default : buffer.AsSpan(b.ByteStart, b.PrefixLength);
+            ReadOnlySpan<byte> uri = b.UriLength == 0 ? default : buffer.AsSpan(b.ByteStart + b.PrefixLength, b.UriLength);
+            WriteDeclaration(destination, pfx, uri);
+        }
+
+        return pickedCount;
+    }
+
+    private int WriteInheritedDeclarationsHashed(
+        IBufferWriter<byte> destination,
+        Binding[] bindings,
+        byte[] buffer,
+        int ancestorEnd,
+        int localEnd)
+    {
+        int maxPrefixedEntries = Math.Min(localEnd, _prefixedBindingCount);
+        long minCapacity = Math.Max(64L, maxPrefixedEntries * 2L);
+        int tableSize = 64;
+        while (tableSize < minCapacity)
+            tableSize = checked(tableSize * 2);
+
+        int totalLength = checked(ancestorEnd + tableSize);
+        int[] rented = ArrayPool<int>.Shared.Rent(totalLength);
+        try
+        {
+            Span<int> picked = rented.AsSpan(0, ancestorEnd);
+            Span<int> buckets = rented.AsSpan(ancestorEnd, tableSize);
+            buckets.Clear();
+            int mask = tableSize - 1;
+            int pickedCount = 0;
+            bool defaultResolved = false;
+
+            // Phase 1: Seed local bindings at targetDepth (O(L)).
+            for (int local = ancestorEnd; local < localEnd; local++)
+            {
+                ref readonly Binding lb = ref bindings[local];
+                if (lb.PrefixLength == 0)
+                {
+                    defaultResolved = true;
+                    continue;
+                }
+
+                ReadOnlySpan<byte> lpfx = buffer.AsSpan(lb.ByteStart, lb.PrefixLength);
+                int slot = lb.PrefixHash & mask;
+                while (true)
+                {
+                    int entry = buckets[slot];
+                    if (entry == 0)
+                    {
+                        buckets[slot] = local + 1;
+                        break;
+                    }
+                    ref readonly Binding eb = ref bindings[entry - 1];
+                    if (eb.PrefixHash == lb.PrefixHash &&
+                        eb.PrefixLength == lb.PrefixLength &&
+                        buffer.AsSpan(eb.ByteStart, eb.PrefixLength).SequenceEqual(lpfx))
+                    {
+                        break;
+                    }
+                    slot = (slot + 1) & mask;
+                }
+            }
+
+            // Phase 2: Walk ancestor bindings innermost-to-outermost (O(A)).
+            for (int i = ancestorEnd - 1; i >= 0; i--)
+            {
+                ref readonly Binding b = ref bindings[i];
+                if (b.PrefixLength == 0)
+                {
+                    if (defaultResolved)
+                        continue;
+                    defaultResolved = true;
+                    if (b.UriLength > 0)
+                        picked[pickedCount++] = i;
+                    continue;
+                }
+
+                ReadOnlySpan<byte> pfx = buffer.AsSpan(b.ByteStart, b.PrefixLength);
+                int slot = b.PrefixHash & mask;
+                while (true)
+                {
+                    int entry = buckets[slot];
+                    if (entry == 0)
+                    {
+                        // Record in buckets BEFORE checking UriLength so XML 1.1 prefix undeclarations
+                        // (UriLength == 0) still shadow older ancestor bindings without being emitted.
+                        buckets[slot] = i + 1;
+                        if (b.UriLength > 0)
+                            picked[pickedCount++] = i;
+                        break;
+                    }
+                    ref readonly Binding eb = ref bindings[entry - 1];
+                    if (eb.PrefixHash == b.PrefixHash &&
+                        eb.PrefixLength == b.PrefixLength &&
+                        buffer.AsSpan(eb.ByteStart, eb.PrefixLength).SequenceEqual(pfx))
+                    {
+                        break;
+                    }
+                    slot = (slot + 1) & mask;
+                }
+            }
+
+            // Phase 3: Emit picked bindings in outermost-to-innermost declaration order.
+            for (int p = pickedCount - 1; p >= 0; p--)
+            {
+                ref readonly Binding b = ref bindings[picked[p]];
+                ReadOnlySpan<byte> pfx = b.PrefixLength == 0 ? default : buffer.AsSpan(b.ByteStart, b.PrefixLength);
+                ReadOnlySpan<byte> uri = b.UriLength == 0 ? default : buffer.AsSpan(b.ByteStart + b.PrefixLength, b.UriLength);
+                WriteDeclaration(destination, pfx, uri);
+            }
+
+            return pickedCount;
+        }
+        finally
+        {
+            ArrayPool<int>.Shared.Return(rented, clearArray: true);
+        }
+    }
+
     /// <summary>Resets per-element duplicate expanded-attribute tracking before checking attributes on a start tag.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void BeginAttributeCheck()
@@ -739,6 +1060,16 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         _attrBucketCapacity = 0;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int ComputeExpandedAttrHash(ReadOnlySpan<byte> namespaceUriUtf8, ReadOnlySpan<byte> localNameUtf8)
+    {
+        var hashBuilder = new HashCode();
+        hashBuilder.AddBytes(namespaceUriUtf8);
+        hashBuilder.Add((byte)0xFF);
+        hashBuilder.AddBytes(localNameUtf8);
+        return hashBuilder.ToHashCode();
+    }
+
     /// <summary>
     /// Records an expanded attribute name (<paramref name="namespaceUriUtf8"/>, <paramref name="localNameUtf8"/>)
     /// for the current start tag. Returns <see langword="false"/> if the expanded name was already added since
@@ -747,12 +1078,6 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     public bool TryAddExpandedAttribute(ReadOnlySpan<byte> namespaceUriUtf8, ReadOnlySpan<byte> localNameUtf8)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-
-        var hashBuilder = new HashCode();
-        hashBuilder.AddBytes(namespaceUriUtf8);
-        hashBuilder.Add((byte)0xFF);
-        hashBuilder.AddBytes(localNameUtf8);
-        int hash = hashBuilder.ToHashCode();
 
         int count = _attrCount;
         if (count <= LinearAttrThreshold)
@@ -764,24 +1089,24 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
                 for (int i = 0; i < count; i++)
                 {
                     ref readonly ExpandedAttr existing = ref attrs[i];
-                    if (existing.Hash == hash &&
+                    if (existing.LocalLength == localNameUtf8.Length &&
                         existing.NsLength == namespaceUriUtf8.Length &&
-                        existing.LocalLength == localNameUtf8.Length &&
-                        bytes.AsSpan(existing.NsOffset, existing.NsLength).SequenceEqual(namespaceUriUtf8) &&
-                        bytes.AsSpan(existing.LocalOffset, existing.LocalLength).SequenceEqual(localNameUtf8))
+                        bytes.AsSpan(existing.LocalOffset, existing.LocalLength).SequenceEqual(localNameUtf8) &&
+                        bytes.AsSpan(existing.NsOffset, existing.NsLength).SequenceEqual(namespaceUriUtf8))
                     {
                         return false;
                     }
                 }
             }
 
-            AppendExpandedAttribute(namespaceUriUtf8, localNameUtf8, hash);
+            AppendExpandedAttribute(namespaceUriUtf8, localNameUtf8, hash: 0);
             if (_attrCount > LinearAttrThreshold)
-                BuildAttributeBuckets(_attrCount);
+                BuildAttributeBuckets(_attrCount, computeHashes: true);
             return true;
         }
 
         // Open-addressed hash table path for wide tags (> 32 attributes).
+        int hash = ComputeExpandedAttrHash(namespaceUriUtf8, localNameUtf8);
         EnsureAttrBucketCapacity(_attrCount + 1);
         int[] buckets = _attrBuckets!;
         int mask = _attrBucketCapacity - 1;
@@ -895,36 +1220,18 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         if (_disposed) return;
         _disposed = true;
 
-        if (_byteBuffer is not null)
-        {
-            ZeroingArrayPool.Return(_byteBuffer);
-            _byteBuffer = null;
-        }
-        if (_bindings is not null)
-        {
-            ArrayPool<Binding>.Shared.Return(_bindings, clearArray: true);
-            _bindings = null;
-        }
-        if (_prefixBuckets is not null)
-        {
-            ArrayPool<int>.Shared.Return(_prefixBuckets, clearArray: true);
-            _prefixBuckets = null;
-        }
-        if (_attrBytes is not null)
-        {
-            ZeroingArrayPool.Return(_attrBytes);
-            _attrBytes = null;
-        }
-        if (_attrs is not null)
-        {
-            ArrayPool<ExpandedAttr>.Shared.Return(_attrs, clearArray: true);
-            _attrs = null;
-        }
-        if (_attrBuckets is not null)
-        {
-            ArrayPool<int>.Shared.Return(_attrBuckets, clearArray: true);
-            _attrBuckets = null;
-        }
+        byte[]? byteBuffer = _byteBuffer;
+        _byteBuffer = null;
+        Binding[]? bindings = _bindings;
+        _bindings = null;
+        int[]? prefixBuckets = _prefixBuckets;
+        _prefixBuckets = null;
+        byte[]? attrBytes = _attrBytes;
+        _attrBytes = null;
+        ExpandedAttr[]? attrs = _attrs;
+        _attrs = null;
+        int[]? attrBuckets = _attrBuckets;
+        _attrBuckets = null;
 
         _depth = 0;
         _bindingCount = 0;
@@ -935,6 +1242,28 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         _attrCount = 0;
         _attrBytesUsed = 0;
         _attrBucketCapacity = 0;
+
+        try { if (byteBuffer is not null) ZeroingArrayPool.Return(byteBuffer); }
+        finally
+        {
+            try { if (bindings is not null) ArrayPool<Binding>.Shared.Return(bindings, clearArray: true); }
+            finally
+            {
+                try { if (prefixBuckets is not null) ArrayPool<int>.Shared.Return(prefixBuckets, clearArray: true); }
+                finally
+                {
+                    try { if (attrBytes is not null) ZeroingArrayPool.Return(attrBytes); }
+                    finally
+                    {
+                        try { if (attrs is not null) ArrayPool<ExpandedAttr>.Shared.Return(attrs, clearArray: true); }
+                        finally
+                        {
+                            if (attrBuckets is not null) ArrayPool<int>.Shared.Return(attrBuckets, clearArray: true);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -962,12 +1291,17 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
 
         int nextLen = _byteBuffer is null ? Math.Max(InitialByteCapacity, required) : Math.Max(_byteBuffer.Length * 2, required);
         byte[] next = ArrayPool<byte>.Shared.Rent(nextLen);
-        if (_byteBuffer is not null)
+        byte[]? old = _byteBuffer;
+        if (old is not null)
         {
-            _byteBuffer.AsSpan(0, _bytesUsed).CopyTo(next);
-            ZeroingArrayPool.Return(_byteBuffer);
+            old.AsSpan(0, _bytesUsed).CopyTo(next);
+            _byteBuffer = next;
+            ZeroingArrayPool.Return(old);
         }
-        _byteBuffer = next;
+        else
+        {
+            _byteBuffer = next;
+        }
     }
 
     private void EnsureBindingCapacity(int required)
@@ -977,12 +1311,17 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
 
         int nextLen = _bindings is null ? Math.Max(InitialBindingCapacity, required) : Math.Max(_bindings.Length * 2, required);
         Binding[] next = ArrayPool<Binding>.Shared.Rent(nextLen);
-        if (_bindings is not null)
+        Binding[]? old = _bindings;
+        if (old is not null)
         {
-            _bindings.AsSpan(0, _bindingCount).CopyTo(next);
-            ArrayPool<Binding>.Shared.Return(_bindings, clearArray: true);
+            old.AsSpan(0, _bindingCount).CopyTo(next);
+            _bindings = next;
+            ArrayPool<Binding>.Shared.Return(old, clearArray: true);
         }
-        _bindings = next;
+        else
+        {
+            _bindings = next;
+        }
     }
 
     private void RebuildPrefixBuckets(int minEntries)
@@ -995,9 +1334,10 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         if (_prefixBuckets is null || _prefixBuckets.Length < targetSize)
         {
             int[] next = ArrayPool<int>.Shared.Rent(targetSize);
-            if (_prefixBuckets is not null)
-                ArrayPool<int>.Shared.Return(_prefixBuckets, clearArray: true);
+            int[]? old = _prefixBuckets;
             _prefixBuckets = next;
+            if (old is not null)
+                ArrayPool<int>.Shared.Return(old, clearArray: true);
         }
 
         _prefixBucketCapacity = targetSize;
@@ -1027,12 +1367,17 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         {
             int nextLen = _attrBytes is null ? Math.Max(InitialByteCapacity, reqBytes) : Math.Max(_attrBytes.Length * 2, reqBytes);
             byte[] next = ArrayPool<byte>.Shared.Rent(nextLen);
-            if (_attrBytes is not null)
+            byte[]? old = _attrBytes;
+            if (old is not null)
             {
-                _attrBytes.AsSpan(0, _attrBytesUsed).CopyTo(next);
-                ZeroingArrayPool.Return(_attrBytes);
+                old.AsSpan(0, _attrBytesUsed).CopyTo(next);
+                _attrBytes = next;
+                ZeroingArrayPool.Return(old);
             }
-            _attrBytes = next;
+            else
+            {
+                _attrBytes = next;
+            }
         }
 
         int reqAttrs = _attrCount + 1;
@@ -1040,12 +1385,17 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         {
             int nextLen = _attrs is null ? Math.Max(InitialAttrCapacity, reqAttrs) : Math.Max(_attrs.Length * 2, reqAttrs);
             ExpandedAttr[] next = ArrayPool<ExpandedAttr>.Shared.Rent(nextLen);
-            if (_attrs is not null)
+            ExpandedAttr[]? old = _attrs;
+            if (old is not null)
             {
-                _attrs.AsSpan(0, _attrCount).CopyTo(next);
-                ArrayPool<ExpandedAttr>.Shared.Return(_attrs, clearArray: true);
+                old.AsSpan(0, _attrCount).CopyTo(next);
+                _attrs = next;
+                ArrayPool<ExpandedAttr>.Shared.Return(old, clearArray: true);
             }
-            _attrs = next;
+            else
+            {
+                _attrs = next;
+            }
         }
 
         int nsOff = _attrBytesUsed;
@@ -1061,7 +1411,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         return idx;
     }
 
-    private void BuildAttributeBuckets(int minEntries)
+    private void BuildAttributeBuckets(int minEntries, bool computeHashes)
     {
         long minCapacity = minEntries * 2L;
         int targetSize = 128;
@@ -1071,9 +1421,10 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         if (_attrBuckets is null || _attrBuckets.Length < targetSize)
         {
             int[] next = ArrayPool<int>.Shared.Rent(targetSize);
-            if (_attrBuckets is not null)
-                ArrayPool<int>.Shared.Return(_attrBuckets, clearArray: true);
+            int[]? old = _attrBuckets;
             _attrBuckets = next;
+            if (old is not null)
+                ArrayPool<int>.Shared.Return(old, clearArray: true);
         }
 
         _attrBucketCapacity = targetSize;
@@ -1081,9 +1432,23 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
 
         int mask = targetSize - 1;
         ExpandedAttr[] attrs = _attrs!;
+        byte[]? bytes = computeHashes ? _attrBytes : null;
         for (int i = 0; i < _attrCount; i++)
         {
-            int slot = attrs[i].Hash & mask;
+            int hash;
+            if (computeHashes)
+            {
+                ref ExpandedAttr a = ref attrs[i];
+                hash = ComputeExpandedAttrHash(
+                    bytes!.AsSpan(a.NsOffset, a.NsLength),
+                    bytes!.AsSpan(a.LocalOffset, a.LocalLength));
+                a = new ExpandedAttr(a.NsOffset, a.NsLength, a.LocalOffset, a.LocalLength, hash);
+            }
+            else
+            {
+                hash = attrs[i].Hash;
+            }
+            int slot = hash & mask;
             while (_attrBuckets[slot] != 0)
                 slot = (slot + 1) & mask;
             _attrBuckets[slot] = i + 1;
@@ -1094,6 +1459,6 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     {
         if (_attrBuckets is not null && requiredEntries * 2L <= _attrBucketCapacity)
             return;
-        BuildAttributeBuckets(requiredEntries);
+        BuildAttributeBuckets(requiredEntries, computeHashes: false);
     }
 }

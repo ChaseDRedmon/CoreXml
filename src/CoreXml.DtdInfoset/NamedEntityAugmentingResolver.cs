@@ -22,9 +22,9 @@ internal sealed class NamedEntityAugmentingResolver(
     private static readonly Encoding s_strictUtf8NoBom = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8);
     private static readonly Encoding s_strictUtf16LeNoBom = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf16LittleEndian);
     private static readonly Encoding s_strictUtf16BeNoBom = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf16BigEndian);
-    private static readonly UTF32Encoding s_strictUtf32LeNoBom = new(bigEndian: false, byteOrderMark: false, throwOnInvalidCharacters: true);
-    private static readonly UTF32Encoding s_strictUtf32BeNoBom = new(bigEndian: true, byteOrderMark: false, throwOnInvalidCharacters: true);
-    private static readonly Encoding s_strictAscii = Encoding.GetEncoding(20127, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+    private static readonly Encoding s_strictUtf32LeNoBom = XmlEncoding.ResolveXmlEncoding("utf-32le")!;
+    private static readonly Encoding s_strictUtf32BeNoBom = XmlEncoding.ResolveXmlEncoding("utf-32be")!;
+    private static readonly Encoding s_strictAscii = XmlEncoding.ResolveXmlEncoding("us-ascii")!;
 
     // Per-instance unguessable NCName suffixes prevent internal-subset shadowing / hijacking.
     private readonly string _wrappedPeName = "__stx_orig_" + Guid.NewGuid().ToString("N");
@@ -228,42 +228,22 @@ internal sealed class NamedEntityAugmentingResolver(
         string trailerText = "\n" + table.ExternalSubsetText;
 
         // EBCDIC "<?xml" signature (0x4C 0x6F 0xA7 0x94): fail loudly instead of silently dropping entities.
-        if (headerBytes.Length >= 4 &&
-            headerBytes[0] == 0x4C && headerBytes[1] == 0x6F && headerBytes[2] == 0xA7 && headerBytes[3] == 0x94)
+        if (XmlEncoding.IsEbcdicXmlDeclaration(headerBytes))
         {
             throw new XmlProcessingException("DtdNamedEntityTable cannot be combined with an EBCDIC external DTD subset.");
         }
 
-        // UTF-32BE BOM or "<"
-        if (headerBytes.Length >= 4 &&
-            ((headerBytes[0] == 0x00 && headerBytes[1] == 0x00 && headerBytes[2] == 0xFE && headerBytes[3] == 0xFF) ||
-             (headerBytes[0] == 0x00 && headerBytes[1] == 0x00 && headerBytes[2] == 0x00 && headerBytes[3] == 0x3C)))
+        XmlDetectedEncoding detected = XmlEncoding.DetectEncoding(headerBytes);
+        switch (detected)
         {
-            return GetStrictBytes(s_strictUtf32BeNoBom, trailerText);
-        }
-
-        // UTF-32LE BOM or "<"
-        if (headerBytes.Length >= 4 &&
-            ((headerBytes[0] == 0xFF && headerBytes[1] == 0xFE && headerBytes[2] == 0x00 && headerBytes[3] == 0x00) ||
-             (headerBytes[0] == 0x3C && headerBytes[1] == 0x00 && headerBytes[2] == 0x00 && headerBytes[3] == 0x00)))
-        {
-            return GetStrictBytes(s_strictUtf32LeNoBom, trailerText);
-        }
-
-        // UTF-16BE BOM or "<"
-        if (headerBytes.Length >= 2 &&
-            ((headerBytes[0] == 0xFE && headerBytes[1] == 0xFF) ||
-             (headerBytes[0] == 0x00 && headerBytes[1] == 0x3C)))
-        {
-            return GetStrictBytes(s_strictUtf16BeNoBom, trailerText);
-        }
-
-        // UTF-16LE BOM or "<"
-        if (headerBytes.Length >= 2 &&
-            ((headerBytes[0] == 0xFF && headerBytes[1] == 0xFE) ||
-             (headerBytes[0] == 0x3C && headerBytes[1] == 0x00)))
-        {
-            return GetStrictBytes(s_strictUtf16LeNoBom, trailerText);
+            case XmlDetectedEncoding.Utf32BigEndian or XmlDetectedEncoding.Utf32BigEndianWithBom:
+                return GetStrictBytes(s_strictUtf32BeNoBom, trailerText);
+            case XmlDetectedEncoding.Utf32LittleEndian or XmlDetectedEncoding.Utf32LittleEndianWithBom:
+                return GetStrictBytes(s_strictUtf32LeNoBom, trailerText);
+            case XmlDetectedEncoding.Utf16BigEndian or XmlDetectedEncoding.Utf16BigEndianWithBom:
+                return GetStrictBytes(s_strictUtf16BeNoBom, trailerText);
+            case XmlDetectedEncoding.Utf16LittleEndian or XmlDetectedEncoding.Utf16LittleEndianWithBom:
+                return GetStrictBytes(s_strictUtf16LeNoBom, trailerText);
         }
 
         // ASCII-compatible stream (UTF-8 / US-ASCII / ISO-8859-1 / Windows-1252).
@@ -290,36 +270,31 @@ internal sealed class NamedEntityAugmentingResolver(
 
     private static bool HasNonUtf8TextDeclEncoding(ReadOnlySpan<byte> header)
     {
-        ReadOnlySpan<byte> data = header;
-        if (data.Length >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF)
+        if (XmlEncoding.DetectEncoding(header) == XmlDetectedEncoding.Utf8WithBom)
         {
             return false;
         }
 
-        if (data.Length < 6 ||
-            !(data[0] == (byte)'<' && data[1] == (byte)'?' && data[2] == (byte)'x' &&
-              data[3] == (byte)'m' && data[4] == (byte)'l' && data[5] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'))
+        if (header.Length < 6 ||
+            !header.StartsWith("<?xml"u8) ||
+            header[5] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'))
         {
             return false;
         }
 
-        int end = data.IndexOf("?>"u8);
+        int end = header.IndexOf("?>"u8);
         if (end < 0)
         {
             return true;
         }
 
-        string decl;
-        try
+        if (!Ascii.IsValid(header[..end]))
         {
-            decl = s_strictAscii.GetString(data[..end]);
-        }
-        catch (DecoderFallbackException ex)
-        {
-            throw new FormatException("Invalid non-ASCII byte sequence in external DTD text declaration.", ex);
+            throw new FormatException("Invalid non-ASCII byte sequence in external DTD text declaration.");
         }
 
-        return !decl.Contains("utf-8", StringComparison.OrdinalIgnoreCase);
+        return !XmlEncoding.TryExtractXmlDeclarationEncoding(header[..(end + 2)], out ReadOnlySpan<byte> declared) ||
+               !Ascii.EqualsIgnoreCase(declared, "utf-8"u8);
     }
 
     private sealed class TrailerAppendingStream : Stream
@@ -384,22 +359,26 @@ internal sealed class NamedEntityAugmentingResolver(
             if (_sniffer is null)
             {
                 int headerCap = _table.IsAsciiOnly ? 4 : 256;
-                _sniffer = new byte[headerCap];
+                byte[] sniffer = new byte[headerCap];
                 int filled = 0;
-                while (filled < _sniffer.Length)
+                bool eof = false;
+                while (filled < sniffer.Length)
                 {
-                    int r = _inner.Read(_sniffer, filled, _sniffer.Length - filled);
+                    int r = _inner.Read(sniffer, filled, sniffer.Length - filled);
                     if (r == 0)
                     {
-                        _innerEof = true;
+                        eof = true;
                         break;
                     }
 
                     filled += r;
                 }
 
+                byte[] trailer = EncodeTrailer(sniffer.AsSpan(0, filled), _table, _neRefPeName);
+                _sniffer = sniffer;
                 _snifferLength = filled;
-                _trailer = EncodeTrailer(_sniffer.AsSpan(0, _snifferLength), _table, _neRefPeName);
+                _innerEof = eof;
+                _trailer = trailer;
             }
 
             if (_snifferOffset < _snifferLength)
@@ -429,6 +408,7 @@ internal sealed class NamedEntityAugmentingResolver(
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (buffer.IsEmpty)
             {
                 return 0;
@@ -442,22 +422,26 @@ internal sealed class NamedEntityAugmentingResolver(
             if (_sniffer is null)
             {
                 int headerCap = _table.IsAsciiOnly ? 4 : 256;
-                _sniffer = new byte[headerCap];
+                byte[] sniffer = new byte[headerCap];
                 int filled = 0;
-                while (filled < _sniffer.Length)
+                bool eof = false;
+                while (filled < sniffer.Length)
                 {
-                    int r = await _inner.ReadAsync(_sniffer.AsMemory(filled, _sniffer.Length - filled), cancellationToken).ConfigureAwait(false);
+                    int r = await _inner.ReadAsync(sniffer.AsMemory(filled, sniffer.Length - filled), cancellationToken).ConfigureAwait(false);
                     if (r == 0)
                     {
-                        _innerEof = true;
+                        eof = true;
                         break;
                     }
 
                     filled += r;
                 }
 
+                byte[] trailer = EncodeTrailer(sniffer.AsSpan(0, filled), _table, _neRefPeName);
+                _sniffer = sniffer;
                 _snifferLength = filled;
-                _trailer = EncodeTrailer(_sniffer.AsSpan(0, _snifferLength), _table, _neRefPeName);
+                _innerEof = eof;
+                _trailer = trailer;
             }
 
             if (_snifferOffset < _snifferLength)

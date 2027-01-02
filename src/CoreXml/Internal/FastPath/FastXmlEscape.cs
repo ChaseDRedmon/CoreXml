@@ -14,7 +14,17 @@ namespace CoreXml.Internal;
 public static class FastXmlEscape
 {
     // kind: 0 = copy as-is; 1-4 always escape (&amp; &lt; &gt; &#xD;); 5-7 attribute position only (&quot; &#xA; &#x9;).
-    private static readonly byte[] Kind = CreateKind();
+    private static ReadOnlySpan<byte> Kind =>
+    [
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 6, 0, 0, 4, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 5, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 3, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    ];
     private static readonly string?[] Sequences = [null, "&amp;", "&lt;", "&gt;", "&#xD;", "&quot;", "&#xA;", "&#x9;"];
 
     /// <summary>Appends value to sb escaping XML text content: '&amp;', '&lt;', '&gt;' and CR become entities.</summary>
@@ -385,12 +395,4 @@ public static class FastXmlEscape
 
     /// <summary>The entity for a nonzero escape kind.</summary>
     internal static string? SequenceFor(byte kind) => Sequences[kind];
-
-    private static byte[] CreateKind()
-    {
-        var kind = new byte[128];
-        kind['&'] = 1; kind['<'] = 2; kind['>'] = 3; kind['\r'] = 4;
-        kind['"'] = 5; kind['\n'] = 6; kind['\t'] = 7;
-        return kind;
-    }
 }

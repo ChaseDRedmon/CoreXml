@@ -374,7 +374,7 @@ public sealed partial class XmlSerializerGenerator
                     for (int i = 0; i < plan.Members.Length; i++)
                     {
                         DcFastEnumMember mem = plan.Members[i];
-                        if (!mem.IsPrimaryName || mem.WireName.Length == 0 || mem.WireName.Any(char.IsWhiteSpace))
+                        if (!mem.IsPrimaryName || mem.WireName.Length == 0 || HasWhiteSpace(mem.WireName))
                             continue;
                         w.WriteLine($"case {Literal(mem.WireName)}: __bits |= {mem.RawBits.ToString(CultureInfo.InvariantCulture)}UL; break;");
                     }
@@ -384,6 +384,16 @@ public sealed partial class XmlSerializerGenerator
             w.WriteLine($"__v = {FormatDcEnumFromUInt64Expr(full, plan.UnderlyingSpecialType, "__bits")};");
             w.WriteReturn("true");
         }
+    }
+
+    private static bool HasWhiteSpace(string value)
+    {
+        for (int i = 0; i < value.Length; i++)
+        {
+            if (char.IsWhiteSpace(value[i]))
+                return true;
+        }
+        return false;
     }
 
     private static List<int> ComputeDcTypedFastPathStructIndices(
@@ -517,8 +527,26 @@ public sealed partial class XmlSerializerGenerator
         // Shared converter-compatibility guard: validates Options.Converters contains only known built-in
         // DataContract converters and reports whether DataContract DateTimeOffset, exact generated enum,
         // and exact generated dictionary converters are active so custom Options without them never diverge.
+        w.WriteLine("private int __xmlDcConvCache;");
+        using (w.Method("private int __xmlDcResolveConvCache()"))
+        {
+            w.WriteLine("var __opts = Options;");
+            w.WriteLine("bool __safe = __xmlDcAreConvertersSafe(__opts.Converters, out bool __dto, out bool __enums, out bool __dicts);");
+            w.WriteLine("int __state = 1 | (__safe ? 2 : 0) | (__dto ? 4 : 0) | (__enums ? 8 : 0) | (__dicts ? 16 : 0);");
+            w.WriteLine("if (__opts.IsReadOnly) global::System.Threading.Volatile.Write(ref __xmlDcConvCache, __state);");
+            w.WriteReturn("__state");
+        }
+
         using (w.Method("private static bool __xmlDcAreConvertersSafe(global::System.Collections.Generic.IList<global::CoreXml.Serialization.XmlConverter> converters, out bool __hasDcDto, out bool __hasDcEnums, out bool __hasDcDicts)"))
         {
+            w.WriteLine("int __count = converters.Count;");
+            using (w.If("__count == 0"))
+            {
+                w.WriteLine("__hasDcDto = false;");
+                w.WriteLine($"__hasDcEnums = {(allUsedEnumIndices.Count == 0 ? "true" : "false")};");
+                w.WriteLine($"__hasDcDicts = {(allUsedDictIndices.Count == 0 ? "true" : "false")};");
+                w.WriteReturn("true");
+            }
             w.WriteLine("bool __sawDto = false;");
             w.WriteLine("bool __sawNullDto = false;");
             foreach (int eIdx in allUsedEnumIndices)
@@ -529,7 +557,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 w.WriteLine($"bool __sawD{dIdx} = false;");
             }
-            using (w.For("int __i = 0; __i < converters.Count; __i++"))
+            using (w.For("int __i = 0; __i < __count; __i++"))
             {
                 w.WriteLine("var __c = converters[__i];");
                 w.WriteLine("if (object.ReferenceEquals(__c, global::CoreXml.Serialization.DataContractDateTimeOffsetConverter.Instance)) { __sawDto = true; continue; }");
@@ -628,13 +656,13 @@ public sealed partial class XmlSerializerGenerator
                 string full = plans[idx].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 bool inWrite = writeSet.Contains(idx);
                 bool inRead = readSet.Contains(idx);
-                EmitDcTypedFastPathImpl(w, full, idx, isNullable: false, inWrite, inRead);
-                EmitDcTypedFastPathImpl(w, full, idx, isNullable: true, inWrite, inRead);
+                EmitDcTypedFastPathImpl(w, coreAssembly, full, idx, isNullable: false, inWrite, inRead);
+                EmitDcTypedFastPathImpl(w, coreAssembly, full, idx, isNullable: true, inWrite, inRead);
             }
         }
     }
 
-    private static void EmitDcTypedFastPathImpl(SourceWriter w, string full, int modelIdx, bool isNullable, bool inWrite, bool inRead)
+    private static void EmitDcTypedFastPathImpl(SourceWriter w, IAssemblySymbol coreAssembly, string full, int modelIdx, bool isNullable, bool inWrite, bool inRead)
     {
         string targetType = isNullable ? full + "?" : full;
         string iface = "global::CoreXml.Internal.IXmlTypedFastPath<" + targetType + ">";
@@ -650,7 +678,7 @@ public sealed partial class XmlSerializerGenerator
             using (w.Method($"bool {iface}.TrySerialize(in {targetType} value, out byte[]? bytes)"))
             {
                 w.WriteLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
-                w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
+                w.WriteLine($"var sb = {FastUtf8BufferZeroCtorExpr(coreAssembly, "__init.AsSpan()")};");
                 using (w.Try())
                 {
                     w.WriteLine($"if (!{writeCoreMethod}(in value, ref sb)) {{ bytes = null; return false; }}");
@@ -664,7 +692,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 w.WriteThrowIfNull("destination");
                 w.WriteLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
-                w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
+                w.WriteLine($"var sb = {FastUtf8BufferZeroCtorExpr(coreAssembly, "__init.AsSpan()")};");
                 using (w.Try())
                 {
                     w.WriteIf($"!{writeCoreMethod}(in value, ref sb)", "return false;");
@@ -678,7 +706,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 w.WriteThrowIfNull("destination");
                 w.WriteLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
-                w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
+                w.WriteLine($"var sb = {FastUtf8BufferZeroCtorExpr(coreAssembly, "__init.AsSpan()")};");
                 using (w.Try())
                 {
                     w.WriteIf($"!{writeCoreMethod}(in value, ref sb)", "return false;");
@@ -691,7 +719,7 @@ public sealed partial class XmlSerializerGenerator
             using (w.Method($"bool {iface}.TrySerializeToString(in {targetType} value, out string? xml)"))
             {
                 w.WriteLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
-                w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
+                w.WriteLine($"var sb = {FastUtf8BufferZeroCtorExpr(coreAssembly, "__init.AsSpan()")};");
                 using (w.Try())
                 {
                     w.WriteLine($"if (!{writeCoreMethod}(in value, ref sb)) {{ xml = null; return false; }}");
@@ -992,7 +1020,7 @@ public sealed partial class XmlSerializerGenerator
         return concreteDerived;
     }
 
-    private static bool IsDcBaseModelEligible(
+    private static string? GetDcBaseModelIneligibilityReason(
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
         DcModelPlan plan,
@@ -1001,35 +1029,36 @@ public sealed partial class XmlSerializerGenerator
         bool hasConcreteDerived = false)
     {
         if (requests.TryGetValue(plan.Type, out int mode) && mode != 0)
-            return false;
+            return "GenerationMode is Metadata";
         bool isPolyEligible = allowPolymorphic && hasConcreteDerived;
         if (isPolyEligible)
         {
             if (plan.Type.TypeKind is not (TypeKind.Class or TypeKind.Interface))
-                return false;
+                return "polymorphic DataContract base is not a class or interface";
         }
         else if (plan.Type.TypeKind != TypeKind.Class &&
             (plan.Type.TypeKind != TypeKind.Struct || plan.Type.IsRefLikeType || IsScalar(coreAssembly, plan.Type) || IsExcludedBclStruct(module, plan.Type)))
         {
-            return false;
+            return "DataContract model is not a supported class or struct";
         }
-        if ((!isPolyEligible && (plan.Type.IsAbstract || plan.DerivedTypes.Count != 0)) ||
-            plan.IsReference ||
-            plan.ImplementsExtensibleData ||
-            plan.OnSerializing.Count != 0 ||
-            plan.OnSerialized.Count != 0 ||
-            plan.OnDeserializing.Count != 0 ||
-            plan.OnDeserialized.Count != 0 ||
-            IsUnsupportedFastNamespace(plan.NamespaceUri))
-            return false;
+        if (!isPolyEligible && (plan.Type.IsAbstract || plan.DerivedTypes.Count != 0))
+            return "DataContract type is polymorphic or abstract without fast-path derived plans";
+        if (plan.IsReference)
+            return "DataContract(IsReference = true) disables Tier-1 fast paths";
+        if (plan.ImplementsExtensibleData)
+            return "implements IExtensibleDataObject";
+        if (plan.OnSerializing.Count != 0 || plan.OnSerialized.Count != 0 || plan.OnDeserializing.Count != 0 || plan.OnDeserialized.Count != 0)
+            return "declares DataContract serialization lifecycle callbacks";
+        if (IsUnsupportedFastNamespace(plan.NamespaceUri))
+            return "DataContract has an unsupported namespace";
 
         foreach (INamedTypeSymbol iface in plan.Type.AllInterfaces)
         {
             if (iface.SpecialType == SpecialType.System_Collections_IEnumerable)
-                return false;
+                return "implements IEnumerable";
             if (iface.IsGenericType &&
                 string.Equals(iface.OriginalDefinition.ToDisplayString(), "System.Collections.Generic.IAsyncEnumerable<T>", StringComparison.Ordinal))
-                return false;
+                return "implements IAsyncEnumerable<T>";
         }
 
         if (!IsAbstractOrInterface(plan.Type) && plan.Members.Count > 1)
@@ -1038,10 +1067,164 @@ public sealed partial class XmlSerializerGenerator
             foreach (DcMemberPlan member in plan.Members)
             {
                 if (!seenNames.Add((member.WireName, member.NamespaceUri)))
-                    return false;
+                    return $"duplicate DataMember wire name '{member.WireName}'";
             }
         }
-        return true;
+        return null;
+    }
+
+    private static bool IsDcBaseModelEligible(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        DcModelPlan plan,
+        Dictionary<INamedTypeSymbol, int> requests,
+        bool allowPolymorphic = false,
+        bool hasConcreteDerived = false) =>
+        GetDcBaseModelIneligibilityReason(coreAssembly, module, plan, requests, allowPolymorphic, hasConcreteDerived) is null;
+
+    private static void ReportDcTier1FastPathBailouts(
+        Compilation compilation,
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        INamedTypeSymbol contextType,
+        List<DcModelPlan> plans,
+        Dictionary<INamedTypeSymbol, int> planByType,
+        AttributeData[] registrations,
+        Dictionary<INamedTypeSymbol, int> userRequests,
+        Dictionary<INamedTypeSymbol, int> fastPathRequests,
+        Dictionary<INamedTypeSymbol, string>? genericExclusionReasons,
+        List<INamedTypeSymbol> enums,
+        bool preserveAllRefs,
+        bool contextMetadataOnly,
+        DiagnosticBag diagnostics,
+        CancellationToken cancellationToken)
+    {
+        if (contextMetadataOnly || plans.Count == 0)
+            return;
+
+        var reported = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        if (preserveAllRefs)
+        {
+            for (int i = 0; i < registrations.Length; i++)
+            {
+                if (registrations[i].ConstructorArguments.FirstOrDefault().Value is not ITypeSymbol rawReg)
+                    continue;
+                if (NormalizeTupleType(compilation, rawReg) is not INamedTypeSymbol model)
+                    continue;
+                if (!reported.Add(model) || (userRequests.TryGetValue(model, out int mode) && mode != 0))
+                    continue;
+                if (!planByType.ContainsKey(model))
+                    continue;
+                Location? loc = registrations[i].ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation()
+                    ?? contextType.Locations.FirstOrDefault();
+                diagnostics.Report(
+                    Tier1FastPathBailout,
+                    loc,
+                    model.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+                    "read & write: PreserveObjectReferences = true disables Tier-1 fast paths");
+            }
+            return;
+        }
+
+        bool providerShadowed = module.ContainingAssembly.GetTypeByMetadataName("System.Globalization.CultureInfo") is not null;
+        bool extendedWriteScalars = CanEmitExtendedWriteScalars(coreAssembly);
+        bool fastBase64 = CanEmitFastBase64Write(coreAssembly);
+        bool canResolveTag = CanEmitResolveElementTag(coreAssembly);
+        bool canDcDto = CoreAssemblyCache.Get(coreAssembly).CanEmitDataContractDateTimeOffset;
+        var dcEnumPlans = new Dictionary<INamedTypeSymbol, DcFastEnumPlan>(SymbolEqualityComparer.Default);
+        for (int e = 0; e < enums.Count; e++)
+        {
+            if (TryAnalyzeDcFastEnum(coreAssembly, enums[e], e, out DcFastEnumPlan? enumPlan) && enumPlan is not null)
+                dcEnumPlans[enums[e]] = enumPlan;
+        }
+
+        HashSet<int> fastWriteSet = providerShadowed
+            ? []
+            : [.. ComputeDcFastWritePlans(coreAssembly, module, plans, planByType, fastPathRequests, extendedWriteScalars, fastBase64, canDcDto, dcEnumPlans, out _, out _)];
+        HashSet<int> fastReadSet = canResolveTag
+            ? [.. ComputeDcFastReadPlans(coreAssembly, module, plans, planByType, fastPathRequests, canDcDto, dcEnumPlans, out _)]
+            : [];
+
+        bool allowPolyWrite = CoreAssemblyCache.Get(coreAssembly).CanEmitPolymorphicFastWrite;
+        bool allowPolyRead = CoreAssemblyCache.Get(coreAssembly).CanEmitPolymorphicFastRead;
+
+        string DescribeDcReason(int idx, bool isWrite)
+        {
+            if (isWrite && providerShadowed)
+                return "assembly defines System.Globalization.CultureInfo, shadowing the culture provider required by fast writers";
+            if (!isWrite && !canResolveTag)
+                return "target CoreXml runtime does not support fast-read tag resolution";
+            DcModelPlan plan = plans[idx];
+            if (genericExclusionReasons is not null && genericExclusionReasons.TryGetValue(plan.Type, out string? genericReason))
+                return genericReason;
+            bool allowPoly = isWrite ? allowPolyWrite : allowPolyRead;
+            var derived = allowPoly ? GetDcConcreteDerived(plan, plans, planByType) : [];
+            if (GetDcBaseModelIneligibilityReason(coreAssembly, module, plan, userRequests, allowPoly, derived.Count > 0) is { } baseReason)
+                return baseReason;
+            if (!IsAbstractOrInterface(plan.Type))
+            {
+                foreach (DcMemberPlan member in plan.Members)
+                {
+                    if (!isWrite && !member.HasSetter)
+                        return $"member '{member.Symbol.Name}' has no setter";
+                    if (IsUnsupportedFastNamespace(member.NamespaceUri) ||
+                        (member.CollectionItemNamespace is { } ins && IsUnsupportedFastNamespace(ins)))
+                        return $"member '{member.Symbol.Name}' has an unsupported namespace";
+                    bool typeOk = isWrite
+                        ? IsDcWriteTypeCandidate(coreAssembly, member.MemberType, member.CollectionItemName is not null, planByType, extendedWriteScalars, fastBase64, canDcDto, dcEnumPlans)
+                        : IsDcReadTypeCandidate(coreAssembly, member.MemberType, member.CollectionItemName is not null, planByType, canDcDto, dcEnumPlans);
+                    if (!typeOk)
+                        return $"member '{member.Symbol.Name}' type '{member.MemberType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}' is unsupported on DataContract Tier-1 fast path";
+                }
+            }
+            var eligibleSet = isWrite ? fastWriteSet : fastReadSet;
+            foreach (var (_, dIdx) in derived)
+            {
+                if (!eligibleSet.Contains(dIdx))
+                    return $"references ineligible derived type '{plans[dIdx].Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'";
+            }
+            if (!IsAbstractOrInterface(plan.Type))
+            {
+                foreach (DcMemberPlan member in plan.Members)
+                {
+                    bool hasRef = isWrite
+                        ? TryGetDcWriteReferencedModel(member.MemberType, member.CollectionItemName is not null, planByType, out int refIdx)
+                        : TryGetDcReadReferencedModel(member.MemberType, planByType, out refIdx);
+                    if (hasRef && !eligibleSet.Contains(refIdx))
+                    {
+                        return $"references ineligible type '{plans[refIdx].Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'";
+                    }
+                }
+            }
+            return isWrite
+                ? "DataContract graph has a non-polymorphic cycle or static write depth reaching the fast-write limit (60)"
+                : "DataContract model is ineligible for Tier-1 fast read";
+        }
+
+        for (int i = 0; i < registrations.Length; i++)
+        {
+            if (registrations[i].ConstructorArguments.FirstOrDefault().Value is not ITypeSymbol rawReg)
+                continue;
+            if (NormalizeTupleType(compilation, rawReg) is not INamedTypeSymbol model)
+                continue;
+            if (!reported.Add(model) || (userRequests.TryGetValue(model, out int mode) && mode != 0))
+                continue;
+            if (!planByType.TryGetValue(model, out int planIdx))
+                continue;
+            bool hasWrite = fastWriteSet.Contains(planIdx);
+            bool hasRead = fastReadSet.Contains(planIdx);
+            if (hasWrite && hasRead)
+                continue;
+            Location? loc = registrations[i].ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation()
+                ?? contextType.Locations.FirstOrDefault();
+            string? writeReason = hasWrite ? null : DescribeDcReason(planIdx, isWrite: true);
+            string? readReason = hasRead ? null : DescribeDcReason(planIdx, isWrite: false);
+            diagnostics.Report(
+                Tier1FastPathBailout,
+                loc,
+                model.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+                FormatCombinedTier1Bailout(hasWrite, writeReason, hasRead, readReason));
+        }
     }
 
     private static bool IsDcWriteTypeCandidate(
@@ -2183,6 +2366,10 @@ public sealed partial class XmlSerializerGenerator
             (anyWriteEnum ? "out bool __hasDcEnums" : "out _") + ", " +
             (anyWriteDict ? "out bool __hasDcDicts" : "out _") + ")";
 
+        string writeGuardTrimmed = writeGuardPrefix.EndsWith(" || ", StringComparison.Ordinal)
+            ? writeGuardPrefix[..^4]
+            : writeGuardPrefix;
+
         if (CoreAssemblyCache.Get(coreAssembly).CanEmitTypedFastPathInterface)
         {
             foreach (int idx in fastWriteIndices)
@@ -2195,22 +2382,21 @@ public sealed partial class XmlSerializerGenerator
                 string vArg = DcWriteUsesInParam(plan) ? "in __v" : "__v";
                 bool inScope = polyWriteScopeSet.Contains(idx);
                 bool hasDepth = supportIndentation || cyclicWriteIndices.Contains(idx);
-                string localConvCall = "__xmlDcAreConvertersSafe(Options.Converters, " +
-                    (modelsUsingDto.Contains(idx) ? "out bool __hasDcDto" : "out _") + ", " +
-                    (modelsUsingEnums.Contains(idx) ? "out bool __hasDcEnums" : "out _") + ", " +
-                    (modelsUsingDicts.Contains(idx) ? "out bool __hasDcDicts" : "out _") + ")";
 
                 using (w.Method($"private bool __xmlDcTrySerializeTypedCore_{idxStr}(in {full} __v, ref global::CoreXml.Internal.FastUtf8Buffer sb)"))
                 {
-                    w.WriteIf($"{writeGuardPrefix}!{localConvCall}", "return false;");
+                    w.WriteIf(writeGuardTrimmed, "return false;");
+                    w.WriteLine("int __convState = global::System.Threading.Volatile.Read(ref __xmlDcConvCache);");
+                    w.WriteLine("if (__convState == 0) __convState = __xmlDcResolveConvCache();");
+                    w.WriteIf("(__convState & 2) == 0", "return false;");
                     if (inScope)
                         w.WriteIf("!Options.UseXsiTypeDiscriminator", "return false;");
                     if (modelsUsingDto.Contains(idx))
-                        w.WriteIf("!__hasDcDto", "return false;");
+                        w.WriteIf("(__convState & 4) == 0", "return false;");
                     if (modelsUsingEnums.Contains(idx))
-                        w.WriteIf("!__hasDcEnums", "return false;");
+                        w.WriteIf("(__convState & 8) == 0", "return false;");
                     if (modelsUsingDicts.Contains(idx))
-                        w.WriteIf("!__hasDcDicts || Options.WriteIndented", "return false;");
+                        w.WriteIf("(__convState & 16) == 0 || Options.WriteIndented", "return false;");
                     if (inScope)
                         w.WriteLine("var __dcScope = new __DcPolyScope();");
                     w.WriteLine($"sb.Write({Utf8BytesExpr("<" + plan.WireName + nsAttr + ">", supportsUtf8Literals)});");
@@ -2223,15 +2409,18 @@ public sealed partial class XmlSerializerGenerator
 
                 using (w.Method($"private bool __xmlDcTrySerializeTypedNullCore_{idxStr}(in {full}? __nv, ref global::CoreXml.Internal.FastUtf8Buffer sb)"))
                 {
-                    w.WriteIf($"{writeGuardPrefix}!{localConvCall}", "return false;");
+                    w.WriteIf(writeGuardTrimmed, "return false;");
+                    w.WriteLine("int __convState = global::System.Threading.Volatile.Read(ref __xmlDcConvCache);");
+                    w.WriteLine("if (__convState == 0) __convState = __xmlDcResolveConvCache();");
+                    w.WriteIf("(__convState & 2) == 0", "return false;");
                     if (inScope)
                         w.WriteIf("!Options.UseXsiTypeDiscriminator", "return false;");
                     if (modelsUsingDto.Contains(idx))
-                        w.WriteIf("!__hasDcDto", "return false;");
+                        w.WriteIf("(__convState & 4) == 0", "return false;");
                     if (modelsUsingEnums.Contains(idx))
-                        w.WriteIf("!__hasDcEnums", "return false;");
+                        w.WriteIf("(__convState & 8) == 0", "return false;");
                     if (modelsUsingDicts.Contains(idx))
-                        w.WriteIf("!__hasDcDicts || Options.WriteIndented", "return false;");
+                        w.WriteIf("(__convState & 16) == 0 || Options.WriteIndented", "return false;");
                     w.WriteLine($"if (!__nv.HasValue) {{ sb.Write({Utf8BytesExpr("<" + plan.WireName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"" + nsAttr + " />", supportsUtf8Literals)}); return true; }}");
                     w.WriteLine("var __v = __nv.Value;");
                     if (inScope)
@@ -2248,7 +2437,16 @@ public sealed partial class XmlSerializerGenerator
 
         using (w.Method("private bool __xmlDcTrySerializeCore(global::System.Type type, global::System.Object? value, ref global::CoreXml.Internal.FastUtf8Buffer sb)"))
         {
-            w.WriteIf($"{writeGuardPrefix}!{convCall}", "return false;");
+            w.WriteIf(writeGuardTrimmed, "return false;");
+            w.WriteLine("int __convState = global::System.Threading.Volatile.Read(ref __xmlDcConvCache);");
+            w.WriteLine("if (__convState == 0) __convState = __xmlDcResolveConvCache();");
+            w.WriteIf("(__convState & 2) == 0", "return false;");
+            if (anyWriteDto)
+                w.WriteLine("bool __hasDcDto = (__convState & 4) != 0;");
+            if (anyWriteEnum)
+                w.WriteLine("bool __hasDcEnums = (__convState & 8) != 0;");
+            if (anyWriteDict)
+                w.WriteLine("bool __hasDcDicts = (__convState & 16) != 0;");
             foreach (int idx in fastWriteIndices)
             {
                 DcModelPlan plan = plans[idx];
@@ -2339,7 +2537,7 @@ public sealed partial class XmlSerializerGenerator
         using (w.Method("public override bool TrySerialize(global::System.Type type, global::System.Object? value, out byte[]? bytes)"))
         {
             w.WriteLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
-            w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
+            w.WriteLine($"var sb = {FastUtf8BufferZeroCtorExpr(coreAssembly, "__init.AsSpan()")};");
             using (w.Try())
             {
                 w.WriteLine("if (!__xmlDcTrySerializeCore(type, value, ref sb)) { bytes = null; return false; }");
@@ -2356,7 +2554,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 w.WriteThrowIfNull("destination");
                 w.WriteLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
-                w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
+                w.WriteLine($"var sb = {FastUtf8BufferZeroCtorExpr(coreAssembly, "__init.AsSpan()")};");
                 using (w.Try())
                 {
                     w.WriteIf("!__xmlDcTrySerializeCore(type, value, ref sb)", "return false;");
@@ -2374,7 +2572,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 w.WriteThrowIfNull("destination");
                 w.WriteLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
-                w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
+                w.WriteLine($"var sb = {FastUtf8BufferZeroCtorExpr(coreAssembly, "__init.AsSpan()")};");
                 using (w.Try())
                 {
                     w.WriteIf("!__xmlDcTrySerializeCore(type, value, ref sb)", "return false;");
@@ -2391,7 +2589,7 @@ public sealed partial class XmlSerializerGenerator
             using (w.Method("public override bool TrySerializeToString(global::System.Type type, global::System.Object? value, out string? xml)"))
             {
                 w.WriteLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
-                w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
+                w.WriteLine($"var sb = {FastUtf8BufferZeroCtorExpr(coreAssembly, "__init.AsSpan()")};");
                 using (w.Try())
                 {
                     w.WriteLine("if (!__xmlDcTrySerializeCore(type, value, ref sb)) { xml = null; return false; }");
@@ -2489,6 +2687,11 @@ public sealed partial class XmlSerializerGenerator
                                 w.WriteReturn("true");
                             }
                         }
+                        using (w.Catch("global::System.OperationCanceledException __oce"))
+                        {
+                            w.WriteLine("task = global::System.Threading.Tasks.Task.FromCanceled(__oce.CancellationToken.IsCancellationRequested ? __oce.CancellationToken : (cancellationToken.IsCancellationRequested ? cancellationToken : new global::System.Threading.CancellationToken(true)));");
+                            w.WriteReturn("true");
+                        }
                         using (w.Catch("global::System.Exception __ex"))
                         {
                             w.WriteLine("task = global::System.Threading.Tasks.Task.FromException(__ex);");
@@ -2533,6 +2736,11 @@ public sealed partial class XmlSerializerGenerator
                                 w.WriteLine("task = global::CoreXml.Internal.PipeStreamingHelper.FlushFinalTask(destination, cancellationToken);");
                                 w.WriteReturn("true");
                             }
+                        }
+                        using (w.Catch("global::System.OperationCanceledException __oce"))
+                        {
+                            w.WriteLine("task = global::System.Threading.Tasks.Task.FromCanceled(__oce.CancellationToken.IsCancellationRequested ? __oce.CancellationToken : (cancellationToken.IsCancellationRequested ? cancellationToken : new global::System.Threading.CancellationToken(true)));");
+                            w.WriteReturn("true");
                         }
                         using (w.Catch("global::System.Exception __ex"))
                         {
@@ -3942,28 +4150,31 @@ public sealed partial class XmlSerializerGenerator
         bool hasMultipleDcReadEntries = fastReadIndices.Count > 1;
         bool extractDcPerModelFrames = nonStructDcReadCount > 1;
 
+        string dcReadGuardTrimmed = dcReadGuardPrefix.EndsWith(" || ", StringComparison.Ordinal)
+            ? dcReadGuardPrefix[..^4]
+            : dcReadGuardPrefix;
+
         foreach (int idx in fastReadIndices)
         {
             DcModelPlan plan = plans[idx];
             if (plan.Type.TypeKind != TypeKind.Struct) continue;
             string idxStr = idx.ToString(CultureInfo.InvariantCulture);
             string full = plan.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            string localConvCall = "__xmlDcAreConvertersSafe(Options.Converters, " +
-                (modelsUsingDto.Contains(idx) ? "out bool __hasDcDto" : "out _") + ", " +
-                (modelsUsingEnums.Contains(idx) ? "out bool __hasDcEnums" : "out _") + ", " +
-                (modelsUsingDicts.Contains(idx) ? "out bool __hasDcDicts" : "out _") + ")";
 
             if (hasMultipleDcReadEntries)
                 w.WriteAttribute("global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)");
             using (w.Method($"private bool __xmlDcTryDeserializeTyped_{idxStr}(global::System.ReadOnlySpan<byte> xml, out {full} value)"))
             {
-                w.WriteLine($"if ({dcReadGuardPrefix}!{localConvCall}) {{ value = default; return false; }}");
+                w.WriteLine($"if ({dcReadGuardTrimmed}) {{ value = default; return false; }}");
+                w.WriteLine("int __convState = global::System.Threading.Volatile.Read(ref __xmlDcConvCache);");
+                w.WriteLine("if (__convState == 0) __convState = __xmlDcResolveConvCache();");
+                w.WriteLine("if ((__convState & 2) == 0) { value = default; return false; }");
                 if (modelsUsingDto.Contains(idx))
-                    w.WriteLine("if (!__hasDcDto) { value = default; return false; }");
+                    w.WriteLine("if ((__convState & 4) == 0) { value = default; return false; }");
                 if (modelsUsingEnums.Contains(idx))
-                    w.WriteLine("if (!__hasDcEnums) { value = default; return false; }");
+                    w.WriteLine("if ((__convState & 8) == 0) { value = default; return false; }");
                 if (modelsUsingDicts.Contains(idx))
-                    w.WriteLine("if (!__hasDcDicts) { value = default; return false; }");
+                    w.WriteLine("if ((__convState & 16) == 0) { value = default; return false; }");
                 EmitDcRootReadBody(idx, isNullableRoot: false, "{ value = default; return false; }");
             }
 
@@ -3971,13 +4182,16 @@ public sealed partial class XmlSerializerGenerator
                 w.WriteAttribute("global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)");
             using (w.Method($"private bool __xmlDcTryDeserializeTypedNull_{idxStr}(global::System.ReadOnlySpan<byte> xml, out {full}? value)"))
             {
-                w.WriteLine($"if ({dcReadGuardPrefix}!{localConvCall}) {{ value = null; return false; }}");
+                w.WriteLine($"if ({dcReadGuardTrimmed}) {{ value = null; return false; }}");
+                w.WriteLine("int __convState = global::System.Threading.Volatile.Read(ref __xmlDcConvCache);");
+                w.WriteLine("if (__convState == 0) __convState = __xmlDcResolveConvCache();");
+                w.WriteLine("if ((__convState & 2) == 0) { value = null; return false; }");
                 if (modelsUsingDto.Contains(idx))
-                    w.WriteLine("if (!__hasDcDto) { value = null; return false; }");
+                    w.WriteLine("if ((__convState & 4) == 0) { value = null; return false; }");
                 if (modelsUsingEnums.Contains(idx))
-                    w.WriteLine("if (!__hasDcEnums) { value = null; return false; }");
+                    w.WriteLine("if ((__convState & 8) == 0) { value = null; return false; }");
                 if (modelsUsingDicts.Contains(idx))
-                    w.WriteLine("if (!__hasDcDicts) { value = null; return false; }");
+                    w.WriteLine("if ((__convState & 16) == 0) { value = null; return false; }");
                 EmitDcRootReadBody(idx, isNullableRoot: true, "{ value = null; return false; }");
             }
         }
@@ -4001,14 +4215,19 @@ public sealed partial class XmlSerializerGenerator
         bool anyReadDto = fastReadIndices.Exists(i => plans[i].Type.TypeKind != TypeKind.Struct && modelsUsingDto.Contains(i));
         bool anyReadEnum = fastReadIndices.Exists(i => plans[i].Type.TypeKind != TypeKind.Struct && modelsUsingEnums.Contains(i));
         bool anyReadDict = fastReadIndices.Exists(i => plans[i].Type.TypeKind != TypeKind.Struct && modelsUsingDicts.Contains(i));
-        string convCall = "__xmlDcAreConvertersSafe(Options.Converters, " +
-            (anyReadDto ? "out bool __hasDcDto" : "out _") + ", " +
-            (anyReadEnum ? "out bool __hasDcEnums" : "out _") + ", " +
-            (anyReadDict ? "out bool __hasDcDicts" : "out _") + ")";
 
         using (w.Method("public override bool TryDeserialize(global::System.Type type, global::System.ReadOnlySpan<byte> xml, out object? value)"))
         {
-            w.WriteLine($"if ({dcReadGuardPrefix}!{convCall}) {{ value = null; return false; }}");
+            w.WriteLine($"if ({dcReadGuardTrimmed}) {{ value = null; return false; }}");
+            w.WriteLine("int __convState = global::System.Threading.Volatile.Read(ref __xmlDcConvCache);");
+            w.WriteLine("if (__convState == 0) __convState = __xmlDcResolveConvCache();");
+            w.WriteLine("if ((__convState & 2) == 0) { value = null; return false; }");
+            if (anyReadDto)
+                w.WriteLine("bool __hasDcDto = (__convState & 4) != 0;");
+            if (anyReadEnum)
+                w.WriteLine("bool __hasDcEnums = (__convState & 8) != 0;");
+            if (anyReadDict)
+                w.WriteLine("bool __hasDcDicts = (__convState & 16) != 0;");
 
             foreach (int idx in fastReadIndices)
             {
@@ -4652,7 +4871,7 @@ public sealed partial class XmlSerializerGenerator
                     }
                     w.WriteIf("!r.TryResolveElementTag(__tag, out var __local, out var __ns)", failStmt);
 
-                    for (int m = 0; m < plan.Members.Count; m++)
+                    void EmitDcMemberRead(int m)
                     {
                         DcMemberPlan member = plan.Members[m];
                         string bufVar = string.Create(CultureInfo.InvariantCulture, $"p.B{m}");
@@ -4666,8 +4885,9 @@ public sealed partial class XmlSerializerGenerator
                         ITypeSymbol t = UnwrapDcNullable(member.MemberType);
                         bool isNullableVal = member.MemberType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
                         bool canBeNull = !member.MemberType.IsValueType || isNullableVal;
-                        bool isNestedModel = t is INamedTypeSymbol nestedSym && planByType.TryGetValue(nestedSym, out int nIdx) && readSet.Contains(nIdx);
-                        int nestedModelIdx = isNestedModel ? planByType[(INamedTypeSymbol)t] : -1;
+                        int nIdx = -1;
+                        bool isNestedModel = t is INamedTypeSymbol nestedSym && planByType.TryGetValue(nestedSym, out nIdx) && readSet.Contains(nIdx);
+                        int nestedModelIdx = isNestedModel ? nIdx : -1;
                         bool isNestedPoly = isNestedModel && polyReadDerived.ContainsKey(nestedModelIdx);
                         bool isNestedStruct = isNestedModel && !isNestedPoly && structModels.Contains(nestedModelIdx);
                         bool isBufField = DcUsesPendingBuffer(member.MemberType, planByType, structModels, canPendingBuffer, out int bufItemIdx);
@@ -4700,7 +4920,7 @@ public sealed partial class XmlSerializerGenerator
                                 w.WriteLine(ordPush);
                                 w.WriteLine($"{bufVar}Seen = true;");
                                 w.WriteLine("continue;");
-                                continue;
+                                return;
                             }
 
                             string? emptySelfCloseExpr = TryGetEmptySelfClosingScalarExpr(coreAssembly, member.MemberType);
@@ -4834,6 +5054,77 @@ public sealed partial class XmlSerializerGenerator
                             w.WriteLine($"{bufVar}Seen = true;");
                             w.WriteLine("continue;");
                         }
+                    }
+
+                    SortedDictionary<int, List<int>>? dcLenGroups = null;
+                    if (plan.Members.Count >= 4)
+                    {
+                        dcLenGroups = [];
+                        for (int m = 0; m < plan.Members.Count; m++)
+                        {
+                            int byteLen = global::System.Text.Encoding.UTF8.GetByteCount(plan.Members[m].WireName);
+                            if (!dcLenGroups.TryGetValue(byteLen, out var bucket))
+                            {
+                                bucket = [];
+                                dcLenGroups[byteLen] = bucket;
+                            }
+                            bucket.Add(m);
+                        }
+                    }
+
+                    if (dcLenGroups is { Count: >= 2 })
+                    {
+                        using (w.Switch("__local.Length"))
+                        {
+                            foreach (var kv in dcLenGroups)
+                            {
+                                w.WriteLine($"case {kv.Key.ToString(CultureInfo.InvariantCulture)}:");
+                                using (w.IndentScope())
+                                {
+                                    if (kv.Key > 0 && kv.Value.Count >= 2)
+                                    {
+                                        var byFirstByte = new SortedDictionary<byte, List<int>>();
+                                        for (int bi = 0; bi < kv.Value.Count; bi++)
+                                        {
+                                            int mIdx = kv.Value[bi];
+                                            byte b0 = global::System.Text.Encoding.UTF8.GetBytes(plan.Members[mIdx].WireName)[0];
+                                            if (!byFirstByte.TryGetValue(b0, out var bList))
+                                            {
+                                                bList = [];
+                                                byFirstByte[b0] = bList;
+                                            }
+                                            bList.Add(mIdx);
+                                        }
+                                        if (byFirstByte.Count >= 2)
+                                        {
+                                            using (w.Switch("__local[0]"))
+                                            {
+                                                foreach (var bkv in byFirstByte)
+                                                {
+                                                    w.WriteLine($"case {bkv.Key.ToString(CultureInfo.InvariantCulture)}:");
+                                                    using (w.IndentScope())
+                                                    {
+                                                        for (int j = 0; j < bkv.Value.Count; j++)
+                                                            EmitDcMemberRead(bkv.Value[j]);
+                                                        w.WriteLine("break;");
+                                                    }
+                                                }
+                                            }
+                                            w.WriteLine("break;");
+                                            continue;
+                                        }
+                                    }
+                                    for (int bi = 0; bi < kv.Value.Count; bi++)
+                                        EmitDcMemberRead(kv.Value[bi]);
+                                    w.WriteLine("break;");
+                                }
+                            }
+                        }
+                    }
+                    else
+                    {
+                        for (int m = 0; m < plan.Members.Count; m++)
+                            EmitDcMemberRead(m);
                     }
 
                     if (canSkipElement)

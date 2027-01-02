@@ -19,6 +19,7 @@ public sealed class StoredFirstEntryTests
         {
             writer.WriteStoredFirstEntry(mediaType);
             writer.AddEntry("META-INF/container.xml", "<container/>"u8);
+            writer.Finish();
         }
 
         byte[] raw = ms.ToArray();
@@ -44,6 +45,7 @@ public sealed class StoredFirstEntryTests
         {
             writer.AddEntry("first.xml", "<first/>"u8);
             writer.AddEntry("mimetype", "application/epub+zip"u8, CompressionLevel.NoCompression);
+            writer.Finish();
         }
 
         ms.Position = 0;
@@ -59,6 +61,7 @@ public sealed class StoredFirstEntryTests
         using (XmlZipPackageWriter writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
         {
             writer.AddEntry("mimetype", "application/epub+zip"u8, CompressionLevel.Fastest);
+            writer.Finish();
         }
 
         ms.Position = 0;
@@ -87,6 +90,7 @@ public sealed class StoredFirstEntryTests
         using (XmlZipPackageWriter writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
         {
             writer.WriteStoredFirstEntry("application/epub+zip\n");
+            writer.Finish();
         }
 
         ms.Position = 0;

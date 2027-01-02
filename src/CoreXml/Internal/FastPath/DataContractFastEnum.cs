@@ -1,11 +1,13 @@
 using System.Buffers;
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 using System.Text;
+using System.Text.Unicode;
 
 namespace CoreXml.Internal;
 
@@ -173,9 +175,9 @@ internal static class DataContractFastEnum
         internal readonly object[] BoxedValues;
         internal readonly object ZeroBox;
         internal readonly int MaxFormattedUtf8Bytes;
-        private readonly Dictionary<ulong, int> _bitsToIndex;
-        private readonly Dictionary<string, ulong> _nameToBits;
-        private readonly Dictionary<string, ulong>.AlternateLookup<ReadOnlySpan<char>> _spanLookup;
+        private readonly FrozenDictionary<ulong, int> _bitsToIndex;
+        private readonly FrozenDictionary<string, ulong> _nameToBits;
+        private readonly FrozenDictionary<string, ulong>.AlternateLookup<ReadOnlySpan<char>> _spanLookup;
 
         [UnconditionalSuppressMessage("Trimming", "IL2070",
             Justification = "DataContract reflection fast paths run under reflection-enabled contracts where enum fields are preserved.")]
@@ -191,8 +193,8 @@ internal static class DataContractFastEnum
             var wireUtf8 = new List<byte[]>(16);
             var safeAscii = new List<byte[]?>(16);
             var boxedValues = new List<object>(16);
-            _bitsToIndex = [];
-            _nameToBits = [with(StringComparer.Ordinal)];
+            var bitsToIndex = new Dictionary<ulong, int>();
+            var nameToBits = new Dictionary<string, ulong>(StringComparer.Ordinal);
 
             foreach (FieldInfo field in enumType.GetFields(BindingFlags.Public | BindingFlags.Static))
             {
@@ -215,8 +217,8 @@ internal static class DataContractFastEnum
                 safeAscii.Add(!utf8.AsSpan().ContainsAnyExcept(s_xmlSafeAscii) ? utf8 : null);
                 boxedValues.Add(boxed);
 
-                _bitsToIndex.TryAdd(bits, idx);
-                _nameToBits.TryAdd(wireName, bits);
+                bitsToIndex.TryAdd(bits, idx);
+                nameToBits.TryAdd(wireName, bits);
             }
 
             RawBits = [.. rawBits];
@@ -225,6 +227,8 @@ internal static class DataContractFastEnum
             SafeAsciiUtf8 = [.. safeAscii];
             BoxedValues = [.. boxedValues];
             ZeroBox = BoxBitsCore(enumType, UnderlyingCode, 0);
+            _bitsToIndex = bitsToIndex.ToFrozenDictionary();
+            _nameToBits = nameToBits.ToFrozenDictionary(StringComparer.Ordinal);
             _spanLookup = _nameToBits.GetAlternateLookup<ReadOnlySpan<char>>();
 
             long maxBytes = 0;
@@ -360,18 +364,7 @@ internal static class DataContractFastEnum
             }
 
             if (!IsFlags)
-            {
-                for (int i = 0; i < WireUtf8.Length; i++)
-                {
-                    if (trimmed.SequenceEqual(WireUtf8[i]))
-                    {
-                        bits = RawBits[i];
-                        return true;
-                    }
-                }
-                bits = 0;
-                return false;
-            }
+                return TryLookupSingleTokenUtf8(trimmed, out bits);
 
             ulong combined = 0;
             int pos = 0;
@@ -382,24 +375,41 @@ internal static class DataContractFastEnum
                 int start = pos;
                 while (pos < trimmed.Length && !Utf8XmlPrimitives.IsXmlSpace(trimmed[pos])) pos++;
                 ReadOnlySpan<byte> token = trimmed[start..pos];
-                bool found = false;
-                for (int i = 0; i < WireUtf8.Length; i++)
-                {
-                    if (token.SequenceEqual(WireUtf8[i]))
-                    {
-                        combined |= RawBits[i];
-                        found = true;
-                        break;
-                    }
-                }
-                if (!found)
+                if (!TryLookupSingleTokenUtf8(token, out ulong tokenBits))
                 {
                     bits = 0;
                     return false;
                 }
+                combined |= tokenBits;
             }
             bits = combined;
             return true;
+        }
+
+        private bool TryLookupSingleTokenUtf8(ReadOnlySpan<byte> token, out ulong bits)
+        {
+            if (WireUtf8.Length > 8 && token.Length <= 128)
+            {
+                StackBuffer128<char> charStorage = default;
+                Span<char> charBuf = charStorage.AsSpan(128);
+                if (Utf8.ToUtf16(token, charBuf, out _, out int charsWritten, replaceInvalidSequences: false) == OperationStatus.Done)
+                {
+                    return _spanLookup.TryGetValue(charBuf[..charsWritten], out bits);
+                }
+                bits = 0;
+                return false;
+            }
+
+            for (int i = 0; i < WireUtf8.Length; i++)
+            {
+                if (token.SequenceEqual(WireUtf8[i]))
+                {
+                    bits = RawBits[i];
+                    return true;
+                }
+            }
+            bits = 0;
+            return false;
         }
 
         internal bool TryParseBitsText(string text, out ulong bits)

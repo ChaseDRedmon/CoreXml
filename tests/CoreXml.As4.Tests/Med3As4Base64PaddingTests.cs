@@ -89,7 +89,7 @@ public sealed class Med3As4Base64PaddingTests
     [TestCase("AAAAA==")]
     public void Issue1315_As4_HasCanonicalBase64Padding_RejectsNonCanonicalAndShortInputs(string badB64)
     {
-        As4ReceiptSignatureHelper.HasCanonicalBase64Padding(badB64.AsSpan()).ShouldBeFalse();
+        Utf8XmlBase64Decoder.HasCanonicalPaddingBits(badB64.AsSpan()).ShouldBeFalse();
     }
     [TestCase("AB==")]
     [TestCase("AAB=")]

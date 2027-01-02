@@ -210,6 +210,10 @@ public static partial class XmlSerializer
                             }
                         }
                     }
+                    catch (OperationCanceledException oce)
+                    {
+                        return Task.FromCanceled(oce.CancellationToken.IsCancellationRequested ? oce.CancellationToken : (cancellationToken.IsCancellationRequested ? cancellationToken : new CancellationToken(true)));
+                    }
                     catch (Exception ex)
                     {
                         return Task.FromException(ex);
@@ -281,6 +285,10 @@ public static partial class XmlSerializer
                         return Task.CompletedTask;
                     }
                 }
+                catch (OperationCanceledException oce)
+                {
+                    return Task.FromCanceled(oce.CancellationToken.IsCancellationRequested ? oce.CancellationToken : (cancellationToken.IsCancellationRequested ? cancellationToken : new CancellationToken(true)));
+                }
                 catch (Exception ex)
                 {
                     return Task.FromException(ex);
@@ -320,6 +328,10 @@ public static partial class XmlSerializer
                                 return FlushAndDisposeSinkAsync(sink, cancellationToken);
                             sink.Dispose();
                         }
+                    }
+                    catch (OperationCanceledException oce)
+                    {
+                        return Task.FromCanceled(oce.CancellationToken.IsCancellationRequested ? oce.CancellationToken : (cancellationToken.IsCancellationRequested ? cancellationToken : new CancellationToken(true)));
                     }
                     catch (Exception ex)
                     {
@@ -378,6 +390,12 @@ public static partial class XmlSerializer
                 pipeWriter.Complete();
                 task = null;
                 return false;
+            }
+            catch (OperationCanceledException oce)
+            {
+                pipeWriter.Complete(oce);
+                task = Task.FromCanceled(oce.CancellationToken.IsCancellationRequested ? oce.CancellationToken : (ct.IsCancellationRequested ? ct : new CancellationToken(true)));
+                return true;
             }
             catch (Exception ex)
             {
@@ -1299,7 +1317,7 @@ public static partial class XmlSerializer
                 if (keyPolicy is not null)
                 {
                     key = keyPolicy.ConvertName(key) ?? throw new InvalidOperationException("The dictionary key naming policy returned null.");
-                    if (!keys!.Add(key)) ThrowHelper.ThrowXmlProcessingException($"Dictionary key naming policy produced duplicate key '{key}'.");
+                    if (!keys!.Add(key)) ThrowHelper.ThrowXmlProcessingException("Dictionary key naming policy produced a duplicate key.");
                 }
                 attrKey = key;
             }

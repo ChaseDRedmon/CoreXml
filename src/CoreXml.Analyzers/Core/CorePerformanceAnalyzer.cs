@@ -221,7 +221,7 @@ public sealed class CorePerformanceAnalyzer : DiagnosticAnalyzer
         // CXML2001: Per-call new XmlSerializerOptions { ... }
         if (SymbolEqualityComparer.Default.Equals(createdType, symbols.StxXmlSerializerOptions))
         {
-            if (!IsInStaticInitializerOrCtor(creation.Syntax, context.ContainingSymbol)
+            if (!IsOneTimeStaticOrLazyInitializer(creation.Syntax, context.ContainingSymbol, creation.SemanticModel, context.CancellationToken)
                 && !IsInlineTypeInfoResolverWrapperHandledByStx2003(creation, symbols, xmlTypeInfoType, asyncSeqModeType))
             {
                 context.ReportDiagnostic(Diagnostic.Create(s_uncachedOptionsRule, creation.Syntax.GetLocation()));
@@ -910,20 +910,298 @@ public sealed class CorePerformanceAnalyzer : DiagnosticAnalyzer
         && string.Equals(fieldRef.Field.ContainingType.Name, "StringComparison", StringComparison.Ordinal)
         && string.Equals(fieldRef.Field.Name, "Ordinal", StringComparison.Ordinal);
 
-    private static bool IsInStaticInitializerOrCtor(SyntaxNode node, ISymbol? containingSymbol)
+    internal static bool IsOneTimeStaticOrLazyInitializer(
+        SyntaxNode node,
+        ISymbol? containingSymbol,
+        SemanticModel? semanticModel,
+        CancellationToken cancellationToken)
     {
-        if (containingSymbol is IMethodSymbol { MethodKind: MethodKind.StaticConstructor })
+        return IsNodeInOneTimeStaticOrLazyInitializer(node, containingSymbol, semanticModel, visited: null, cancellationToken);
+    }
+
+    private static bool IsNodeInOneTimeStaticOrLazyInitializer(
+        SyntaxNode node,
+        ISymbol? containingSymbol,
+        SemanticModel? semanticModel,
+        HashSet<IMethodSymbol>? visited,
+        CancellationToken cancellationToken)
+    {
+        if (IsDirectOneTimeStaticOrLazyContext(node, semanticModel, cancellationToken, out bool reachedMethodBoundary))
         {
             return true;
         }
 
-        if (containingSymbol is IFieldSymbol { IsStatic: true } or IPropertySymbol { IsStatic: true })
+        if (reachedMethodBoundary
+            && containingSymbol is IMethodSymbol
+            {
+                MethodKind: MethodKind.Ordinary,
+                IsStatic: true,
+                DeclaredAccessibility: Accessibility.Private,
+                ContainingType: not null,
+            } helperMethod)
         {
-            return node.FirstAncestorOrSelf<ArrowExpressionClauseSyntax>() is null
-                && node.FirstAncestorOrSelf<AccessorDeclarationSyntax>() is null;
+            return AreAllReferencesInOneTimeStaticOrLazyInitializers(helperMethod, semanticModel, visited, cancellationToken);
         }
 
         return false;
+    }
+
+    private static bool IsDirectOneTimeStaticOrLazyContext(
+        SyntaxNode node,
+        SemanticModel? semanticModel,
+        CancellationToken cancellationToken,
+        out bool reachedMethodBoundary)
+    {
+        reachedMethodBoundary = false;
+        for (SyntaxNode? cur = node.Parent; cur is not null; cur = cur.Parent)
+        {
+            if (cur is ForStatementSyntax or CommonForEachStatementSyntax or WhileStatementSyntax or DoStatementSyntax)
+            {
+                return false;
+            }
+
+            if (cur is MethodDeclarationSyntax or ArrowExpressionClauseSyntax { Parent: MethodDeclarationSyntax })
+            {
+                reachedMethodBoundary = true;
+                return false;
+            }
+
+            if (cur is AccessorDeclarationSyntax or ArrowExpressionClauseSyntax or LocalFunctionStatementSyntax)
+            {
+                return false;
+            }
+
+            if (cur is AnonymousFunctionExpressionSyntax anonFn)
+            {
+                if (semanticModel is null)
+                {
+                    return false;
+                }
+
+                if (TryMatchLazyFactoryArgument(anonFn, semanticModel, cancellationToken, out bool isEnsureInitializedOnStaticField, out SyntaxNode? lazyCreationSyntax))
+                {
+                    if (isEnsureInitializedOnStaticField)
+                    {
+                        return true;
+                    }
+
+                    if (lazyCreationSyntax is not null)
+                    {
+                        cur = lazyCreationSyntax;
+                        continue;
+                    }
+                }
+
+                return false;
+            }
+
+            if (cur is ConstructorDeclarationSyntax ctor)
+            {
+                return ctor.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword);
+            }
+
+            if (cur is EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax { Parent: FieldDeclarationSyntax fieldDecl } } })
+            {
+                return fieldDecl.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword);
+            }
+
+            if (cur is EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax propDecl })
+            {
+                return propDecl.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword);
+            }
+        }
+
+        return false;
+    }
+
+    private static bool AreAllReferencesInOneTimeStaticOrLazyInitializers(
+        IMethodSymbol method,
+        SemanticModel? preferredModel,
+        HashSet<IMethodSymbol>? visited,
+        CancellationToken cancellationToken)
+    {
+        if (preferredModel is null)
+        {
+            return false;
+        }
+
+        IMethodSymbol methodDef = method.OriginalDefinition;
+        visited ??= [with(SymbolEqualityComparer.Default)];
+        if (!visited.Add(methodDef))
+        {
+            return false;
+        }
+
+        int referenceCount = 0;
+        foreach (SyntaxReference syntaxRef in method.ContainingType.DeclaringSyntaxReferences)
+        {
+            SyntaxNode typeSyntax = syntaxRef.GetSyntax(cancellationToken);
+            if (!ReferenceEquals(preferredModel.SyntaxTree, typeSyntax.SyntaxTree))
+            {
+                return false;
+            }
+
+            SemanticModel model = preferredModel;
+
+            foreach (SimpleNameSyntax id in typeSyntax.DescendantNodes().OfType<SimpleNameSyntax>())
+            {
+                if (!string.Equals(id.Identifier.ValueText, method.Name, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                SymbolInfo symInfo = model.GetSymbolInfo(id, cancellationToken);
+                if (symInfo.Symbol is not IMethodSymbol referencedMethod)
+                {
+                    if (symInfo.CandidateReason == CandidateReason.MemberGroup && symInfo.CandidateSymbols.Contains(methodDef, SymbolEqualityComparer.Default))
+                    {
+                        return false;
+                    }
+
+                    continue;
+                }
+
+                if (!SymbolEqualityComparer.Default.Equals(referencedMethod.OriginalDefinition, methodDef))
+                {
+                    continue;
+                }
+
+                if (id.Ancestors().Any(static a => a is InvocationExpressionSyntax inv
+                    && inv.Expression is IdentifierNameSyntax { Identifier.ValueText: "nameof" }))
+                {
+                    continue;
+                }
+
+                referenceCount++;
+                SyntaxNode useNode = id.Parent is MemberAccessExpressionSyntax ma && ReferenceEquals(ma.Name, id)
+                    ? ma
+                    : id;
+
+                if (useNode.Parent is InvocationExpressionSyntax invocation && ReferenceEquals(invocation.Expression, useNode))
+                {
+                    ISymbol? enclosing = model.GetEnclosingSymbol(invocation.SpanStart, cancellationToken);
+                    if (!IsNodeInOneTimeStaticOrLazyInitializer(invocation, enclosing, model, visited, cancellationToken))
+                    {
+                        return false;
+                    }
+                }
+                else if (TryMatchLazyFactoryArgument(useNode, model, cancellationToken, out bool isEnsureInitializedOnStaticField, out SyntaxNode? lazyCreationSyntax))
+                {
+                    if (!isEnsureInitializedOnStaticField)
+                    {
+                        if (lazyCreationSyntax is null)
+                        {
+                            return false;
+                        }
+
+                        ISymbol? enclosing = model.GetEnclosingSymbol(lazyCreationSyntax.SpanStart, cancellationToken);
+                        if (!IsNodeInOneTimeStaticOrLazyInitializer(lazyCreationSyntax, enclosing, model, visited, cancellationToken))
+                        {
+                            return false;
+                        }
+                    }
+                }
+                else
+                {
+                    return false;
+                }
+            }
+        }
+
+        return referenceCount > 0;
+    }
+
+    private static bool TryMatchLazyFactoryArgument(
+        SyntaxNode exprNode,
+        SemanticModel semanticModel,
+        CancellationToken cancellationToken,
+        out bool isEnsureInitializedOnStaticField,
+        out SyntaxNode? lazyCreationSyntax)
+    {
+        isEnsureInitializedOnStaticField = false;
+        lazyCreationSyntax = null;
+
+        SyntaxNode current = exprNode;
+        while (current.Parent is ParenthesizedExpressionSyntax or CastExpressionSyntax)
+        {
+            current = current.Parent;
+        }
+
+        if (current.Parent is not ArgumentSyntax argSyntax)
+        {
+            return false;
+        }
+
+        IOperation? argOp = semanticModel.GetOperation(argSyntax, cancellationToken);
+        if (argOp is not IArgumentOperation argument)
+        {
+            return false;
+        }
+
+        if (argument.Parameter is not { Type: INamedTypeSymbol { Arity: 1, Name: "Func" } paramType }
+            || !IsExactNamespace(paramType.ContainingNamespace, "System"))
+        {
+            return false;
+        }
+
+        if (argument.Parent is IObjectCreationOperation { Type: INamedTypeSymbol { Arity: 1, Name: "Lazy" } lazyType } creation
+            && IsExactNamespace(lazyType.ContainingNamespace, "System"))
+        {
+            lazyCreationSyntax = creation.Syntax;
+            return true;
+        }
+
+        if (argument.Parent is IInvocationOperation
+            {
+                TargetMethod:
+                {
+                    Name: "EnsureInitialized",
+                    ContainingType: { Name: "LazyInitializer" } initType,
+                },
+                Arguments.Length: >= 2,
+            } invocation
+            && IsExactNamespace(initType.ContainingNamespace, "System.Threading"))
+        {
+            foreach (IArgumentOperation candidate in invocation.Arguments)
+            {
+                if (candidate.Parameter?.Ordinal == 0
+                    || string.Equals(candidate.Parameter?.Name, "target", StringComparison.Ordinal))
+                {
+                    if (UnwrapConversion(candidate.Value) is IFieldReferenceOperation { Field.IsStatic: true })
+                    {
+                        isEnsureInitializedOnStaticField = true;
+                        return true;
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsExactNamespace(INamespaceSymbol? ns, string fullName)
+    {
+        if (ns is null || ns.IsGlobalNamespace)
+        {
+            return false;
+        }
+
+        if (string.Equals(fullName, "System", StringComparison.Ordinal))
+        {
+            return string.Equals(ns.Name, "System", StringComparison.Ordinal)
+                && ns.ContainingNamespace.IsGlobalNamespace;
+        }
+
+        if (string.Equals(fullName, "System.Threading", StringComparison.Ordinal))
+        {
+            return string.Equals(ns.Name, "Threading", StringComparison.Ordinal)
+                && string.Equals(ns.ContainingNamespace.Name, "System", StringComparison.Ordinal)
+                && ns.ContainingNamespace.ContainingNamespace.IsGlobalNamespace;
+        }
+
+        return string.Equals(ns.ToDisplayString(), fullName, StringComparison.Ordinal);
     }
 
     private static bool IsInsideLoop(SyntaxNode node)

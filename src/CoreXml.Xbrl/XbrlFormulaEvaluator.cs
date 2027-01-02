@@ -85,14 +85,14 @@ public static class XbrlFormulaEvaluator
 
         foreach (XbrlFormulaAssertion assertion in assertions)
         {
-            XmlXPath2Expression expr;
+            XmlXPath2Expression expr = null!;
             try
             {
                 expr = XmlXPath2Expression.Compile(assertion.TestExpression, namespaces, opts);
             }
-            catch (Exception ex) when (ex is XmlXPathException or FormatException)
+            catch (Exception ex) when (ex is XmlXPathException or FormatException or OverflowException or DivideByZeroException or InvalidOperationException or ArgumentException)
             {
-                throw new XbrlException(XbrlFailureKind.FormulaError, "CXML_XBRL_FORMULA_COMPILE", $"Failed to compile formula '{assertion.Id}': {ex.Message}", ex);
+                XbrlGuards.ThrowScrubbed(XbrlFailureKind.FormulaError, "CXML_XBRL_FORMULA_COMPILE", "Failed to compile XBRL formula expression.");
             }
 
             switch (assertion.Kind)
@@ -145,14 +145,14 @@ public static class XbrlFormulaEvaluator
                 continue;
 
             evaluated++;
-            bool passed;
+            bool passed = false;
             try
             {
                 passed = expr.EvaluateBoolean(evalDoc.RootNode, ctx);
             }
-            catch (Exception ex) when (ex is XmlXPathException or FormatException)
+            catch (Exception ex) when (ex is XmlXPathException or FormatException or OverflowException or DivideByZeroException or InvalidOperationException or ArgumentException)
             {
-                throw new XbrlException(XbrlFailureKind.FormulaError, "CXML_XBRL_FORMULA_EVAL", $"Failed to evaluate formula '{assertion.Id}': {ex.Message}", ex);
+                XbrlGuards.ThrowScrubbed(XbrlFailureKind.FormulaError, "CXML_XBRL_FORMULA_EVAL", "Failed to evaluate XBRL formula expression.");
             }
             if (!passed && allPassed)
             {
@@ -181,14 +181,14 @@ public static class XbrlFormulaEvaluator
             count += c;
         }
         ctx.SetVariable("count", XdmSequence.Singleton(XdmItem.FromInteger(count)));
-        bool passed;
+        bool passed = false;
         try
         {
             passed = expr.EvaluateBoolean(evalDoc.RootNode, ctx);
         }
-        catch (Exception ex) when (ex is XmlXPathException or FormatException)
+        catch (Exception ex) when (ex is XmlXPathException or FormatException or OverflowException or DivideByZeroException or InvalidOperationException or ArgumentException)
         {
-            throw new XbrlException(XbrlFailureKind.FormulaError, "CXML_XBRL_FORMULA_EVAL", $"Failed to evaluate formula '{assertion.Id}': {ex.Message}", ex);
+            XbrlGuards.ThrowScrubbed(XbrlFailureKind.FormulaError, "CXML_XBRL_FORMULA_EVAL", "Failed to evaluate XBRL formula expression.");
         }
         results.Add(new XbrlFormulaResult(assertion.Id, assertion.Kind, passed, count, assertion.Message));
     }
@@ -203,7 +203,7 @@ public static class XbrlFormulaEvaluator
         List<XbrlFormulaResult> results)
     {
         if (assertion.ConsistencyTargetConcept is not { } targetConcept)
-            throw new XbrlException(XbrlFailureKind.FormulaError, "CXML_XBRL_CONSISTENCY_TARGET", $"Consistency assertion '{assertion.Id}' requires ConsistencyTargetConcept.");
+            throw new XbrlException(XbrlFailureKind.FormulaError, "CXML_XBRL_CONSISTENCY_TARGET", "Consistency assertion requires ConsistencyTargetConcept.");
 
         int evaluated = 0;
         bool allPassed = true;
@@ -231,16 +231,17 @@ public static class XbrlFormulaEvaluator
             if (!boundAll) continue;
 
             evaluated++;
-            decimal computed;
+            bool exceedsTolerance = false;
             try
             {
-                computed = expr.EvaluateDecimal(evalDoc.RootNode, ctx);
+                decimal computed = expr.EvaluateDecimal(evalDoc.RootNode, ctx);
+                exceedsTolerance = Math.Abs(computed - reported) > assertion.Tolerance;
             }
-            catch (Exception ex) when (ex is XmlXPathException or FormatException)
+            catch (Exception ex) when (ex is XmlXPathException or FormatException or OverflowException or DivideByZeroException or InvalidOperationException or ArgumentException)
             {
-                throw new XbrlException(XbrlFailureKind.FormulaError, "CXML_XBRL_FORMULA_EVAL", $"Failed to evaluate formula '{assertion.Id}': {ex.Message}", ex);
+                XbrlGuards.ThrowScrubbed(XbrlFailureKind.FormulaError, "CXML_XBRL_FORMULA_EVAL", "Failed to evaluate XBRL formula expression.");
             }
-            if (Math.Abs(computed - reported) > assertion.Tolerance && allPassed)
+            if (exceedsTolerance && allPassed)
             {
                 allPassed = false;
                 failedCtx = ctxId;
@@ -303,9 +304,14 @@ public static class XbrlTableRenderer
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(columns);
 
+        const long maxTableCells = 10_000_000L;
+        long totalCells = (long)rows.Count * columns.Count;
+        if (totalCells > maxTableCells)
+            throw new XbrlException(XbrlFailureKind.LimitExceeded, "CXML_XBRL_TABLE_TOO_LARGE", "XBRL table cell count exceeds maximum bounded grid size.");
+
         XmlXPath2Options opts = xpathOptions ?? XmlXPath2Options.Default;
         XmlXPathDocument evalDoc = XmlXPathDocument.Create(s_emptyEvalDoc);
-        var cells = new List<XbrlTableCell>(rows.Count * columns.Count);
+        var cells = new List<XbrlTableCell>((int)Math.Min(totalCells, 65_536L));
         var compiledExprCache = new Dictionary<string, XmlXPath2Expression>(StringComparer.Ordinal);
 
         foreach (XbrlTableRuleNode row in rows)
@@ -325,23 +331,23 @@ public static class XbrlTableRenderer
                         {
                             expr = XmlXPath2Expression.Compile(exprStr, namespaces, opts);
                         }
-                        catch (Exception ex) when (ex is XmlXPathException or FormatException)
+                        catch (Exception ex) when (ex is XmlXPathException or FormatException or OverflowException or DivideByZeroException or InvalidOperationException or ArgumentException)
                         {
-                            throw new XbrlException(XbrlFailureKind.FormulaError, "CXML_XBRL_TABLE_COMPILE", $"Failed to compile table expression '{exprStr}': {ex.Message}", ex);
+                            XbrlGuards.ThrowScrubbed(XbrlFailureKind.FormulaError, "CXML_XBRL_TABLE_COMPILE", "Failed to compile XBRL table expression.");
                         }
                         compiledExprCache[exprStr] = expr;
                     }
 
                     var ctx = new XmlXPath2Context { Options = opts };
                     ctx.SetVariable("value", matched.DecimalValue is decimal dv ? XdmSequence.Singleton(XdmItem.FromDecimal(dv)) : XdmSequence.Singleton(XdmItem.FromString(matched.RawValue)));
-                    XdmSequence seq;
+                    XdmSequence seq = XdmSequence.Empty;
                     try
                     {
                         seq = expr.Evaluate(evalDoc.RootNode, ctx);
                     }
-                    catch (Exception ex) when (ex is XmlXPathException or FormatException)
+                    catch (Exception ex) when (ex is XmlXPathException or FormatException or OverflowException or DivideByZeroException or InvalidOperationException or ArgumentException)
                     {
-                        throw new XbrlException(XbrlFailureKind.FormulaError, "CXML_XBRL_TABLE_EVAL", $"Failed to evaluate table expression '{exprStr}': {ex.Message}", ex);
+                        XbrlGuards.ThrowScrubbed(XbrlFailureKind.FormulaError, "CXML_XBRL_TABLE_EVAL", "Failed to evaluate XBRL table expression.");
                     }
                     string? raw = seq.IsEmpty ? null : seq[0].StringValue;
                     decimal? dec = raw is not null && XmlScalar.TryParseExactDecimal(raw.AsSpan().Trim(), allowExponent: true, out decimal pd) ? pd : null;

@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -190,7 +191,14 @@ public static class XmlEnvelopedSignature
             signed = Sign(staged.WrittenSpan, targetSelector, credentials, effectiveOptions, cancellationToken);
         }
 
-        destination.Write(signed, 0, signed.Length);
+        try
+        {
+            destination.Write(signed, 0, signed.Length);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(signed);
+        }
     }
 
     /// <summary>
@@ -271,53 +279,54 @@ public static class XmlEnvelopedSignature
         long startTimestamp = Stopwatch.GetTimestamp();
         using Activity? activity = XmlSecurityTelemetry.StartActivity("xmldsig", "verify-enveloped");
 
+        VerifiedXmlSelection resultSelection;
+        string resultSigAlgUri;
+        XmlAlgorithmSecurityTier resultTier;
+        string resultThumbprint;
         try
         {
             ValidateVerificationProfile(targetSelector, profile);
 
             using XmlSecurityAdmissionLease? lease = effectiveOptions.AdmissionGate?.AcquireImmediate();
 
-            if (xmlBytes.IsEmpty)
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_EMPTY_INPUT");
-            if (xmlBytes.Length > limits.MaxInputBytes)
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
-
-            XmlDetectedEncoding detectedEncoding = XmlEncodingTranscoder.DetectEncoding(xmlBytes);
-            using XmlPooledBufferWriter? transcodedUtf8 = XmlEncodingTranscoder.IsUtf16(detectedEncoding)
-                ? XmlEncodingTranscoder.TranscodeUtf16ToPreflightUtf8(xmlBytes, detectedEncoding, limits, out _)
-                : null;
+            using XmlPooledBufferWriter? transcodedUtf8 = PrepareUtf8Input(xmlBytes, limits);
             ReadOnlySpan<byte> utf8 = transcodedUtf8 is not null ? transcodedUtf8.WrittenSpan : xmlBytes;
 
             // Stage 1: Single-pass bounded UTF-8 preflight + structural signature inspection (zero DOM, zero StringBuilder Base64).
-            var extraction = new PreflightExtractionState
-            {
-                Mode = PreflightMode.EnvelopedVerify,
-                CustomSignatureProvider = effectiveOptions.CustomSignatureProvider,
-            };
-            XmlSecurityPreflightResult preflight = XmlSecurityPreflight.AnalyzeCore(
-                utf8,
-                targetSelector,
-                signatureProfile: profile,
-                encryptionProfile: null,
-                limits,
-                requireTargetReferenceMatch: true,
-                ref extraction,
-                cancellationToken);
+            EnvelopedVerifyPlan plan = RunVerifyPreflight(utf8, targetSelector, profile, limits, effectiveOptions, cancellationToken);
 
-            // Stage 2: Resolve and evaluate caller-trusted candidate certificates (ds:KeyInfo is strictly an untrusted hint).
-            IReadOnlyList<X509Certificate2> candidates = trustPolicy.ResolveCandidateCertificates(preflight.UntrustedSignerHint);
-            if (candidates is null || candidates.Count == 0)
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.UntrustedSigner, "CXML_SEC_NO_TRUSTED_CANDIDATE");
+            // Stage 2: Resolve untrusted STR / KeyInfo hints and evaluate caller-trusted candidate certificates.
+            StrResolutionResult strResolution = ResolveStrAndIntermediates(
+                utf8,
+                utf8Memory: effectiveOptions.SecurityTokenReferenceResolver is not null && plan.UntrustedSignerHint.SecurityTokenReference is not null
+                    ? utf8.ToArray()
+                    : ReadOnlyMemory<byte>.Empty,
+                plan.UntrustedSignerHint,
+                limits,
+                effectiveOptions);
 
             InlineBuffer16<(X509Certificate2 Cert, XmlTrustDecision Decision)> candInline = default;
             var trustedCandidates = new StackList<(X509Certificate2 Cert, XmlTrustDecision Decision)>(candInline, clearOnReturn: true);
             try
             {
-                string sigAlgUri = extraction.SignatureMethodUri ?? XmlSecurityAlgorithmUris.GetUri(extraction.SignatureAlgorithm);
-                string digAlgUri = extraction.DigestMethodUri ?? XmlSecurityAlgorithmUris.GetUri(extraction.DigestAlgorithm);
-                XmlSignatureAlgorithm? builtInSigAlg = XmlSecurityAlgorithmUris.TryParseSignatureAlgorithm(sigAlgUri, out XmlSignatureAlgorithm parsedBuiltIn)
-                    ? parsedBuiltIn
-                    : null;
+                IReadOnlyList<X509Certificate2> candidates = CollectAndFilterCandidates(
+                    trustPolicy.ResolveCandidateCertificates(strResolution.EffectiveHint),
+                    in strResolution);
+                if (strResolution.AdditionalCandidateHints is { Count: > 0 } extraHints)
+                {
+                    List<X509Certificate2> combined = [.. candidates];
+                    for (int h = 0; h < extraHints.Count; h++)
+                    {
+                        IReadOnlyList<X509Certificate2> more = CollectAndFilterCandidates(
+                            trustPolicy.ResolveCandidateCertificates(extraHints[h]),
+                            in strResolution);
+                        AppendDistinctCertificates(combined, more);
+                    }
+                    candidates = combined;
+                }
+
+                if (candidates.Count == 0)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.UntrustedSigner, "CXML_SEC_NO_TRUSTED_CANDIDATE");
 
                 string lastTrustCode = "CXML_SEC_UNTRUSTED_SIGNER";
                 for (int i = 0; i < candidates.Count; i++)
@@ -326,7 +335,10 @@ public static class XmlEnvelopedSignature
                     if (candidate is null)
                         continue;
 
-                    var evalCtx = new XmlSignerEvaluationContext(candidate, sigAlgUri, builtInSigAlg, profile.KeyConstraints, profile.CryptoProviders);
+                    var evalCtx = new XmlSignerEvaluationContext(candidate, plan.SigAlgUri, plan.BuiltInSigAlg, profile.KeyConstraints, profile.CryptoProviders)
+                    {
+                        UntrustedIntermediateCertificatesDer = strResolution.UntrustedIntermediatesDer,
+                    };
                     XmlTrustDecision decision = trustPolicy.EvaluateSigner(evalCtx);
                     if (decision.IsTrusted && decision.Signer is not null)
                         trustedCandidates.Add((candidate, decision));
@@ -337,132 +349,16 @@ public static class XmlEnvelopedSignature
                 if (trustedCandidates.Count == 0)
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.UntrustedSigner, lastTrustCode);
 
-                // Stage 3: Canonicalize <ds:SignedInfo> with its inherited ancestor namespace context and verify RSA signature directly.
-                var signedInfoC14nOptions = new XmlCanonicalizationOptions
-                {
-                    Algorithm = extraction.C14nAlgorithm,
-                    InclusiveNamespacePrefixes = extraction.SignedInfoPrefixList ?? [],
-                    Limits = limits,
-                };
-
-                var signedInfoWriter = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true);
-                XmlVerifiedSigner? verifiedSigner = null;
-                X509Certificate2? verifiedCert = null;
-                try
-                {
-                    _ = Utf8Canonicalizer.CanonicalizeElementByOrdinal(
-                        utf8,
-                        extraction.SignedInfoOrdinal,
-                        signedInfoWriter,
-                        signedInfoC14nOptions,
-                        cancellationToken);
-
-                    ReadOnlySpan<byte> canonicalSignedInfo = signedInfoWriter.WrittenSpan;
-                    ReadOnlySpan<byte> sigValueBytes = extraction.SignatureValueBytes!;
-
-                    int verificationAttempts = 0;
-                    for (int i = 0; i < trustedCandidates.Count; i++)
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        (X509Certificate2 cert, XmlTrustDecision decision) = trustedCandidates[i];
-                        if (!XmlSignatureCrypto.IsCertificateKeyCompatibleWithBuiltInAlgorithm(cert, builtInSigAlg))
-                            continue;
-                        if (verificationAttempts >= limits.MaxCandidateVerificationAttempts)
-                            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_CANDIDATE_KEY_LIMIT");
-                        verificationAttempts++;
-                        if (XmlSignatureCrypto.VerifyByUri(
-                            canonicalSignedInfo,
-                            sigValueBytes,
-                            sigAlgUri,
-                            cert,
-                            profile,
-                            effectiveOptions.CustomSignatureProvider,
-                            extraction.SignatureMethodParameters))
-                        {
-                            verifiedSigner = decision.Signer!;
-                            verifiedCert = cert;
-                            break;
-                        }
-                    }
-                }
-                finally
-                {
-                    signedInfoWriter.Dispose();
-                }
-
-                if (verifiedSigner is null)
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_SIGNATURE_INVALID");
-
-                // Stage 4: Single-pass streaming canonicalization + IncrementalHash digest verification of the target!
-                // Simultaneously computes the SHA-256/384/512 digest AND materializes the exact authenticated UTF-8 bytes.
-                var targetC14nOptions = new XmlCanonicalizationOptions
-                {
-                    Algorithm = extraction.RefC14nAlgorithm,
-                    InclusiveNamespacePrefixes = extraction.RefPrefixList ?? [],
-                    Limits = limits,
-                    TargetSelector = targetSelector,
-                    ExcludeEnvelopedSignature = true,
-                };
-
-                int initialCap = Math.Min(Math.Max(utf8.Length, 512), limits.MaxExpandedCanonicalBytes);
-                var canonicalTargetWriter = new XmlPooledBufferWriter(initialCap, zeroBuffersOnDispose: true);
-                try
-                {
-                    StackBuffer64<byte> computedDigestStorage = default;
-                    Span<byte> computedDigest = computedDigestStorage.AsSpan();
-                    int digestLen = Utf8Canonicalizer.CanonicalizeAndHashByUri(
-                        utf8,
-                        digAlgUri,
-                        profile.CryptoProviders,
-                        computedDigest,
-                        canonicalTargetWriter,
-                        targetC14nOptions,
-                        cancellationToken);
-
-                    if (!CryptographicOperations.FixedTimeEquals(computedDigest[..digestLen], extraction.DeclaredDigestBytes!))
-                        throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_CANONICAL_DIGEST_MISMATCH");
-
-                    var targetName = new XmlExpandedName(extraction.TargetLocalName!, extraction.TargetNamespaceUri!);
-                    string unsignedScope = targetSelector.IsWholeDocument
-                        ? GetWholeDocumentUnsignedScope(extraction.RefC14nAlgorithm)
-                        : SubtreeUnsignedScope;
-                    int? verifiedRsaBits = null;
-                    using (RSA? verifiedRsa = verifiedCert!.GetRSAPublicKey())
-                    {
-                        if (verifiedRsa is not null)
-                            verifiedRsaBits = verifiedRsa.KeySize;
-                    }
-                    XmlAlgorithmSecurityTier tier = profile.CryptoProviders.TryGetDescriptor(sigAlgUri, out XmlAlgorithmUri desc)
-                        ? desc.SecurityTier
-                        : XmlSecurityAlgorithmUris.GetSecurityTier(sigAlgUri, verifiedRsaBits);
-
-                    VerifiedXmlSelection selection = VerifiedXmlSelection.CreateFromSlice(
-                        canonicalTargetWriter.WrittenSpan,
-                        profile.Name,
-                        targetName,
-                        targetSelector.IsWholeDocument ? null : preflight.TargetId,
-                        verifiedSigner,
-                        unsignedScope,
-                        sigAlgUri,
-                        digAlgUri,
-                        tier);
-                    XmlSecurityTelemetry.RecordSuccess(
-                        activity,
-                        "xmldsig",
-                        "verify-enveloped",
-                        profile.Name,
-                        sigAlgUri,
-                        tier,
-                        verifiedSigner.ThumbprintSha256,
-                        replayKeyHashSha256: null,
-                        startTimestamp,
-                        effectiveOptions.AuditCallback);
-                    return selection;
-                }
-                finally
-                {
-                    canonicalTargetWriter.Dispose();
-                }
+                // Stage 3 & Stage 4: Canonicalize <ds:SignedInfo>, verify signature, and hash/materialize the target.
+                (resultSelection, resultSigAlgUri, resultTier, resultThumbprint) = VerifySignatureAndDigest(
+                    utf8,
+                    targetSelector,
+                    profile,
+                    limits,
+                    effectiveOptions,
+                    in plan,
+                    trustedCandidates.AsSpan(),
+                    cancellationToken);
             }
             finally
             {
@@ -481,6 +377,27 @@ public static class XmlEnvelopedSignature
                 profile.Name,
                 startTimestamp,
                 effectiveOptions.AuditCallback);
+            throw;
+        }
+
+        try
+        {
+            XmlSecurityTelemetry.RecordSuccess(
+                activity,
+                "xmldsig",
+                "verify-enveloped",
+                profile.Name,
+                resultSigAlgUri,
+                resultTier,
+                resultThumbprint,
+                replayKeyHashSha256: null,
+                startTimestamp,
+                effectiveOptions.AuditCallback);
+            return resultSelection;
+        }
+        catch
+        {
+            resultSelection.Dispose();
             throw;
         }
     }
@@ -506,6 +423,521 @@ public static class XmlEnvelopedSignature
         cancellationToken.ThrowIfCancellationRequested();
         return Verify(staged.WrittenSpan, targetSelector, trustPolicy, effectiveOptions, cancellationToken);
     }
+
+    /// <summary>
+    /// Asynchronously verifies an enveloped XMLDSig signature over UTF-8 or UTF-16 XML bytes using an
+    /// <see cref="IAsyncXmlSignerTrustPolicy"/> under the caller's profile, resource limits, and target selector.
+    /// </summary>
+    [OverloadResolutionPriority(1)]
+    public static ValueTask<VerifiedXmlSelection> VerifyAsync(
+        ReadOnlyMemory<byte> xml,
+        XmlTargetSelector targetSelector,
+        IAsyncXmlSignerTrustPolicy trustPolicy,
+        XmlVerificationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(targetSelector);
+        ArgumentNullException.ThrowIfNull(trustPolicy);
+
+        return VerifyAsyncCore(xml, stagedUtf8: null, targetSelector, trustPolicy, options ?? XmlVerificationOptions.Default, cancellationToken);
+    }
+
+    /// <summary>
+    /// Asynchronously verifies an enveloped XMLDSig signature over UTF-8 or UTF-16 XML bytes using an
+    /// <see cref="IXmlSignerTrustPolicy"/> under the caller's profile, resource limits, and target selector.
+    /// </summary>
+    public static ValueTask<VerifiedXmlSelection> VerifyAsync(
+        ReadOnlyMemory<byte> xml,
+        XmlTargetSelector targetSelector,
+        IXmlSignerTrustPolicy trustPolicy,
+        XmlVerificationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(targetSelector);
+        ArgumentNullException.ThrowIfNull(trustPolicy);
+
+        return VerifyAsyncCore(xml, stagedUtf8: null, targetSelector, SyncTrustPolicyAsyncAdapter.Wrap(trustPolicy), options ?? XmlVerificationOptions.Default, cancellationToken);
+    }
+
+    /// <summary>
+    /// Reads a bounded XML stream asynchronously and verifies its enveloped XMLDSig signature using an
+    /// <see cref="IAsyncXmlSignerTrustPolicy"/> under the caller's profile, limits, and target selector.
+    /// </summary>
+    [OverloadResolutionPriority(1)]
+    public static ValueTask<VerifiedXmlSelection> VerifyAsync(
+        Stream xmlStream,
+        XmlTargetSelector targetSelector,
+        IAsyncXmlSignerTrustPolicy trustPolicy,
+        XmlVerificationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(xmlStream);
+        ArgumentNullException.ThrowIfNull(targetSelector);
+        ArgumentNullException.ThrowIfNull(trustPolicy);
+
+        return VerifyStreamAsyncCore(xmlStream, targetSelector, trustPolicy, options ?? XmlVerificationOptions.Default, cancellationToken);
+    }
+
+    /// <summary>
+    /// Reads a bounded XML stream asynchronously and verifies its enveloped XMLDSig signature using an
+    /// <see cref="IXmlSignerTrustPolicy"/> under the caller's profile, limits, and target selector.
+    /// </summary>
+    public static ValueTask<VerifiedXmlSelection> VerifyAsync(
+        Stream xmlStream,
+        XmlTargetSelector targetSelector,
+        IXmlSignerTrustPolicy trustPolicy,
+        XmlVerificationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(xmlStream);
+        ArgumentNullException.ThrowIfNull(targetSelector);
+        ArgumentNullException.ThrowIfNull(trustPolicy);
+
+        return VerifyStreamAsyncCore(xmlStream, targetSelector, SyncTrustPolicyAsyncAdapter.Wrap(trustPolicy), options ?? XmlVerificationOptions.Default, cancellationToken);
+    }
+
+    /// <summary>
+    /// Asynchronously verifies an enveloped XMLDSig signature over a possibly segmented UTF-8 or UTF-16 XML
+    /// <see cref="ReadOnlySequence{T}"/> using an <see cref="IAsyncXmlSignerTrustPolicy"/>.
+    /// </summary>
+    [OverloadResolutionPriority(1)]
+    public static ValueTask<VerifiedXmlSelection> VerifyAsync(
+        ReadOnlySequence<byte> xml,
+        XmlTargetSelector targetSelector,
+        IAsyncXmlSignerTrustPolicy trustPolicy,
+        XmlVerificationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(targetSelector);
+        ArgumentNullException.ThrowIfNull(trustPolicy);
+
+        return VerifySequenceAsyncCore(xml, targetSelector, trustPolicy, options ?? XmlVerificationOptions.Default, cancellationToken);
+    }
+
+    /// <summary>
+    /// Asynchronously verifies an enveloped XMLDSig signature over a possibly segmented UTF-8 or UTF-16 XML
+    /// <see cref="ReadOnlySequence{T}"/> using an <see cref="IXmlSignerTrustPolicy"/>.
+    /// </summary>
+    public static ValueTask<VerifiedXmlSelection> VerifyAsync(
+        ReadOnlySequence<byte> xml,
+        XmlTargetSelector targetSelector,
+        IXmlSignerTrustPolicy trustPolicy,
+        XmlVerificationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(targetSelector);
+        ArgumentNullException.ThrowIfNull(trustPolicy);
+
+        return VerifySequenceAsyncCore(xml, targetSelector, SyncTrustPolicyAsyncAdapter.Wrap(trustPolicy), options ?? XmlVerificationOptions.Default, cancellationToken);
+    }
+
+    private static async ValueTask<VerifiedXmlSelection> VerifyStreamAsyncCore(
+        Stream xmlStream,
+        XmlTargetSelector targetSelector,
+        IAsyncXmlSignerTrustPolicy trustPolicy,
+        XmlVerificationOptions effectiveOptions,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using XmlPooledBufferWriter staged = await XmlDetachedResource.ReadBoundedStreamAsync(
+            xmlStream,
+            effectiveOptions.Limits.MaxInputBytes,
+            cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return await VerifyAsyncCore(ReadOnlyMemory<byte>.Empty, staged, targetSelector, trustPolicy, effectiveOptions, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async ValueTask<VerifiedXmlSelection> VerifySequenceAsyncCore(
+        ReadOnlySequence<byte> xml,
+        XmlTargetSelector targetSelector,
+        IAsyncXmlSignerTrustPolicy trustPolicy,
+        XmlVerificationOptions effectiveOptions,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (xml.IsSingleSegment)
+            return await VerifyAsyncCore(xml.First, stagedUtf8: null, targetSelector, trustPolicy, effectiveOptions, cancellationToken).ConfigureAwait(false);
+        if (xml.IsEmpty)
+            return await VerifyAsyncCore(ReadOnlyMemory<byte>.Empty, stagedUtf8: null, targetSelector, trustPolicy, effectiveOptions, cancellationToken).ConfigureAwait(false);
+        if (xml.Length > effectiveOptions.Limits.MaxInputBytes)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
+
+        int length = (int)xml.Length;
+        byte[] rented = ArrayPool<byte>.Shared.Rent(length);
+        try
+        {
+            xml.CopyTo(rented);
+            return await VerifyAsyncCore(rented.AsMemory(0, length), stagedUtf8: null, targetSelector, trustPolicy, effectiveOptions, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            ZeroingArrayPool.Return(rented);
+        }
+    }
+
+    private static async ValueTask<VerifiedXmlSelection> VerifyAsyncCore(
+        ReadOnlyMemory<byte> xml,
+        XmlPooledBufferWriter? stagedUtf8,
+        XmlTargetSelector targetSelector,
+        IAsyncXmlSignerTrustPolicy trustPolicy,
+        XmlVerificationOptions effectiveOptions,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        XmlSignatureProfile profile = effectiveOptions.Profile;
+        XmlSecurityLimits limits = effectiveOptions.Limits;
+        long startTimestamp = Stopwatch.GetTimestamp();
+        using Activity? activity = XmlSecurityTelemetry.StartActivity("xmldsig", "verify-enveloped");
+
+        VerifiedXmlSelection resultSelection;
+        string resultSigAlgUri;
+        XmlAlgorithmSecurityTier resultTier;
+        string resultThumbprint;
+        try
+        {
+            ValidateVerificationProfile(targetSelector, profile);
+
+            using XmlSecurityAdmissionLease? lease = effectiveOptions.AdmissionGate?.AcquireImmediate();
+            using XmlPooledBufferWriter? transcodedUtf8 = PrepareUtf8Input(GetInputSpan(xml, stagedUtf8), limits);
+
+            // Stage 1: Single-pass bounded UTF-8 preflight + structural signature inspection.
+            EnvelopedVerifyPlan plan = RunVerifyPreflight(
+                GetUtf8Span(xml, stagedUtf8, transcodedUtf8),
+                targetSelector,
+                profile,
+                limits,
+                effectiveOptions,
+                cancellationToken);
+
+            // Stage 2: Asynchronously resolve untrusted STR / KeyInfo hints and evaluate caller-trusted candidate certificates.
+            ReadOnlyMemory<byte> utf8MemoryForResolver = ReadOnlyMemory<byte>.Empty;
+            if (effectiveOptions.SecurityTokenReferenceResolver is not null && plan.UntrustedSignerHint.SecurityTokenReference is not null)
+            {
+                utf8MemoryForResolver = (transcodedUtf8 is not null || stagedUtf8 is not null)
+                    ? GetUtf8Span(xml, stagedUtf8, transcodedUtf8).ToArray()
+                    : xml;
+            }
+            StrResolutionResult strResolution = ResolveStrAndIntermediates(
+                GetUtf8Span(xml, stagedUtf8, transcodedUtf8),
+                utf8MemoryForResolver,
+                plan.UntrustedSignerHint,
+                limits,
+                effectiveOptions);
+
+            IReadOnlyList<X509Certificate2> candidates = CollectAndFilterCandidates(
+                await trustPolicy.ResolveCandidateCertificatesAsync(strResolution.EffectiveHint, cancellationToken).ConfigureAwait(false),
+                in strResolution);
+            if (strResolution.AdditionalCandidateHints is { Count: > 0 } extraHints)
+            {
+                List<X509Certificate2> combined = [.. candidates];
+                for (int h = 0; h < extraHints.Count; h++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    IReadOnlyList<X509Certificate2> more = CollectAndFilterCandidates(
+                        await trustPolicy.ResolveCandidateCertificatesAsync(extraHints[h], cancellationToken).ConfigureAwait(false),
+                        in strResolution);
+                    AppendDistinctCertificates(combined, more);
+                }
+                candidates = combined;
+            }
+
+            if (candidates.Count == 0)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.UntrustedSigner, "CXML_SEC_NO_TRUSTED_CANDIDATE");
+
+            var trustedCandidates = new (X509Certificate2 Cert, XmlTrustDecision Decision)[candidates.Count];
+            int trustedCount = 0;
+            try
+            {
+                string lastTrustCode = "CXML_SEC_UNTRUSTED_SIGNER";
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    X509Certificate2 candidate = candidates[i];
+                    if (candidate is null)
+                        continue;
+
+                    var evalCtx = new XmlSignerEvaluationContext(candidate, plan.SigAlgUri, plan.BuiltInSigAlg, profile.KeyConstraints, profile.CryptoProviders)
+                    {
+                        UntrustedIntermediateCertificatesDer = strResolution.UntrustedIntermediatesDer,
+                    };
+                    XmlTrustDecision decision = await trustPolicy
+                        .EvaluateSignerAsync(evalCtx, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (decision.IsTrusted && decision.Signer is not null)
+                        trustedCandidates[trustedCount++] = (candidate, decision);
+                    else
+                        lastTrustCode = decision.DiagnosticCode;
+                }
+
+                if (trustedCount == 0)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.UntrustedSigner, lastTrustCode);
+
+                // Stage 3 & Stage 4: Canonicalize <ds:SignedInfo>, verify signature, and hash/materialize the target.
+                (resultSelection, resultSigAlgUri, resultTier, resultThumbprint) = VerifySignatureAndDigest(
+                    GetUtf8Span(xml, stagedUtf8, transcodedUtf8),
+                    targetSelector,
+                    profile,
+                    limits,
+                    effectiveOptions,
+                    in plan,
+                    trustedCandidates.AsSpan(0, trustedCount),
+                    cancellationToken);
+            }
+            finally
+            {
+                if (trustedCount > 0)
+                    Array.Clear(trustedCandidates, 0, trustedCount);
+            }
+        }
+        catch (XmlSecurityException ex)
+        {
+            XmlSecurityTelemetry.RecordFailure(
+                activity,
+                "xmldsig",
+                "verify-enveloped",
+                "verify",
+                ex.FailureKind,
+                ex.FailureCode,
+                profile.Name,
+                startTimestamp,
+                effectiveOptions.AuditCallback);
+            throw;
+        }
+
+        try
+        {
+            XmlSecurityTelemetry.RecordSuccess(
+                activity,
+                "xmldsig",
+                "verify-enveloped",
+                profile.Name,
+                resultSigAlgUri,
+                resultTier,
+                resultThumbprint,
+                replayKeyHashSha256: null,
+                startTimestamp,
+                effectiveOptions.AuditCallback);
+            return resultSelection;
+        }
+        catch
+        {
+            resultSelection.Dispose();
+            throw;
+        }
+    }
+
+    private static ReadOnlySpan<byte> GetInputSpan(ReadOnlyMemory<byte> xml, XmlPooledBufferWriter? stagedUtf8) =>
+        stagedUtf8 is not null ? stagedUtf8.WrittenSpan : xml.Span;
+
+    private static ReadOnlySpan<byte> GetUtf8Span(ReadOnlyMemory<byte> xml, XmlPooledBufferWriter? stagedUtf8, XmlPooledBufferWriter? transcodedUtf8) =>
+        transcodedUtf8 is not null ? transcodedUtf8.WrittenSpan : GetInputSpan(xml, stagedUtf8);
+
+    private static XmlPooledBufferWriter? PrepareUtf8Input(ReadOnlySpan<byte> xmlBytes, XmlSecurityLimits limits)
+    {
+        if (xmlBytes.IsEmpty)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_EMPTY_INPUT");
+        if (xmlBytes.Length > limits.MaxInputBytes)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
+
+        XmlDetectedEncoding detectedEncoding = XmlEncodingTranscoder.DetectEncoding(xmlBytes);
+        return XmlEncodingTranscoder.IsUtf16(detectedEncoding)
+            ? XmlEncodingTranscoder.TranscodeUtf16ToPreflightUtf8(xmlBytes, detectedEncoding, limits, out _)
+            : null;
+    }
+
+    private static EnvelopedVerifyPlan RunVerifyPreflight(
+        ReadOnlySpan<byte> utf8,
+        XmlTargetSelector targetSelector,
+        XmlSignatureProfile profile,
+        XmlSecurityLimits limits,
+        XmlVerificationOptions effectiveOptions,
+        CancellationToken cancellationToken)
+    {
+        var extraction = new PreflightExtractionState
+        {
+            Mode = PreflightMode.EnvelopedVerify,
+            CustomSignatureProvider = effectiveOptions.CustomSignatureProvider,
+            AllowExternalStrReference = effectiveOptions.SecurityTokenReferenceResolver is not null,
+        };
+        XmlSecurityPreflightResult preflight = XmlSecurityPreflight.AnalyzeCore(
+            utf8,
+            targetSelector,
+            signatureProfile: profile,
+            encryptionProfile: null,
+            limits,
+            requireTargetReferenceMatch: true,
+            ref extraction,
+            cancellationToken);
+
+        string sigAlgUri = extraction.SignatureMethodUri ?? XmlSecurityAlgorithmUris.GetUri(extraction.SignatureAlgorithm);
+        string digAlgUri = extraction.DigestMethodUri ?? XmlSecurityAlgorithmUris.GetUri(extraction.DigestAlgorithm);
+        XmlSignatureAlgorithm? builtInSigAlg = XmlSecurityAlgorithmUris.TryParseSignatureAlgorithm(sigAlgUri, out XmlSignatureAlgorithm parsedBuiltIn)
+            ? parsedBuiltIn
+            : null;
+
+        return new EnvelopedVerifyPlan(
+            preflight.UntrustedSignerHint,
+            preflight.TargetId,
+            sigAlgUri,
+            digAlgUri,
+            builtInSigAlg,
+            extraction.C14nAlgorithm,
+            extraction.RefC14nAlgorithm,
+            extraction.SignedInfoPrefixList ?? [],
+            extraction.RefPrefixList ?? [],
+            extraction.SignedInfoOrdinal,
+            extraction.SignatureValueBytes!,
+            extraction.DeclaredDigestBytes!,
+            extraction.SignatureMethodParameters,
+            extraction.TargetLocalName!,
+            extraction.TargetNamespaceUri!);
+    }
+
+    private static (VerifiedXmlSelection Selection, string SigAlgUri, XmlAlgorithmSecurityTier Tier, string Thumbprint) VerifySignatureAndDigest(
+        ReadOnlySpan<byte> utf8,
+        XmlTargetSelector targetSelector,
+        XmlSignatureProfile profile,
+        XmlSecurityLimits limits,
+        XmlVerificationOptions effectiveOptions,
+        in EnvelopedVerifyPlan plan,
+        ReadOnlySpan<(X509Certificate2 Cert, XmlTrustDecision Decision)> trustedCandidates,
+        CancellationToken cancellationToken)
+    {
+        // Stage 3: Canonicalize <ds:SignedInfo> with its inherited ancestor namespace context and verify signature directly.
+        var signedInfoC14nOptions = new XmlCanonicalizationOptions
+        {
+            Algorithm = plan.C14nAlgorithm,
+            InclusiveNamespacePrefixes = plan.SignedInfoPrefixList,
+            Limits = limits,
+        };
+
+        var signedInfoWriter = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true);
+        XmlVerifiedSigner? verifiedSigner = null;
+        X509Certificate2? verifiedCert = null;
+        try
+        {
+            _ = Utf8Canonicalizer.CanonicalizeElementByOrdinal(
+                utf8,
+                plan.SignedInfoOrdinal,
+                signedInfoWriter,
+                signedInfoC14nOptions,
+                cancellationToken);
+
+            ReadOnlySpan<byte> canonicalSignedInfo = signedInfoWriter.WrittenSpan;
+            ReadOnlySpan<byte> sigValueBytes = plan.SignatureValueBytes;
+
+            int verificationAttempts = 0;
+            for (int i = 0; i < trustedCandidates.Length; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                (X509Certificate2 cert, XmlTrustDecision decision) = trustedCandidates[i];
+                if (!XmlSignatureCrypto.IsCertificateKeyCompatibleWithBuiltInAlgorithm(cert, plan.BuiltInSigAlg))
+                    continue;
+                if (verificationAttempts >= limits.MaxCandidateVerificationAttempts)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_CANDIDATE_KEY_LIMIT");
+                verificationAttempts++;
+                if (XmlSignatureCrypto.VerifyByUri(
+                    canonicalSignedInfo,
+                    sigValueBytes,
+                    plan.SigAlgUri,
+                    cert,
+                    profile,
+                    effectiveOptions.CustomSignatureProvider,
+                    plan.SignatureMethodParameters))
+                {
+                    verifiedSigner = decision.Signer!;
+                    verifiedCert = cert;
+                    break;
+                }
+            }
+        }
+        finally
+        {
+            signedInfoWriter.Dispose();
+        }
+
+        if (verifiedSigner is null)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_SIGNATURE_INVALID");
+
+        // Stage 4: Single-pass streaming canonicalization + IncrementalHash digest verification of the target.
+        // Simultaneously computes the SHA-256/384/512 digest AND materializes the exact authenticated UTF-8 bytes.
+        var targetC14nOptions = new XmlCanonicalizationOptions
+        {
+            Algorithm = plan.RefC14nAlgorithm,
+            InclusiveNamespacePrefixes = plan.RefPrefixList,
+            Limits = limits,
+            TargetSelector = targetSelector,
+            ExcludeEnvelopedSignature = true,
+        };
+
+        int initialCap = Math.Min(Math.Max(utf8.Length, 512), limits.MaxExpandedCanonicalBytes);
+        var canonicalTargetWriter = new XmlPooledBufferWriter(initialCap, zeroBuffersOnDispose: true);
+        try
+        {
+            StackBuffer64<byte> computedDigestStorage = default;
+            Span<byte> computedDigest = computedDigestStorage.AsSpan();
+            int digestLen = Utf8Canonicalizer.CanonicalizeAndHashByUri(
+                utf8,
+                plan.DigAlgUri,
+                profile.CryptoProviders,
+                computedDigest,
+                canonicalTargetWriter,
+                targetC14nOptions,
+                cancellationToken);
+
+            if (!CryptographicOperations.FixedTimeEquals(computedDigest[..digestLen], plan.DeclaredDigestBytes))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_CANONICAL_DIGEST_MISMATCH");
+
+            var targetName = new XmlExpandedName(plan.TargetLocalName, plan.TargetNamespaceUri);
+            string unsignedScope = targetSelector.IsWholeDocument
+                ? GetWholeDocumentUnsignedScope(plan.RefC14nAlgorithm)
+                : SubtreeUnsignedScope;
+            int? verifiedRsaBits = null;
+            using (RSA? verifiedRsa = XmlSignatureCrypto.TryExtractRsaPublicKey(verifiedCert!, out _))
+            {
+                if (verifiedRsa is not null)
+                    verifiedRsaBits = verifiedRsa.KeySize;
+            }
+            XmlAlgorithmSecurityTier tier = profile.CryptoProviders.TryGetDescriptor(plan.SigAlgUri, out XmlAlgorithmUri desc)
+                ? desc.SecurityTier
+                : XmlSecurityAlgorithmUris.GetSecurityTier(plan.SigAlgUri, verifiedRsaBits);
+
+            VerifiedXmlSelection selection = VerifiedXmlSelection.CreateFromSlice(
+                canonicalTargetWriter.WrittenSpan,
+                profile.Name,
+                targetName,
+                targetSelector.IsWholeDocument ? null : plan.TargetId,
+                verifiedSigner,
+                unsignedScope,
+                plan.SigAlgUri,
+                plan.DigAlgUri,
+                tier);
+            return (selection, plan.SigAlgUri, tier, verifiedSigner.ThumbprintSha256);
+        }
+        finally
+        {
+            canonicalTargetWriter.Dispose();
+        }
+    }
+
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct EnvelopedVerifyPlan(
+        XmlSignerHint UntrustedSignerHint,
+        string? TargetId,
+        string SigAlgUri,
+        string DigAlgUri,
+        XmlSignatureAlgorithm? BuiltInSigAlg,
+        XmlCanonicalizationAlgorithm C14nAlgorithm,
+        XmlCanonicalizationAlgorithm RefC14nAlgorithm,
+        string[] SignedInfoPrefixList,
+        string[] RefPrefixList,
+        int SignedInfoOrdinal,
+        byte[] SignatureValueBytes,
+        byte[] DeclaredDigestBytes,
+        XmlSignatureMethodParameters? SignatureMethodParameters,
+        string TargetLocalName,
+        string TargetNamespaceUri);
 
     private static void ValidateSigningConfiguration(XmlTargetSelector targetSelector, XmlSigningOptions options)
     {
@@ -558,7 +990,255 @@ public static class XmlEnvelopedSignature
         {
             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_INCLUSIVE_PREFIXES_FOR_INCLUSIVE_C14N");
         }
+
+        if (options.AdditionalKeyInfoCertificates is { Count: > 0 } additionalCerts)
+        {
+            for (int i = 0; i < additionalCerts.Count; i++)
+            {
+                if (additionalCerts[i] is null)
+                    throw new ArgumentException("AdditionalKeyInfoCertificates cannot contain null entries.", nameof(options));
+            }
+        }
     }
+
+    private static List<ReadOnlyMemory<byte>>? CollectKeyInfoCertificatesDer(
+        X509Certificate2? leafCertificate,
+        IReadOnlyList<X509Certificate2>? additionalCertificates,
+        XmlSecurityLimits limits)
+    {
+        if (leafCertificate is null)
+            return null;
+
+        int maxCerts = limits.MaxKeyInfoCertificates;
+        List<ReadOnlyMemory<byte>> emitted = [with(1 + (additionalCertificates?.Count ?? 0)), leafCertificate.RawDataMemory];
+
+        if (additionalCertificates is { Count: > 0 })
+        {
+            for (int i = 0; i < additionalCertificates.Count; i++)
+            {
+                X509Certificate2 extra = additionalCertificates[i]
+                    ?? throw new ArgumentException("AdditionalKeyInfoCertificates cannot contain null entries.", nameof(additionalCertificates));
+                ReadOnlyMemory<byte> extraDer = extra.RawDataMemory;
+                if (ContainsExactDer(emitted, extraDer.Span))
+                    continue;
+                if (emitted.Count >= maxCerts)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_CERTIFICATES");
+                emitted.Add(extraDer);
+            }
+        }
+
+        return emitted;
+    }
+
+    private static bool ContainsExactDer(List<ReadOnlyMemory<byte>> list, ReadOnlySpan<byte> candidate)
+    {
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i].Span.SequenceEqual(candidate))
+                return true;
+        }
+        return false;
+    }
+
+    private static StrResolutionResult ResolveStrAndIntermediates(
+        ReadOnlySpan<byte> utf8,
+        ReadOnlyMemory<byte> utf8Memory,
+        XmlSignerHint rawHint,
+        XmlSecurityLimits limits,
+        XmlVerificationOptions effectiveOptions)
+    {
+        ReadOnlyMemory<byte>[] intermediates = ExtractUntrustedIntermediates(rawHint);
+        if (rawHint.SecurityTokenReference is not { } str || !rawHint.RawCertificateDer.IsEmpty)
+        {
+            return new StrResolutionResult(rawHint, intermediates, [], ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty);
+        }
+
+        // 1. Custom opt-in STR resolver (still strictly untrusted candidates).
+        if (effectiveOptions.SecurityTokenReferenceResolver is { } resolver)
+        {
+            IReadOnlyList<ReadOnlyMemory<byte>> resolved = resolver.ResolveCertificates(str, utf8Memory, limits);
+            if (resolved is { Count: > 0 })
+            {
+                if (resolved.Count > limits.MaxKeyInfoCertificates)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_CERTIFICATES");
+
+                var valid = new List<ReadOnlyMemory<byte>>(resolved.Count);
+                for (int i = 0; i < resolved.Count; i++)
+                {
+                    if (!resolved[i].IsEmpty)
+                        valid.Add(resolved[i]);
+                }
+
+                if (valid.Count > 0)
+                {
+                    IReadOnlyList<ReadOnlyMemory<byte>> effectiveIntermediates =
+                        intermediates.Length > 0
+                            ? intermediates
+                            : (valid.Count > 1 ? SliceFrom(valid, 1) : []);
+                    var primaryHint = new XmlSignerHint(valid[0], rawHint.KeyName, valid, str);
+                    List<XmlSignerHint>? extraHints = null;
+                    if (valid.Count > 1)
+                    {
+                        extraHints = [with(valid.Count - 1)];
+                        for (int i = 1; i < valid.Count; i++)
+                            extraHints.Add(new XmlSignerHint(valid[i], rawHint.KeyName, null, str));
+                    }
+                    return new StrResolutionResult(
+                        primaryHint,
+                        effectiveIntermediates,
+                        extraHints ?? [],
+                        ReadOnlyMemory<byte>.Empty,
+                        ReadOnlyMemory<byte>.Empty);
+                }
+            }
+        }
+
+        // 2. <wsse:Reference URI="..."/> (same-document #id -> wsse:BinarySecurityToken)
+        if (!string.IsNullOrEmpty(str.ReferenceUri))
+        {
+            if (!WsseSecurityTokenReferenceHelper.IsSameDocumentFragmentUri(str.ReferenceUri, out _))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_EXTERNAL_KEY_REF");
+            if (!effectiveOptions.ResolveSameDocumentWsseBinarySecurityTokens)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_STR_RESOLUTION_DISABLED");
+            if (!string.IsNullOrEmpty(str.ReferenceValueType) &&
+                !WsseSecurityTokenReferenceHelper.IsX509v3ValueType(str.ReferenceValueType))
+            {
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_STR_INVALID_VALUE_TYPE");
+            }
+
+            byte[]? bstDer = WsseSecurityTokenReferenceHelper.ResolveSameDocumentBinarySecurityTokenDer(utf8, str.ReferenceUri, limits);
+            if (bstDer is null || bstDer.Length == 0)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.TargetNotFound, "CXML_SEC_STR_TOKEN_NOT_FOUND");
+
+            var bstHint = new XmlSignerHint(bstDer, rawHint.KeyName, [bstDer], str);
+            return new StrResolutionResult(bstHint, intermediates, [], ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty);
+        }
+
+        // 3. <wsse:Embedded> token certificate
+        if (str.HasEmbeddedToken && !str.EmbeddedCertificateDer.IsEmpty)
+        {
+            var embeddedHint = new XmlSignerHint(str.EmbeddedCertificateDer, rawHint.KeyName, [str.EmbeddedCertificateDer], str);
+            return new StrResolutionResult(embeddedHint, intermediates, [], ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty);
+        }
+
+        // 4. Nested <ds:X509Data> directly inside <wsse:SecurityTokenReference>
+        if (str.NestedX509CertificatesDer.Count > 0)
+        {
+            IReadOnlyList<ReadOnlyMemory<byte>> nestedChain = str.NestedX509CertificatesDer;
+            IReadOnlyList<ReadOnlyMemory<byte>> nestedIntermediates =
+                intermediates.Length > 0 ? intermediates : (nestedChain.Count > 1 ? SliceFrom(nestedChain, 1) : []);
+            var nestedHint = new XmlSignerHint(nestedChain[0], rawHint.KeyName, nestedChain, str);
+            return new StrResolutionResult(nestedHint, nestedIntermediates, [], ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty);
+        }
+
+        // 5. <wsse:KeyIdentifier> (SKI constant-time match, or opt-in ThumbprintSHA1 key-lookup hint ONLY)
+        if (!string.IsNullOrEmpty(str.KeyIdentifierValueType) || !str.KeyIdentifierBytes.IsEmpty)
+        {
+            if (WsseSecurityTokenReferenceHelper.IsSkiValueType(str.KeyIdentifierValueType))
+            {
+                if (str.KeyIdentifierBytes.IsEmpty)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_INVALID_KEY_IDENTIFIER");
+                var skiHint = new XmlSignerHint(ReadOnlyMemory<byte>.Empty, rawHint.KeyName);
+                return new StrResolutionResult(skiHint, intermediates, [], str.KeyIdentifierBytes, ReadOnlyMemory<byte>.Empty);
+            }
+
+            if (WsseSecurityTokenReferenceHelper.IsThumbprintSha1ValueType(str.KeyIdentifierValueType))
+            {
+                if (!effectiveOptions.AllowWsseThumbprintSha1KeyHint)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_STR_THUMBPRINT_SHA1_DISABLED");
+                if (str.KeyIdentifierBytes.Length != 20)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_INVALID_KEY_IDENTIFIER");
+                var thumbHint = new XmlSignerHint(ReadOnlyMemory<byte>.Empty, rawHint.KeyName);
+                return new StrResolutionResult(thumbHint, intermediates, [], ReadOnlyMemory<byte>.Empty, str.KeyIdentifierBytes);
+            }
+
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_STR_RESOLUTION_DISABLED");
+        }
+
+        // Empty <wsse:SecurityTokenReference/> without any other key hint must fail closed.
+        throw XmlSecurityException.Create(XmlSecurityFailureKind.UntrustedSigner, "CXML_SEC_NO_TRUSTED_CANDIDATE");
+    }
+
+    private static ReadOnlyMemory<byte>[] ExtractUntrustedIntermediates(XmlSignerHint rawHint)
+    {
+        if (rawHint.CertificateChainDer.Count > 1)
+            return SliceFrom(rawHint.CertificateChainDer, 1);
+        if (rawHint.SecurityTokenReference?.NestedX509CertificatesDer is { Count: > 1 } nested)
+            return SliceFrom(nested, 1);
+        return [];
+    }
+
+    private static ReadOnlyMemory<byte>[] SliceFrom(IReadOnlyList<ReadOnlyMemory<byte>> source, int startIndex)
+    {
+        int count = source.Count - startIndex;
+        if (count <= 0)
+            return [];
+        var result = new ReadOnlyMemory<byte>[count];
+        for (int i = 0; i < count; i++)
+            result[i] = source[startIndex + i];
+        return result;
+    }
+
+    private static IReadOnlyList<X509Certificate2> CollectAndFilterCandidates(
+        IReadOnlyList<X509Certificate2>? candidates,
+        in StrResolutionResult strResolution)
+    {
+        if (candidates is null || candidates.Count == 0)
+            return [];
+
+        bool filterSki = !strResolution.RequiredSkiMatch.IsEmpty;
+        bool filterThumb = !strResolution.RequiredThumbprintSha1Match.IsEmpty;
+        if (!filterSki && !filterThumb)
+            return candidates;
+
+        var matched = new List<X509Certificate2>(candidates.Count);
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            X509Certificate2 candidate = candidates[i];
+            if (candidate is null)
+                continue;
+            if (filterSki && !XmlKeyInfoMatcher.MatchesSubjectKeyIdentifier(candidate, strResolution.RequiredSkiMatch.Span))
+                continue;
+            if (filterThumb && !XmlKeyInfoMatcher.MatchesSha1Thumbprint(candidate, strResolution.RequiredThumbprintSha1Match.Span))
+                continue;
+            matched.Add(candidate);
+        }
+        return matched;
+    }
+
+    private static void AppendDistinctCertificates(List<X509Certificate2> target, IReadOnlyList<X509Certificate2> additions)
+    {
+        for (int i = 0; i < additions.Count; i++)
+        {
+            X509Certificate2 candidate = additions[i];
+            if (candidate is null)
+                continue;
+
+            bool exists = false;
+            ReadOnlySpan<byte> candDer = candidate.RawDataMemory.Span;
+            for (int j = 0; j < target.Count; j++)
+            {
+                if (target[j] is not null &&
+                    (ReferenceEquals(target[j], candidate) ||
+                     CryptographicOperations.FixedTimeEquals(target[j].RawDataMemory.Span, candDer)))
+                {
+                    exists = true;
+                    break;
+                }
+            }
+
+            if (!exists)
+                target.Add(candidate);
+        }
+    }
+
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct StrResolutionResult(
+        XmlSignerHint EffectiveHint,
+        IReadOnlyList<ReadOnlyMemory<byte>> UntrustedIntermediatesDer,
+        IReadOnlyList<XmlSignerHint> AdditionalCandidateHints,
+        ReadOnlyMemory<byte> RequiredSkiMatch,
+        ReadOnlyMemory<byte> RequiredThumbprintSha1Match);
 
     private static void ValidateVerificationProfile(XmlTargetSelector targetSelector, XmlSignatureProfile profile)
     {
@@ -737,6 +1417,9 @@ public static class XmlEnvelopedSignature
             : null;
 
         bool emitCert = options.IncludeKeyInfoCertificate && credentials.Certificate is not null;
+        List<ReadOnlyMemory<byte>>? keyInfoCertsDer = emitCert
+            ? CollectKeyInfoCertificatesDer(credentials.Certificate, options.AdditionalKeyInfoCertificates, options.Limits)
+            : null;
         bool emitKeyName = !string.IsNullOrWhiteSpace(options.KeyName);
         if (emitKeyName && !XmlName.IsValidXmlChars(options.KeyName))
         {
@@ -744,7 +1427,7 @@ public static class XmlEnvelopedSignature
         }
 
         using var sink = new XmlPooledBufferWriter(2048, zeroBuffersOnDispose: true);
-        using (var writer = new Utf8XmlWriter(sink, maxDepth: 16, maxNameLength: 256, maxAttributes: 16, maxDocumentBytes: 1024 * 1024, namespaceMode: true))
+        using (var writer = new Utf8XmlWriter(sink, maxDepth: 16, maxNameLength: 256, maxAttributes: 16, maxDocumentBytes: Math.Max(1024 * 1024, options.Limits.MaxInputBytes), namespaceMode: true))
         {
             writer.StartElement("Signature");
             writer.Attribute("xmlns", XmlSecurityAlgorithmUris.XmlDsigNamespace);
@@ -757,15 +1440,18 @@ public static class XmlEnvelopedSignature
             writer.Base64Value(signatureBytes);
             writer.EndElement();
 
-            if (emitCert || emitKeyName)
+            if (keyInfoCertsDer is { Count: > 0 } || emitKeyName)
             {
                 writer.StartElement("KeyInfo");
-                if (emitCert)
+                if (keyInfoCertsDer is { Count: > 0 })
                 {
                     writer.StartElement("X509Data");
-                    writer.StartElement("X509Certificate");
-                    writer.Base64Value(credentials.Certificate!.RawDataMemory.Span);
-                    writer.EndElement();
+                    for (int i = 0; i < keyInfoCertsDer.Count; i++)
+                    {
+                        writer.StartElement("X509Certificate");
+                        writer.Base64Value(keyInfoCertsDer[i].Span);
+                        writer.EndElement();
+                    }
                     writer.EndElement();
                 }
                 if (emitKeyName)

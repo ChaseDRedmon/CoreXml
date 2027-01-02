@@ -65,7 +65,7 @@ internal static class MtomHttpHelpers
             throw new XmlProcessingException("MTOM HTTP Content-Type header cannot be missing.");
 
         if (!string.Equals(contentType.MediaType, XmlXopConstants.MultipartRelatedMediaType, StringComparison.OrdinalIgnoreCase))
-            throw new XmlProcessingException($"Expected 'multipart/related' MTOM Content-Type; found '{contentType.MediaType}'.");
+            throw new XmlProcessingException("Expected 'multipart/related' MTOM Content-Type header.");
 
         string? boundary = null;
         string? typeParam = null;
@@ -97,7 +97,7 @@ internal static class MtomHttpHelpers
         if (typeParam is not null &&
             !string.Equals(typeParam, XmlXopConstants.XopMediaType, StringComparison.OrdinalIgnoreCase))
         {
-            throw new XmlProcessingException($"MTOM Content-Type 'type' parameter must be '{XmlXopConstants.XopMediaType}'; found '{typeParam}'.");
+            throw new XmlProcessingException($"MTOM Content-Type 'type' parameter must be '{XmlXopConstants.XopMediaType}'.");
         }
 
         if (!IsValidBoundary(boundary))
@@ -116,7 +116,7 @@ internal static class MtomHttpHelpers
             !mediaType.StartsWith("multipart/", StringComparison.OrdinalIgnoreCase) ||
             mediaType.Length <= "multipart/".Length)
         {
-            throw new XmlProcessingException($"Expected a 'multipart/*' Content-Type; found '{mediaType}'.");
+            throw new XmlProcessingException("Expected a 'multipart/*' Content-Type header.");
         }
 
         string? boundary = null;

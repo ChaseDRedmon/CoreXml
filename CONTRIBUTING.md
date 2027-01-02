@@ -50,10 +50,12 @@ dotnet test --project tests/CoreXml.Schema.Tests/CoreXml.Schema.Tests.csproj -c 
 dotnet test --project tests/CoreXml.Schematron.Tests/CoreXml.Schematron.Tests.csproj -c Release
 dotnet test --project tests/CoreXml.FSharp.Tests/CoreXml.FSharp.Tests.fsproj -c Release
 
-# Permanent fuzz regressions, W3C corpus suite & isolated BCL parity harness
+# Permanent fuzz regressions, W3C corpus suite, isolated BCL parity harness & Python tooling tests
 dotnet test --project tests/CoreXml.FuzzRegressions/CoreXml.FuzzRegressions.csproj -c Release
 dotnet test --project tests/CoreXml.BclParity.Tests/CoreXml.BclParity.Tests.csproj -c Release
 dotnet test --project tests/CoreXml.Corpus.Tests/CoreXml.Corpus.Tests.csproj -c Release
+python3 -I -B -m unittest discover -s tools/stx-workflow -p 'test_*.py' -v
+python3 -I -B -m unittest discover -s tools/benchmarks -p 'test_*.py' -v
 ```
 
 See [docs/ENGINEERING.md](docs/ENGINEERING.md#fuzzing-and-security-audit-runbook) for running the 11-target / 8-corpus fuzzing harness (`tools/CoreXml.Fuzzing`), [docs/CONFORMANCE.md](docs/CONFORMANCE.md#bcl-systemxml-parity-and-intentional-divergences) for the BCL parity triage ledger, and [docs/RELEASE-CHECKLIST.md](docs/RELEASE-CHECKLIST.md) for the full pre-deployment release verification checklist.

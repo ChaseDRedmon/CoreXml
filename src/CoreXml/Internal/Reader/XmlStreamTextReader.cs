@@ -23,7 +23,8 @@ internal sealed class XmlStreamTextReader : TextReader
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Caller owns the Stream lifetime; XmlStreamTextReader never disposes borrowed streams.")]
-    private readonly Stream _source;
+    private readonly Stream? _source;
+    private ReadOnlyMemory<byte> _memory;
     private readonly bool _strictUtf8Utf16;
     private readonly bool _allowLatin1AndWindows1252;
     private readonly bool _allowAdditionalEncodings;
@@ -72,6 +73,26 @@ internal sealed class XmlStreamTextReader : TextReader
             _initialized = _configured = true;
         }
     }
+
+    internal XmlStreamTextReader(ReadOnlyMemory<byte> source, bool strictUtf8Utf16 = false, bool historicalExperimentalSemantics = false,
+        bool allowLatin1AndWindows1252 = false, bool allowAdditionalEncodings = false, EncodingProvider? encodingProvider = null)
+    {
+        _source = null;
+        _memory = source;
+        _byteBufferSize = 0;
+        _poolBytes = false;
+        _bytes = [];
+        _bytePosition = 0;
+        _byteLength = source.Length;
+        _eof = true;
+        _strictUtf8Utf16 = strictUtf8Utf16;
+        _historicalExperimentalSemantics = historicalExperimentalSemantics;
+        _allowLatin1AndWindows1252 = allowLatin1AndWindows1252;
+        _allowAdditionalEncodings = allowAdditionalEncodings;
+        _encodingProvider = encodingProvider;
+    }
+
+    private ReadOnlySpan<byte> RawBytes => _source is null ? _memory.Span : _bytes.AsSpan();
     internal string? EncodingName => _encoding?.WebName;
     internal void Attach(Utf16ParserInput input)
     {
@@ -94,6 +115,7 @@ internal sealed class XmlStreamTextReader : TextReader
             int written;
             while (!TryReadBuffered(buffer.AsSpan(index, count), out written))
             {
+                if (_source is null) break;
                 var (offset, request) = GetRawReadRequest();
                 int read = _source.Read(_bytes, offset, request);
                 CommitRawRead(offset, request, read);
@@ -117,6 +139,7 @@ internal sealed class XmlStreamTextReader : TextReader
             int written;
             while (!TryReadBuffered(buffer.Span, out written))
             {
+                if (_source is null) break;
                 var (offset, request) = GetRawReadRequest();
                 // Await settlement even if cancellation is ignored. A late source exception wins.
                 int read;
@@ -181,7 +204,7 @@ internal sealed class XmlStreamTextReader : TextReader
                     _firstUtf16Byte = null;
                     if (_bytePosition < _byteLength)
                     {
-                        int second = _bytes[_bytePosition];
+                        int second = RawBytes[_bytePosition];
                         int unit = _kind == Kind.Utf16Le ? first | (second << 8) : (first << 8) | second;
                         if (unit < 0x80)
                         {
@@ -201,9 +224,10 @@ internal sealed class XmlStreamTextReader : TextReader
                     // No partial scalar is pending. Publish one ASCII character at
                     // most, even when the entire document arrived in this read.
                     if (_bytePosition == _byteLength) return true;
-                    if (_kind == Kind.Utf8 && _bytes[_bytePosition] < 0x80)
+                    ReadOnlySpan<byte> raw = RawBytes;
+                    if (_kind == Kind.Utf8 && raw[_bytePosition] < 0x80)
                     {
-                        buffer[written++] = (char)_bytes[_bytePosition++];
+                        buffer[written++] = (char)raw[_bytePosition++];
                         return true;
                     }
                     if (_kind is Kind.Utf16Le or Kind.Utf16Be)
@@ -211,12 +235,12 @@ internal sealed class XmlStreamTextReader : TextReader
                         int available = _byteLength - _bytePosition;
                         if (available == 1 && !_eof)
                         {
-                            _firstUtf16Byte = _bytes[_bytePosition++];
+                            _firstUtf16Byte = raw[_bytePosition++];
                             return false;
                         }
                         if (available >= 2)
                         {
-                            char unit = ReadUtf16Unit(_bytes.AsSpan(_bytePosition, 2), _kind == Kind.Utf16Be);
+                            char unit = ReadUtf16Unit(raw.Slice(_bytePosition, 2), _kind == Kind.Utf16Be);
                             if (unit < 0x80)
                             {
                                 buffer[written++] = unit;
@@ -233,7 +257,7 @@ internal sealed class XmlStreamTextReader : TextReader
                 bool completed;
                 try
                 {
-                    _decoder.Convert(_bytes.AsSpan(_bytePosition, offered), _characters, flush,
+                    _decoder.Convert(RawBytes.Slice(_bytePosition, offered), _characters, flush,
                         out bytesUsed, out charsUsed, out completed);
                 }
                 catch (DecoderFallbackException error)
@@ -299,7 +323,7 @@ internal sealed class XmlStreamTextReader : TextReader
         bool completed;
         try
         {
-            _decoder.Convert(_bytes.AsSpan(_bytePosition, available), dest, _eof, out bytesUsed, out charsUsed, out completed);
+            _decoder.Convert(RawBytes.Slice(_bytePosition, available), dest, _eof, out bytesUsed, out charsUsed, out completed);
         }
         catch (DecoderFallbackException error)
         {
@@ -355,7 +379,7 @@ internal sealed class XmlStreamTextReader : TextReader
             bool flush = _eof && offered == _byteLength - _bytePosition;
             try
             {
-                _decoder!.Convert(_bytes.AsSpan(_bytePosition, offered), destFallback, flush,
+                _decoder!.Convert(RawBytes.Slice(_bytePosition, offered), destFallback, flush,
                     out int bytesUsed, out int charsUsed, out bool completed);
                 if (bytesUsed != 0) _utf8ScalarBoundary = charsUsed != 0;
                 _bytePosition += bytesUsed;
@@ -380,7 +404,7 @@ internal sealed class XmlStreamTextReader : TextReader
         int available = Math.Min(_byteLength - _bytePosition, buffer.Length - written);
         if (available >= 16)
         {
-            ReadOnlySpan<byte> bytes = _bytes.AsSpan(_bytePosition, available);
+            ReadOnlySpan<byte> bytes = RawBytes.Slice(_bytePosition, available);
             int ascii = bytes.IndexOfAnyExceptInRange((byte)0, (byte)0x7f);
             if (ascii < 0) ascii = available;
             if (ascii >= 16)
@@ -393,7 +417,7 @@ internal sealed class XmlStreamTextReader : TextReader
             }
         }
 
-        ReadOnlySpan<byte> source = _bytes.AsSpan(_bytePosition, _byteLength - _bytePosition);
+        ReadOnlySpan<byte> source = RawBytes[_bytePosition.._byteLength];
         bool staged = buffer.Length - written == 1;
         Span<char> destination = staged ? _characters : buffer[written..];
         var status = Utf8.ToUtf16(source, destination, out int bytesRead, out int charsWritten,
@@ -419,7 +443,7 @@ internal sealed class XmlStreamTextReader : TextReader
             case OperationStatus.NeedMoreData:
                 return staged && charsWritten > 0;
             case OperationStatus.InvalidData:
-                _decodingError = CaptureDecoderFailure(_bytes.AsSpan(_bytePosition, _byteLength - _bytePosition), _eof);
+                _decodingError = CaptureDecoderFailure(RawBytes[_bytePosition.._byteLength], _eof);
                 if (staged && charsWritten > 0)
                 {
                     buffer[written++] = _characters[0];
@@ -439,12 +463,12 @@ internal sealed class XmlStreamTextReader : TextReader
     private bool DecodeAscii(Span<char> buffer, ref int written)
     {
         int count = Math.Min(_byteLength - _bytePosition, buffer.Length - written);
-        var status = Ascii.ToUtf16(_bytes.AsSpan(_bytePosition, count), buffer.Slice(written, count), out int charsWritten);
+        var status = Ascii.ToUtf16(RawBytes.Slice(_bytePosition, count), buffer.Slice(written, count), out int charsWritten);
         _bytePosition += charsWritten;
         written += charsWritten;
         if (status == OperationStatus.InvalidData)
         {
-            _decodingError = CaptureDecoderFailure(_bytes.AsSpan(_bytePosition, 1), flush: true);
+            _decodingError = CaptureDecoderFailure(RawBytes.Slice(_bytePosition, 1), flush: true);
             if (written > 0) return false;
             _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", _decodingError);
         }
@@ -454,7 +478,7 @@ internal sealed class XmlStreamTextReader : TextReader
     private bool DecodeLatin1(Span<char> buffer, ref int written)
     {
         int count = Math.Min(_byteLength - _bytePosition, buffer.Length - written);
-        XmlSingleByteDecoder.Decode(_bytes.AsSpan(_bytePosition, count), buffer.Slice(written, count), windows1252: false);
+        XmlSingleByteDecoder.Decode(RawBytes.Slice(_bytePosition, count), buffer.Slice(written, count), windows1252: false);
         _bytePosition += count;
         written += count;
         return true;
@@ -465,7 +489,7 @@ internal sealed class XmlStreamTextReader : TextReader
         int count = Math.Min(_byteLength - _bytePosition, buffer.Length - written);
         try
         {
-            int chars = XmlSingleByteDecoder.Decode(_bytes.AsSpan(_bytePosition, count), buffer.Slice(written, count), windows1252: true);
+            int chars = XmlSingleByteDecoder.Decode(RawBytes.Slice(_bytePosition, count), buffer.Slice(written, count), windows1252: true);
             _bytePosition += count;
             written += chars;
             return true;
@@ -477,7 +501,7 @@ internal sealed class XmlStreamTextReader : TextReader
             {
                 try
                 {
-                    decoder.Convert(_bytes.AsSpan(_bytePosition, 1), buffer.Slice(written, 1), true,
+                    decoder.Convert(RawBytes.Slice(_bytePosition, 1), buffer.Slice(written, 1), true,
                         out int bytesUsed, out int charsUsed, out _);
                     _bytePosition += bytesUsed;
                     written += charsUsed;
@@ -512,16 +536,17 @@ internal sealed class XmlStreamTextReader : TextReader
     private bool DecodeUtf16(Span<char> buffer, ref int written, bool bigEndian)
     {
         int availableBytes = _byteLength - _bytePosition;
+        ReadOnlySpan<byte> raw = RawBytes;
         if (availableBytes < 2)
         {
             if (!_eof) return false;
-            _decodingError = CaptureDecoderFailure(_bytes.AsSpan(_bytePosition, availableBytes), flush: true);
+            _decodingError = CaptureDecoderFailure(raw.Slice(_bytePosition, availableBytes), flush: true);
             if (written > 0) return false;
             _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", _decodingError);
         }
         if (buffer.Length - written == 1)
         {
-            ReadOnlySpan<byte> src = _bytes.AsSpan(_bytePosition, availableBytes);
+            ReadOnlySpan<byte> src = raw.Slice(_bytePosition, availableBytes);
             char first = ReadUtf16Unit(src, bigEndian);
             if (!char.IsSurrogate(first))
             {
@@ -557,7 +582,7 @@ internal sealed class XmlStreamTextReader : TextReader
         }
 
         int unitsCount = Math.Min(availableBytes / 2, buffer.Length - written);
-        ReadOnlySpan<byte> byteSlice = _bytes.AsSpan(_bytePosition, unitsCount * 2);
+        ReadOnlySpan<byte> byteSlice = raw.Slice(_bytePosition, unitsCount * 2);
         Span<char> dest = buffer.Slice(written, unitsCount);
         CopyUtf16(byteSlice, dest, bigEndian);
 
@@ -572,7 +597,7 @@ internal sealed class XmlStreamTextReader : TextReader
         written += firstSurrogate;
         while (_byteLength - _bytePosition >= 2 && buffer.Length - written >= 2)
         {
-            ReadOnlySpan<byte> rem = _bytes.AsSpan(_bytePosition, _byteLength - _bytePosition);
+            ReadOnlySpan<byte> rem = raw[_bytePosition.._byteLength];
             char c = ReadUtf16Unit(rem, bigEndian);
             if (!char.IsSurrogate(c))
             {
@@ -608,16 +633,17 @@ internal sealed class XmlStreamTextReader : TextReader
     private bool DecodeUtf32(Span<char> buffer, ref int written, bool bigEndian)
     {
         int availableBytes = _byteLength - _bytePosition;
+        ReadOnlySpan<byte> raw = RawBytes;
         if (availableBytes < 4)
         {
             if (!_eof) return false;
-            _decodingError = CaptureDecoderFailure(_bytes.AsSpan(_bytePosition, availableBytes), flush: true);
+            _decodingError = CaptureDecoderFailure(raw.Slice(_bytePosition, availableBytes), flush: true);
             if (written > 0) return false;
             _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", _decodingError);
         }
         if (buffer.Length - written == 1)
         {
-            ReadOnlySpan<byte> src = _bytes.AsSpan(_bytePosition, 4);
+            ReadOnlySpan<byte> src = raw.Slice(_bytePosition, 4);
             uint cp = bigEndian ? BinaryPrimitives.ReadUInt32BigEndian(src) : BinaryPrimitives.ReadUInt32LittleEndian(src);
             if (!Rune.TryCreate(cp, out Rune rune))
             {
@@ -632,7 +658,7 @@ internal sealed class XmlStreamTextReader : TextReader
         }
         while (_byteLength - _bytePosition >= 4 && buffer.Length - written >= 2)
         {
-            ReadOnlySpan<byte> src = _bytes.AsSpan(_bytePosition, 4);
+            ReadOnlySpan<byte> src = raw.Slice(_bytePosition, 4);
             uint cp = bigEndian ? BinaryPrimitives.ReadUInt32BigEndian(src) : BinaryPrimitives.ReadUInt32LittleEndian(src);
             if (!Rune.TryCreate(cp, out Rune rune))
             {
@@ -826,7 +852,7 @@ internal sealed class XmlStreamTextReader : TextReader
 
     private void SelectSignature()
     {
-        var prefix = _bytes.AsSpan(0, _byteLength);
+        var prefix = RawBytes[.._byteLength];
         int skip = 0;
         bool allowUtf32 = !_strictUtf8Utf16 || _allowAdditionalEncodings;
         if (allowUtf32 && prefix is [0, 0, 0xFE, 0xFF, ..]) { _kind = Kind.Utf32Be; skip = 4; }
@@ -979,6 +1005,8 @@ internal sealed class XmlStreamTextReader : TextReader
     private void ClearBuffers()
     {
         _bytePosition = _byteLength = _characterPosition = _characterLength = 0;
+        // Release caller-owned ReadOnlyMemory<byte> without mutating or zeroing it.
+        _memory = default;
         if (_poolBytes) ReleaseBytes();
         else if (_bytes.Length > 0) CryptographicOperations.ZeroMemory(_bytes);
         _characters = default;

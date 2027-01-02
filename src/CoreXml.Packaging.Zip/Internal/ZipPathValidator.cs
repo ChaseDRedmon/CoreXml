@@ -9,74 +9,37 @@ internal static class ZipPathValidator
 {
     private static readonly UTF8Encoding s_strictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
-    private static readonly SearchValues<char> s_controlOrBackslash =
-        SearchValues.Create("\0\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B\x0C\x0D\x0E\x0F\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1A\x1B\x1C\x1D\x1E\x1F\x7F\\");
-
-    private static readonly string[] s_nestedArchiveExtensions =
-    [
-        ".zip", ".zipx", ".docx", ".docm", ".dotx", ".dotm",
-        ".xlsx", ".xlsm", ".xltx", ".xltm", ".xlsb",
-        ".pptx", ".pptm", ".potx", ".potm", ".ppsx",
-        ".odt", ".ods", ".odp", ".odg", ".epub", ".jar", ".war", ".ear",
-        ".nupkg", ".snupkg", ".amlx", ".asice", ".asics", ".sce", ".scs",
-        ".7z", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".rar",
-    ];
-
-    public static bool IsDirectoryEntry(string rawPath) =>
-        rawPath.Length > 0 && rawPath[^1] == '/';
-
     public static string ValidateZipEntryPath(string rawPath, XmlZipPackageLimits limits, bool allowDirectoryTrailingSlash = false)
     {
         if (string.IsNullOrEmpty(rawPath))
             throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "ZIP entry path cannot be empty.", rawPath);
 
-        if (rawPath.Length > limits.MaxPathLength)
-            throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, string.Create(CultureInfo.InvariantCulture, $"ZIP entry path exceeds MaxPathLength ({limits.MaxPathLength})."), rawPath);
+        XmlZipPathValidationStatus status = XmlZipPathValidator.ValidateEntryPath(
+            rawPath.AsSpan(),
+            new XmlZipPathValidationOptions
+            {
+                MaxPathLength = limits.MaxPathLength,
+                AllowDirectoryTrailingSlash = allowDirectoryTrailingSlash,
+                AllowNestedArchives = limits.AllowNestedArchives,
+            });
 
-        if (rawPath.AsSpan().ContainsAny(s_controlOrBackslash))
-            throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "ZIP entry path contains forbidden control characters or backslashes.", rawPath);
-
-        if (rawPath[0] == '/')
-            throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "ZIP entry path cannot start with '/'.", rawPath);
-
-        if (rawPath.Length >= 2 && char.IsAsciiLetter(rawPath[0]) && rawPath[1] == ':')
-            throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "ZIP entry path cannot contain a Windows drive letter.", rawPath);
-
-        bool isDir = rawPath[^1] == '/';
-        if (isDir && !allowDirectoryTrailingSlash)
-            throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "ZIP entry path cannot end with '/'.", rawPath);
-
-        ReadOnlySpan<char> span = isDir ? rawPath.AsSpan(0, rawPath.Length - 1) : rawPath.AsSpan();
-        if (span.IsEmpty)
-            throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "ZIP entry path cannot be empty.", rawPath);
-
-        int segStart = 0;
-        while (segStart <= span.Length)
+        return status switch
         {
-            int slash = span[segStart..].IndexOf('/');
-            ReadOnlySpan<char> segment = slash < 0 ? span[segStart..] : span.Slice(segStart, slash);
-
-            if (segment.IsEmpty)
-                throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "ZIP entry path contains an empty segment ('//').", rawPath);
-
-            if (segment is "." or "..")
-                throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "ZIP entry path contains traversal segment ('.' or '..').", rawPath);
-
-            if (slash < 0)
-                break;
-
-            segStart += slash + 1;
-        }
-
-        if (!isDir && !limits.AllowNestedArchives && HasNestedArchiveExtension(span))
-        {
-            throw new XmlZipPackageException(
+            XmlZipPathValidationStatus.Ok => rawPath,
+            XmlZipPathValidationStatus.EmptyPath => throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "ZIP entry path cannot be empty.", rawPath),
+            XmlZipPathValidationStatus.PathTooLong => throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, string.Create(CultureInfo.InvariantCulture, $"ZIP entry path exceeds MaxPathLength ({limits.MaxPathLength})."), rawPath),
+            XmlZipPathValidationStatus.ControlCharacter or XmlZipPathValidationStatus.BackslashProhibited => throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "ZIP entry path contains forbidden control characters or backslashes.", rawPath),
+            XmlZipPathValidationStatus.LeadingSlashProhibited => throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "ZIP entry path cannot start with '/'.", rawPath),
+            XmlZipPathValidationStatus.TrailingSlashProhibited => throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "ZIP entry path cannot end with '/'.", rawPath),
+            XmlZipPathValidationStatus.EmptySegment => throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "ZIP entry path contains an empty segment ('//').", rawPath),
+            XmlZipPathValidationStatus.TraversalSegment => throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "ZIP entry path contains traversal segment ('.' or '..').", rawPath),
+            XmlZipPathValidationStatus.DrivePrefix => throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "ZIP entry path cannot contain a Windows drive letter.", rawPath),
+            XmlZipPathValidationStatus.NestedArchiveExtension => throw new XmlZipPackageException(
                 XmlZipPackageFailureKind.NestedArchive,
                 $"Nested archive entry '{rawPath}' is disallowed by XmlZipPackageLimits.AllowNestedArchives.",
-                rawPath);
-        }
-
-        return rawPath;
+                rawPath),
+            _ => throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidPath, "ZIP entry path is invalid.", rawPath),
+        };
     }
 
     public static string NormalizeOpcPartPath(string rawPath, XmlZipPackageLimits limits, bool stripLeadingSlash)
@@ -94,32 +57,6 @@ internal static class ZipPathValidator
         return candidate;
     }
 
-    public static string ToAsciiLowerKey(string path)
-    {
-        bool needsLower = false;
-        for (int i = 0; i < path.Length; i++)
-        {
-            char c = path[i];
-            if (c is >= 'A' and <= 'Z')
-            {
-                needsLower = true;
-                break;
-            }
-        }
-
-        if (!needsLower)
-            return path;
-
-        return string.Create(path.Length, path, static (dst, src) =>
-        {
-            for (int i = 0; i < src.Length; i++)
-            {
-                char c = src[i];
-                dst[i] = c is >= 'A' and <= 'Z' ? (char)(c + ('a' - 'A')) : c;
-            }
-        });
-    }
-
     public static bool IsInterleavedPiecePart(string normalizedPath)
     {
         int slash = normalizedPath.AsSpan().LastIndexOf('/');
@@ -128,23 +65,6 @@ internal static class ZipPathValidator
             return true;
         if (fileName.EndsWith(".last.piece", StringComparison.OrdinalIgnoreCase))
             return true;
-        return false;
-    }
-
-    private static bool HasNestedArchiveExtension(ReadOnlySpan<char> path)
-    {
-        int lastSlash = path.LastIndexOf('/');
-        ReadOnlySpan<char> name = lastSlash >= 0 ? path[(lastSlash + 1)..] : path;
-        int lastDot = name.LastIndexOf('.');
-        if (lastDot < 0)
-            return false;
-
-        ReadOnlySpan<char> ext = name[lastDot..];
-        foreach (string blocked in s_nestedArchiveExtensions)
-        {
-            if (ext.Equals(blocked.AsSpan(), StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
         return false;
     }
 

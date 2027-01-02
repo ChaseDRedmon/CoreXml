@@ -1,1 +1,194 @@
 #nullable enable
+CoreXml.Internal.FastUtf8Buffer.AbortAndDispose() -> void
+CoreXml.Internal.XmlCrc32
+CoreXml.Mtom.XmlMtomPackageWriter.OpenSoap12BodyStream(CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions! soapOptions) -> System.IO.Stream!
+CoreXml.Mtom.XmlMtomPackageWriter.OpenSoap12BodyStreamAsync(CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions! soapOptions, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.IO.Stream!>
+CoreXml.Mtom.XmlMtomPackageWriter.WriteSoap12EnvelopePart(CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions! soapOptions, System.IO.Stream! bodyInnerXml) -> long
+CoreXml.Mtom.XmlMtomPackageWriter.WriteSoap12EnvelopePart(CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions! soapOptions, System.ReadOnlyMemory<byte> bodyInnerXmlUtf8) -> void
+CoreXml.Mtom.XmlMtomPackageWriter.WriteSoap12EnvelopePartAsync(CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions! soapOptions, System.IO.Stream! bodyInnerXml, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<long>
+CoreXml.Mtom.XmlMtomPackageWriter.WriteSoap12EnvelopePartAsync(CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions! soapOptions, System.ReadOnlyMemory<byte> bodyInnerXmlUtf8, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Mtom.XmlMtomPackageWriter.XmlMtomPackageWriter(System.IO.Stream! output, CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions! soapOptions, string? boundary = null, string? startContentId = null, CoreXml.Mtom.XmlXopLimits? limits = null, bool leaveOpen = true) -> void
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.Action.get -> string?
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.Action.init -> void
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.AdditionalHeaderXmlUtf8.get -> System.ReadOnlyMemory<byte>
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.AdditionalHeaderXmlUtf8.init -> void
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.EmitXmlDeclaration.get -> bool
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.EmitXmlDeclaration.init -> void
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.EnvelopeNamespaces.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.EnvelopeNamespaces.init -> void
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.From.get -> string?
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.From.init -> void
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.MessageId.get -> string?
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.MessageId.init -> void
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.RelatesTo.get -> string?
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.RelatesTo.init -> void
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.ReplyTo.get -> string?
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.ReplyTo.init -> void
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.StripBodyXmlDeclaration.get -> bool
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.StripBodyXmlDeclaration.init -> void
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.To.get -> string?
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.To.init -> void
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.XmlMtomSoap12EnvelopeOptions() -> void
+CoreXml.Mtom.XmlMultipartContentType
+CoreXml.Mtom.XmlMultipartContentType.Boundary.get -> string!
+CoreXml.Mtom.XmlMultipartContentType.MediaType.get -> string!
+CoreXml.Mtom.XmlMultipartContentType.Parameters.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+CoreXml.Mtom.XmlMultipartContentType.Start.get -> string?
+CoreXml.Mtom.XmlMultipartContentType.StartInfo.get -> string?
+CoreXml.Mtom.XmlMultipartContentType.TryGetNormalizedStartContentId(out string? contentId) -> bool
+CoreXml.Mtom.XmlMultipartContentType.Type.get -> string?
+CoreXml.Mtom.XmlMultipartReader.XmlMultipartReader(System.ReadOnlyMemory<byte> input, string! boundary, CoreXml.Mtom.XmlMultipartReaderOptions? options = null) -> void
+CoreXml.Mtom.XmlMultipartSection.GetDecodedBodyStream(long? maxDecodedBytes = null) -> System.IO.Stream!
+CoreXml.Mtom.XmlMultipartTransferEncoding
+CoreXml.Mtom.XmlMultipartTransferEncoding.Base64 = 3 -> CoreXml.Mtom.XmlMultipartTransferEncoding
+CoreXml.Mtom.XmlMultipartTransferEncoding.Binary = 0 -> CoreXml.Mtom.XmlMultipartTransferEncoding
+CoreXml.Mtom.XmlMultipartTransferEncoding.EightBit = 1 -> CoreXml.Mtom.XmlMultipartTransferEncoding
+CoreXml.Mtom.XmlMultipartTransferEncoding.SevenBit = 2 -> CoreXml.Mtom.XmlMultipartTransferEncoding
+CoreXml.Mtom.XmlMultipartWriter
+CoreXml.Mtom.XmlMultipartWriter.Boundary.get -> string!
+CoreXml.Mtom.XmlMultipartWriter.Complete() -> void
+CoreXml.Mtom.XmlMultipartWriter.CompleteAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Mtom.XmlMultipartWriter.ContainsBoundaryDelimiter(System.ReadOnlySpan<byte> data) -> bool
+CoreXml.Mtom.XmlMultipartWriter.Dispose() -> void
+CoreXml.Mtom.XmlMultipartWriter.DisposeAsync() -> System.Threading.Tasks.ValueTask
+CoreXml.Mtom.XmlMultipartWriter.IsCompleted.get -> bool
+CoreXml.Mtom.XmlMultipartWriter.OpenPartStream(string! contentType, string? contentId = null, CoreXml.Mtom.XmlMultipartTransferEncoding transferEncoding = CoreXml.Mtom.XmlMultipartTransferEncoding.EightBit, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? additionalHeaders = null, long maxBytes = 9223372036854775807) -> System.IO.Stream!
+CoreXml.Mtom.XmlMultipartWriter.OpenPartStreamAsync(string! contentType, string? contentId = null, CoreXml.Mtom.XmlMultipartTransferEncoding transferEncoding = CoreXml.Mtom.XmlMultipartTransferEncoding.EightBit, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? additionalHeaders = null, long maxBytes = 9223372036854775807, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.IO.Stream!>
+CoreXml.Mtom.XmlMultipartWriter.PartCount.get -> int
+CoreXml.Mtom.XmlMultipartWriter.WritePart(System.IO.Stream! body, string! contentType, string? contentId = null, CoreXml.Mtom.XmlMultipartTransferEncoding transferEncoding = CoreXml.Mtom.XmlMultipartTransferEncoding.Binary, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? additionalHeaders = null, long maxBytes = 9223372036854775807) -> long
+CoreXml.Mtom.XmlMultipartWriter.WritePart(System.ReadOnlySpan<byte> body, string! contentType, string? contentId = null, CoreXml.Mtom.XmlMultipartTransferEncoding transferEncoding = CoreXml.Mtom.XmlMultipartTransferEncoding.Binary, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? additionalHeaders = null) -> void
+CoreXml.Mtom.XmlMultipartWriter.WritePartAsync(System.IO.Stream! body, string! contentType, string? contentId = null, CoreXml.Mtom.XmlMultipartTransferEncoding transferEncoding = CoreXml.Mtom.XmlMultipartTransferEncoding.Binary, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? additionalHeaders = null, long maxBytes = 9223372036854775807, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<long>
+CoreXml.Mtom.XmlMultipartWriter.WritePartAsync(System.ReadOnlyMemory<byte> body, string! contentType, string? contentId = null, CoreXml.Mtom.XmlMultipartTransferEncoding transferEncoding = CoreXml.Mtom.XmlMultipartTransferEncoding.Binary, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? additionalHeaders = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Mtom.XmlMultipartWriter.XmlMultipartWriter(System.IO.Stream! output, string? boundary = null, bool leaveOpen = true, bool zeroBuffersOnDispose = true) -> void
+CoreXml.Utf8XmlNamespaceResolver.WriteInheritedDeclarations(System.Buffers.IBufferWriter<byte>! destination, int targetDepth) -> int
+CoreXml.Utf8XmlStreamBuffer.IsTotalBytesLimitReached.get -> bool
+CoreXml.Utf8XmlStreamBuffer.MaxTotalBytes.get -> long
+CoreXml.Utf8XmlStreamBuffer.TryFillAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+CoreXml.Utf8XmlStreamBuffer.TryFillAsync(int minBytes, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+CoreXml.Utf8XmlStreamBuffer.Utf8XmlStreamBuffer(System.IO.Stream! stream, int initialBufferSize = 65536, int maxBufferBytes = 16777216, bool leaveOpen = true, bool zeroBuffersOnDispose = true, long maxTotalBytes = 9223372036854775807) -> void
+CoreXml.XmlConfinedFileEntry
+CoreXml.XmlConfinedFileEntry.Deconstruct(out string! FullPath, out string! RelativePath, out System.IO.FileInfo! FileInfo, out int Depth) -> void
+CoreXml.XmlConfinedFileEntry.Depth.get -> int
+CoreXml.XmlConfinedFileEntry.Depth.init -> void
+CoreXml.XmlConfinedFileEntry.Equals(CoreXml.XmlConfinedFileEntry other) -> bool
+CoreXml.XmlConfinedFileEntry.FileInfo.get -> System.IO.FileInfo!
+CoreXml.XmlConfinedFileEntry.FileInfo.init -> void
+CoreXml.XmlConfinedFileEntry.FullPath.get -> string!
+CoreXml.XmlConfinedFileEntry.FullPath.init -> void
+CoreXml.XmlConfinedFileEntry.RelativePath.get -> string!
+CoreXml.XmlConfinedFileEntry.RelativePath.init -> void
+CoreXml.XmlConfinedFileEntry.XmlConfinedFileEntry() -> void
+CoreXml.XmlConfinedFileEntry.XmlConfinedFileEntry(string! FullPath, string! RelativePath, System.IO.FileInfo! FileInfo, int Depth) -> void
+CoreXml.XmlConfinedWalkPolicy
+CoreXml.XmlConfinedWalkPolicy.Reject = 0 -> CoreXml.XmlConfinedWalkPolicy
+CoreXml.XmlConfinedWalkPolicy.Skip = 1 -> CoreXml.XmlConfinedWalkPolicy
+CoreXml.XmlDirectoryWalkOptions
+CoreXml.XmlDirectoryWalkOptions.Equals(CoreXml.XmlDirectoryWalkOptions other) -> bool
+CoreXml.XmlDirectoryWalkOptions.MaxDepth.get -> int
+CoreXml.XmlDirectoryWalkOptions.MaxDepth.init -> void
+CoreXml.XmlDirectoryWalkOptions.MaxEntries.get -> int
+CoreXml.XmlDirectoryWalkOptions.MaxEntries.init -> void
+CoreXml.XmlDirectoryWalkOptions.OnDirectoryEntering.get -> System.Action<System.IO.DirectoryInfo!>?
+CoreXml.XmlDirectoryWalkOptions.OnDirectoryEntering.init -> void
+CoreXml.XmlDirectoryWalkOptions.OnEntryInspecting.get -> System.Action<System.IO.FileSystemInfo!>?
+CoreXml.XmlDirectoryWalkOptions.OnEntryInspecting.init -> void
+CoreXml.XmlDirectoryWalkOptions.SymlinkPolicy.get -> CoreXml.XmlConfinedWalkPolicy
+CoreXml.XmlDirectoryWalkOptions.SymlinkPolicy.init -> void
+CoreXml.XmlDirectoryWalkOptions.VanishedEntryPolicy.get -> CoreXml.XmlConfinedWalkPolicy
+CoreXml.XmlDirectoryWalkOptions.VanishedEntryPolicy.init -> void
+CoreXml.XmlDirectoryWalkOptions.XmlDirectoryWalkOptions() -> void
+CoreXml.XmlEncryptedSpillBuffer
+CoreXml.XmlEncryptedSpillBuffer.AsWriteStream(bool leaveOpen = true) -> System.IO.Stream!
+CoreXml.XmlEncryptedSpillBuffer.CompleteWriting() -> void
+CoreXml.XmlEncryptedSpillBuffer.CompleteWritingAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.XmlEncryptedSpillBuffer.CopyTo(System.IO.Stream! destination) -> void
+CoreXml.XmlEncryptedSpillBuffer.CopyToAsync(System.IO.Stream! destination, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.XmlEncryptedSpillBuffer.DiskStagingBytes.get -> long
+CoreXml.XmlEncryptedSpillBuffer.Dispose() -> void
+CoreXml.XmlEncryptedSpillBuffer.DisposeAsync() -> System.Threading.Tasks.ValueTask
+CoreXml.XmlEncryptedSpillBuffer.InMemoryThresholdBytes.get -> int
+CoreXml.XmlEncryptedSpillBuffer.IsSpilledToDisk.get -> bool
+CoreXml.XmlEncryptedSpillBuffer.IsWriteCompleted.get -> bool
+CoreXml.XmlEncryptedSpillBuffer.LeaseWrittenMemory() -> System.Buffers.IMemoryOwner<byte>!
+CoreXml.XmlEncryptedSpillBuffer.Length.get -> long
+CoreXml.XmlEncryptedSpillBuffer.MaxBytes.get -> long
+CoreXml.XmlEncryptedSpillBuffer.OpenReadStream() -> System.IO.Stream!
+CoreXml.XmlEncryptedSpillBuffer.RetainedMemoryBytes.get -> long
+CoreXml.XmlEncryptedSpillBuffer.SpillFilePath.get -> string?
+CoreXml.XmlEncryptedSpillBuffer.ToArray() -> byte[]!
+CoreXml.XmlEncryptedSpillBuffer.TryGetWrittenSpan(out System.ReadOnlySpan<byte> span) -> bool
+CoreXml.XmlEncryptedSpillBuffer.TryLeaseWrittenMemory(out System.Buffers.IMemoryOwner<byte>? lease) -> bool
+CoreXml.XmlEncryptedSpillBuffer.Write(System.ReadOnlySpan<byte> data) -> void
+CoreXml.XmlEncryptedSpillBuffer.WriteAsync(System.ReadOnlyMemory<byte> data, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.XmlEncryptedSpillBuffer.XmlEncryptedSpillBuffer(int inMemoryThresholdBytes = 1048576, long maxBytes = 9223372036854775807, string? stagingDirectory = null, string! filePrefix = "corexml-spill", bool zeroBuffersOnDispose = true) -> void
+CoreXml.XmlEncryptedSpillBuffer.ZeroBuffersOnDispose.get -> bool
+CoreXml.XmlPathConfinementStatus.MaxDepthExceeded = 23 -> CoreXml.XmlPathConfinementStatus
+CoreXml.XmlPathConfinementStatus.MaxEntriesExceeded = 24 -> CoreXml.XmlPathConfinementStatus
+CoreXml.XmlPathConfinementStatus.VanishedEntry = 22 -> CoreXml.XmlPathConfinementStatus
+CoreXml.XmlPooledBufferWriter.MaxBytesExceeded.get -> bool
+CoreXml.XmlPooledBufferWriter.TryReadFrom(System.IO.Stream! stream, System.Threading.CancellationToken cancellationToken) -> bool
+CoreXml.XmlPooledBufferWriter.WriteStrictUtf8(System.ReadOnlySpan<char> chars, int maxBytes = 2147483647) -> int
+CoreXml.XmlProcessingFailureKind.UnsupportedXmlVersion = 7 -> CoreXml.XmlProcessingFailureKind
+CoreXml.XmlSerializerOptions.CreateEventReader(System.ReadOnlyMemory<byte> input) -> CoreXml.CoreXmlReader!
+CoreXml.XmlSerializerOptions.CreateReader(System.ReadOnlyMemory<byte> input) -> CoreXml.CoreXmlReader!
+CoreXml.XmlSerializerOptions.ValidateInternalDtd(System.ReadOnlyMemory<byte> input) -> CoreXml.XmlDtdValidationResult!
+CoreXml.XmlStreamBufferWriter.Abort() -> void
+CoreXml.XmlStreamBufferWriter.IsAborted.get -> bool
+CoreXml.XmlTelemetry
+CoreXml.XmlZeroingArrayPool
+const CoreXml.XmlTelemetry.ActivitySourceName = "CoreXml" -> string!
+const CoreXml.XmlTelemetry.MeterName = "CoreXml" -> string!
+override CoreXml.XmlConfinedFileEntry.GetHashCode() -> int
+override CoreXml.XmlDirectoryWalkOptions.GetHashCode() -> int
+static CoreXml.Internal.CoreXmlFastHelper.LookupNamespace(CoreXml.CoreXmlReader! reader, System.ReadOnlySpan<char> prefix) -> string?
+static CoreXml.Internal.FastConverterBridge.BeginElementNodeBudget(long maxCharacters) -> long
+static CoreXml.Internal.FastConverterBridge.EndElementNodeBudget(long previousState) -> void
+static CoreXml.Internal.FastConverterBridge.WriteCoreElementNode(CoreXml.CoreXmlWriter! writer, CoreXml.Nodes.XmlElementNode! value, string! localName, string! namespaceUri, int depth, CoreXml.XmlSerializerOptions! options) -> void
+static CoreXml.Internal.XmlCrc32.Compute(System.ReadOnlySpan<byte> data) -> uint
+static CoreXml.Internal.XmlCrc32.Update(uint crc, System.ReadOnlySpan<byte> data) -> uint
+static CoreXml.Mtom.XmlMtomPackageReader.Read(System.ReadOnlyMemory<byte> input, string! contentTypeHeader, CoreXml.Mtom.XmlXopLimits? limits = null) -> CoreXml.Mtom.XmlMtomPackageReader!
+static CoreXml.Mtom.XmlMultipartContentType.CreateBoundary(string! prefix = "corexml") -> string!
+static CoreXml.Mtom.XmlMultipartContentType.FormatMultipartRelated(string! boundary, string? type = null, string? startContentId = null, string? startInfo = null) -> string!
+static CoreXml.Mtom.XmlMultipartContentType.IsValidBoundary(string? boundary) -> bool
+static CoreXml.Mtom.XmlMultipartContentType.Parse(string! contentTypeHeader, bool requireMultipartRelated = true, bool rejectDuplicateParameters = true) -> CoreXml.Mtom.XmlMultipartContentType!
+static CoreXml.Mtom.XmlMultipartContentType.TryParse(string? contentTypeHeader, out CoreXml.Mtom.XmlMultipartContentType? result, bool requireMultipartRelated = true, bool rejectDuplicateParameters = true) -> bool
+static CoreXml.Utf8XmlBase64Decoder.HasCanonicalPaddingBits(System.ReadOnlySpan<byte> compactBase64) -> bool
+static CoreXml.Utf8XmlBase64Decoder.HasCanonicalPaddingBits(System.ReadOnlySpan<char> base64) -> bool
+static CoreXml.Utf8XmlBase64Decoder.TryDecodeStrict(System.ReadOnlySpan<byte> utf8Base64, System.Span<byte> destination, out int bytesWritten) -> bool
+static CoreXml.Utf8XmlBase64Decoder.TryDecodeStrict(System.ReadOnlySpan<char> base64, System.Span<byte> destination, out int bytesWritten) -> bool
+static CoreXml.Utf8XmlNamespaceResolver.WriteDeclaration(System.Buffers.IBufferWriter<byte>! destination, System.ReadOnlySpan<byte> prefixUtf8, System.ReadOnlySpan<byte> namespaceUriUtf8) -> void
+static CoreXml.Utf8XmlNamespaceResolver.WriteDeclaration(System.Buffers.IBufferWriter<byte>! destination, System.ReadOnlySpan<char> prefix, System.ReadOnlySpan<char> namespaceUri) -> void
+static CoreXml.Utf8XmlReader.UnescapeToString(System.ReadOnlySpan<byte> rawUtf8, CoreXml.XmlTokenType tokenType, CoreXml.XmlVersion xmlVersion = CoreXml.XmlVersion.Xml10) -> string!
+static CoreXml.Utf8XmlWriter.WriteAttributeFragment(System.Buffers.IBufferWriter<byte>! destination, System.ReadOnlySpan<byte> nameUtf8, System.ReadOnlySpan<byte> valueUtf8) -> void
+static CoreXml.Utf8XmlWriter.WriteAttributeFragment(System.Buffers.IBufferWriter<byte>! destination, System.ReadOnlySpan<char> prefix, System.ReadOnlySpan<char> localName, System.ReadOnlySpan<char> value) -> void
+static CoreXml.XmlConfinedFileEntry.operator !=(CoreXml.XmlConfinedFileEntry left, CoreXml.XmlConfinedFileEntry right) -> bool
+static CoreXml.XmlConfinedFileEntry.operator ==(CoreXml.XmlConfinedFileEntry left, CoreXml.XmlConfinedFileEntry right) -> bool
+static CoreXml.XmlDirectoryWalkOptions.operator !=(CoreXml.XmlDirectoryWalkOptions left, CoreXml.XmlDirectoryWalkOptions right) -> bool
+static CoreXml.XmlDirectoryWalkOptions.operator ==(CoreXml.XmlDirectoryWalkOptions left, CoreXml.XmlDirectoryWalkOptions right) -> bool
+static CoreXml.XmlEncoding.GetPreambleLength(CoreXml.XmlDetectedEncoding encoding) -> int
+static CoreXml.XmlEncoding.IsEbcdicXmlDeclaration(System.ReadOnlySpan<byte> xmlBytes) -> bool
+static CoreXml.XmlEncoding.TrimLeadingBomAndXmlDeclaration(System.ReadOnlySpan<byte> xmlUtf8) -> System.ReadOnlySpan<byte>
+static CoreXml.XmlEncoding.TryExtractContentTypeCharset(System.ReadOnlySpan<char> contentType, out System.ReadOnlySpan<char> charset) -> bool
+static CoreXml.XmlEncoding.TryExtractXmlDeclarationEncoding(System.ReadOnlySpan<byte> xmlUtf8, out System.ReadOnlySpan<byte> encodingName) -> bool
+static CoreXml.XmlEncoding.TryExtractXmlDeclarationVersion(System.ReadOnlySpan<byte> xmlUtf8, out System.ReadOnlySpan<byte> version) -> bool
+static CoreXml.XmlEncoding.TryExtractXmlDeclarationVersion(System.ReadOnlySpan<char> xml, out System.ReadOnlySpan<char> version) -> bool
+static CoreXml.XmlEncoding.TryParseXmlDeclarationVersion(System.Buffers.ReadOnlySequence<byte> declarationData, out CoreXml.XmlVersion version) -> bool
+static CoreXml.XmlEncoding.TryParseXmlDeclarationVersion(System.ReadOnlySpan<byte> declarationData, out CoreXml.XmlVersion version) -> bool
+static CoreXml.XmlEncoding.TryResolveTransportCharset(System.ReadOnlySpan<char> charset, out System.Text.Encoding? encoding, out CoreXml.XmlTransportCharsetKind kind) -> bool
+static CoreXml.XmlEncoding.ValidateUtf16Declaration(CoreXml.XmlDetectedEncoding detected, System.ReadOnlySpan<char> originalDeclaredEncoding, System.ReadOnlySpan<byte> transcodedUtf8) -> void
+static CoreXml.XmlPathConfinement.WalkConfinedFiles(string! canonicalRoot, System.Action<CoreXml.XmlConfinedFileEntry>! onFile, CoreXml.XmlDirectoryWalkOptions options = default(CoreXml.XmlDirectoryWalkOptions), System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> CoreXml.XmlPathConfinementResult
+static CoreXml.XmlScalar.TryParseInt32(System.ReadOnlySpan<byte> utf8Lexical, out int value) -> bool
+static CoreXml.XmlScalar.TryParseInt32(System.ReadOnlySpan<char> lexical, out int value) -> bool
+static CoreXml.XmlScalar.TryParseUInt32(System.ReadOnlySpan<byte> utf8Lexical, out uint value) -> bool
+static CoreXml.XmlScalar.TryParseUInt32(System.ReadOnlySpan<char> lexical, out uint value) -> bool
+static CoreXml.XmlSerializerOptions.IsValidRootType(System.Type? type) -> bool
+static CoreXml.XmlTelemetry.FormatFailureKind(CoreXml.XmlProcessingFailureKind failureKind) -> string!
+static CoreXml.XmlZeroingArrayPool.Return(byte[]! array) -> void
+static CoreXml.XmlZeroingArrayPool.Return(byte[]! array, System.Buffers.ArrayPool<byte>! pool) -> void
+static CoreXml.XmlZeroingArrayPool.Return(char[]! array) -> void
+static CoreXml.XmlZeroingArrayPool.Return(char[]! array, System.Buffers.ArrayPool<char>! pool) -> void
+~override CoreXml.XmlConfinedFileEntry.Equals(object obj) -> bool
+~override CoreXml.XmlConfinedFileEntry.ToString() -> string
+~override CoreXml.XmlDirectoryWalkOptions.Equals(object obj) -> bool
+~override CoreXml.XmlDirectoryWalkOptions.ToString() -> string

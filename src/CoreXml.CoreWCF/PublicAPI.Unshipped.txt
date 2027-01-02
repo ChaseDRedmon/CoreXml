@@ -1,1 +1,4 @@
 #nullable enable
+CoreXml.CoreWCF.CoreXmlCoreWcfTelemetry
+const CoreXml.CoreWCF.CoreXmlCoreWcfTelemetry.ActivitySourceName = "CoreXml.CoreWCF" -> string!
+const CoreXml.CoreWCF.CoreXmlCoreWcfTelemetry.MeterName = "CoreXml.CoreWCF" -> string!

@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -14,7 +15,7 @@ namespace CoreXml.Cryptography.Legacy;
 public sealed class XmlLegacyKeyManagementProvider : IXmlKeyManagementProvider
 {
     private readonly ImmutableArray<XmlAlgorithmUri> _supported;
-    private readonly ImmutableHashSet<string> _supportedUris;
+    private readonly FrozenSet<string> _supportedUris;
 
     /// <summary>Gets a provider supporting both <c>#rsa-1_5</c> and <c>#rsa-oaep-mgf1p</c>.</summary>
     public static XmlLegacyKeyManagementProvider Default { get; } = new(
@@ -34,7 +35,7 @@ public sealed class XmlLegacyKeyManagementProvider : IXmlKeyManagementProvider
     {
         ArgumentNullException.ThrowIfNull(allowedAlgorithmUris);
         var list = ImmutableArray.CreateBuilder<XmlAlgorithmUri>();
-        var set = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
+        var set = new HashSet<string>(StringComparer.Ordinal);
         foreach (string uri in allowedAlgorithmUris)
         {
             if (!IsSupportedUri(uri))
@@ -45,7 +46,7 @@ public sealed class XmlLegacyKeyManagementProvider : IXmlKeyManagementProvider
         if (list.Count == 0)
             throw new ArgumentException("At least one legacy key management URI must be allowed.", nameof(allowedAlgorithmUris));
         _supported = list.ToImmutable();
-        _supportedUris = set.ToImmutable();
+        _supportedUris = set.ToFrozenSet(StringComparer.Ordinal);
     }
 
     /// <inheritdoc/>

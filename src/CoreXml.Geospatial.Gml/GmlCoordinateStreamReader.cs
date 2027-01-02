@@ -142,7 +142,8 @@ public sealed class GmlPosListChunkDecoder
             {
                 // Find terminating XML whitespace before parsing so split tokens (e.g. "12." | "34" or "1e" | "-5")
                 // are ALWAYS carried over cleanly without mis-parsing a prefix.
-                int wsIdx = IndexOfXmlWhitespace(remaining);
+                int scanLimit = Math.Min(remaining.Length, _maxTokenBytes + 1);
+                int wsIdx = IndexOfXmlWhitespace(remaining[..scanLimit]);
                 if (wsIdx < 0)
                 {
                     if (remaining.Length > _maxTokenBytes)
@@ -158,33 +159,30 @@ public sealed class GmlPosListChunkDecoder
 
                 ReadOnlySpan<byte> token = remaining[..wsIdx];
                 if (!Utf8Parser.TryParse(token, out double val, out int consumed) || consumed != wsIdx)
-                    ThrowInvalidToken(token);
+                    ThrowInvalidToken();
                 if (!_allowNonFinite && !double.IsFinite(val))
-                    ThrowNonFinite(token);
+                    ThrowNonFinite();
 
                 destination[written++] = val;
                 pos += wsIdx + 1;
             }
             else
             {
-                if (!Utf8Parser.TryParse(remaining, out double val, out int consumed))
-                {
-                    int badEnd = IndexOfXmlWhitespace(remaining);
-                    ThrowInvalidToken(badEnd < 0 ? remaining : remaining[..badEnd]);
-                }
+                int scanLimit = Math.Min(remaining.Length, _maxTokenBytes + 1);
+                int wsIdx = IndexOfXmlWhitespace(remaining[..scanLimit]);
+                int tokLen = wsIdx < 0 ? remaining.Length : wsIdx;
+                if (tokLen > _maxTokenBytes)
+                    throw new GmlException(GmlFailureKind.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"Coordinate token exceeded MaxTokenBytes ({_maxTokenBytes})."));
 
-                int next = pos + consumed;
-                if (next < chunkLen && !IsXmlWhitespace(utf8Chunk[next]))
-                {
-                    int badEnd = IndexOfXmlWhitespace(remaining);
-                    ThrowInvalidToken(badEnd < 0 ? remaining : remaining[..badEnd]);
-                }
+                ReadOnlySpan<byte> token = remaining[..tokLen];
+                if (!Utf8Parser.TryParse(token, out double val, out int consumed) || consumed != tokLen)
+                    ThrowInvalidToken();
 
                 if (!_allowNonFinite && !double.IsFinite(val))
-                    ThrowNonFinite(remaining[..consumed]);
+                    ThrowNonFinite();
 
                 destination[written++] = val;
-                pos = next < chunkLen ? next + 1 : chunkLen;
+                pos = wsIdx < 0 ? chunkLen : pos + wsIdx + 1;
             }
         }
 
@@ -223,7 +221,7 @@ public sealed class GmlPosListChunkDecoder
             {
                 if (IsXmlWhitespace(span[i]))
                     return i;
-                ThrowInvalidToken(span[..Math.Min(len, i + 1)]);
+                ThrowInvalidToken();
             }
         }
         return -1;
@@ -232,17 +230,17 @@ public sealed class GmlPosListChunkDecoder
     private static double ParseExactToken(ReadOnlySpan<byte> token, bool allowNonFinite)
     {
         if (!Utf8Parser.TryParse(token, out double val, out int consumed) || consumed != token.Length)
-            ThrowInvalidToken(token);
+            ThrowInvalidToken();
         if (!allowNonFinite && !double.IsFinite(val))
-            ThrowNonFinite(token);
+            ThrowNonFinite();
         return val;
     }
 
-    private static void ThrowInvalidToken(ReadOnlySpan<byte> token) =>
-        throw new GmlException(GmlFailureKind.InvalidCoordinate, $"Invalid GML coordinate token '{Encoding.UTF8.GetString(token)}'.");
+    private static void ThrowInvalidToken() =>
+        throw new GmlException(GmlFailureKind.InvalidCoordinate, "Invalid GML coordinate token.");
 
-    private static void ThrowNonFinite(ReadOnlySpan<byte> token) =>
-        throw new GmlException(GmlFailureKind.InvalidCoordinate, $"Non-finite GML coordinate token '{Encoding.UTF8.GetString(token)}' is disallowed.");
+    private static void ThrowNonFinite() =>
+        throw new GmlException(GmlFailureKind.InvalidCoordinate, "Non-finite GML coordinate token is disallowed.");
 }
 
 /// <summary>
@@ -311,11 +309,19 @@ public sealed class GmlCoordinateStreamReader : IDisposable
             SkipProcessingInstructions = true,
             SkipWhitespace = false,
         };
-        _namespaces = new Utf8XmlNamespaceResolver(maxBindings: 128);
-        _decoder = new GmlPosListChunkDecoder(_options);
-        _streamBuffer = new Utf8XmlStreamBuffer(utf8XmlStream, bufferSize, maxBufferBytes: 16 * 1024 * 1024, leaveOpen);
-        _peakRentedBytes = _streamBuffer.BufferCapacity + _decoder.CarryBufferCapacity;
         _state = new Utf8XmlReaderState(_readerOptions);
+        _decoder = new GmlPosListChunkDecoder(_options);
+        _namespaces = new Utf8XmlNamespaceResolver(maxBindings: 128);
+        try
+        {
+            _streamBuffer = new Utf8XmlStreamBuffer(utf8XmlStream, bufferSize, maxBufferBytes: 16 * 1024 * 1024, leaveOpen);
+        }
+        catch
+        {
+            _namespaces.Dispose();
+            throw;
+        }
+        _peakRentedBytes = _streamBuffer.BufferCapacity + _decoder.CarryBufferCapacity;
         _srsStack.Push(new GmlSrsMetadata(null, _options.DefaultSrsDimension, [], []));
     }
 
@@ -351,9 +357,17 @@ public sealed class GmlCoordinateStreamReader : IDisposable
 
                 string? prefixCopy = prefixSpan.IsEmpty ? null : Encoding.UTF8.GetString(prefixSpan);
                 ReadAttributesAndPushScope();
-                string ns = prefixCopy is null
-                    ? _namespaces.LookupNamespace(ReadOnlySpan<char>.Empty)
-                    : _namespaces.LookupNamespace(prefixCopy.AsSpan());
+                string ns;
+                try
+                {
+                    ns = prefixCopy is null
+                        ? _namespaces.LookupNamespace(ReadOnlySpan<char>.Empty)
+                        : _namespaces.LookupNamespace(prefixCopy.AsSpan());
+                }
+                catch (Exception ex) when (ex is XmlProcessingException or InvalidOperationException or FormatException)
+                {
+                    throw new GmlException(GmlFailureKind.InvalidXml, "Invalid or undeclared XML namespace in GML document.");
+                }
 
                 GmlSrsMetadata parentSrs = _srsStack.Peek();
                 GmlSrsMetadata current = ExtractSrsFromPendingAttrs(parentSrs);
@@ -481,12 +495,23 @@ public sealed class GmlCoordinateStreamReader : IDisposable
         if (_disposed)
             return;
         _disposed = true;
-        _namespaces.Dispose();
-        _streamBuffer.Dispose();
-        if (_unescapedScratch is not null)
+        try
         {
-            ZeroingArrayPool.Return(_unescapedScratch);
-            _unescapedScratch = null;
+            _namespaces.Dispose();
+        }
+        finally
+        {
+            try
+            {
+                _streamBuffer.Dispose();
+            }
+            finally
+            {
+                byte[]? scratch = _unescapedScratch;
+                _unescapedScratch = null;
+                if (scratch is not null)
+                    ZeroingArrayPool.Return(scratch);
+            }
         }
     }
 
@@ -556,12 +581,12 @@ public sealed class GmlCoordinateStreamReader : IDisposable
                     break;
                 case "srsDimension":
                     if (!int.TryParse(a.Value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out dim) || dim < 1)
-                        throw new GmlException(GmlFailureKind.InvalidCoordinate, $"Invalid srsDimension '{a.Value}'.", "srsDimension");
+                        throw new GmlException(GmlFailureKind.InvalidCoordinate, "Invalid GML srsDimension attribute.", "srsDimension");
                     hasAny = true;
                     break;
                 case "count":
                     if (!long.TryParse(a.Value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long c) || c < 0)
-                        throw new GmlException(GmlFailureKind.InvalidCoordinate, $"Invalid count '{a.Value}'.", "count");
+                        throw new GmlException(GmlFailureKind.InvalidCoordinate, "Invalid GML count attribute.", "count");
                     count = c;
                     hasAny = true;
                     break;
@@ -613,7 +638,14 @@ public sealed class GmlCoordinateStreamReader : IDisposable
                 || string.Equals(prefix, "xmlns", StringComparison.Ordinal))
             {
                 string declaredPrefix = string.IsNullOrEmpty(prefix) ? string.Empty : local;
-                _namespaces.Declare(declaredPrefix.AsSpan(), value.AsSpan());
+                try
+                {
+                    _namespaces.Declare(declaredPrefix.AsSpan(), value.AsSpan());
+                }
+                catch (Exception ex) when (ex is XmlProcessingException or InvalidOperationException or FormatException or ArgumentException)
+                {
+                    throw new GmlException(GmlFailureKind.InvalidXml, "Invalid XML namespace declaration in GML document.");
+                }
             }
             _pendingAttrs.Add(new PendingAttr(prefix, local, value));
         }
@@ -634,13 +666,13 @@ public sealed class GmlCoordinateStreamReader : IDisposable
                 if (peek.Read())
                     return peek.TokenType == XmlTokenType.Attribute;
             }
-            catch (XmlProcessingException ex)
+            catch (XmlProcessingException)
             {
-                throw new GmlException(GmlFailureKind.InvalidXml, ex.Message, innerException: ex);
+                throw new GmlException(GmlFailureKind.InvalidXml, "Malformed GML XML stream.");
             }
-            catch (FormatException ex)
+            catch (FormatException)
             {
-                throw new GmlException(GmlFailureKind.InvalidXml, ex.Message, innerException: ex);
+                throw new GmlException(GmlFailureKind.InvalidXml, "Malformed GML XML stream.");
             }
 
             if (_streamBuffer.IsEndOfStream)
@@ -689,13 +721,13 @@ public sealed class GmlCoordinateStreamReader : IDisposable
                     _streamBuffer.Advance(partialConsumed);
                 }
             }
-            catch (XmlProcessingException ex)
+            catch (XmlProcessingException)
             {
-                throw new GmlException(GmlFailureKind.InvalidXml, ex.Message, innerException: ex);
+                throw new GmlException(GmlFailureKind.InvalidXml, "Malformed GML XML stream.");
             }
-            catch (FormatException ex)
+            catch (FormatException)
             {
-                throw new GmlException(GmlFailureKind.InvalidXml, ex.Message, innerException: ex);
+                throw new GmlException(GmlFailureKind.InvalidXml, "Malformed GML XML stream.");
             }
 
             if (_streamBuffer.IsEndOfStream)
@@ -730,29 +762,25 @@ public sealed class GmlCoordinateStreamReader : IDisposable
         int size = Math.Max(256, raw.Length);
         if (_unescapedScratch is null || _unescapedScratch.Length < size)
         {
-            if (_unescapedScratch is not null)
-                ZeroingArrayPool.Return(_unescapedScratch);
+            byte[]? old = _unescapedScratch;
+            _unescapedScratch = null;
+            if (old is not null)
+                ZeroingArrayPool.Return(old);
             _unescapedScratch = ArrayPool<byte>.Shared.Rent(size);
             UpdatePeakRented();
         }
 
-        while (true)
+        try
         {
-            try
-            {
-                if (Utf8XmlReader.TryUnescapeUtf8(raw, tokenType, _readerOptions.Version, _unescapedScratch, out int written))
-                    return written;
-            }
-            catch (FormatException ex)
-            {
-                throw new GmlException(GmlFailureKind.InvalidXml, ex.Message, innerException: ex);
-            }
-
-            byte[] grown = ArrayPool<byte>.Shared.Rent(checked(_unescapedScratch.Length * 2));
-            ZeroingArrayPool.Return(_unescapedScratch);
-            _unescapedScratch = grown;
-            UpdatePeakRented();
+            if (Utf8XmlReader.TryUnescapeUtf8(raw, tokenType, _readerOptions.Version, _unescapedScratch, out int written))
+                return written;
         }
+        catch (FormatException)
+        {
+            throw new GmlException(GmlFailureKind.InvalidXml, "Malformed GML XML entity or text token.");
+        }
+
+        throw new GmlException(GmlFailureKind.InvalidXml, "Malformed GML XML entity or text token.");
     }
 
     private string GetTokenString()
@@ -762,7 +790,13 @@ public sealed class GmlCoordinateStreamReader : IDisposable
         ReadOnlySpan<byte> raw = _streamBuffer.GetRetainedSlice(_valueStart, _valueLength);
         if (!_valueIsEscaped)
             return Encoding.UTF8.GetString(raw);
-        int written = UnescapeToScratch(raw, _tokenType);
-        return Encoding.UTF8.GetString(_unescapedScratch.AsSpan(0, written));
+        try
+        {
+            return Utf8XmlReader.UnescapeToString(raw, _tokenType, _readerOptions.Version);
+        }
+        catch (FormatException)
+        {
+            throw new GmlException(GmlFailureKind.InvalidXml, "Malformed GML XML entity or text token.");
+        }
     }
 }

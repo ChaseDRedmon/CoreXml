@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using CoreXml.Internal;
 using CoreXml.Internal.Reader;
 using CoreXml.Serialization;
@@ -309,6 +310,10 @@ public static partial class XmlSerializer
             xml.Position = startPos;
             throw;
         }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(stackBuf);
+        }
     }
 
     private const int PipeFastReadCoalesceMaxBytes = 64 * 1024;
@@ -377,9 +382,16 @@ public static partial class XmlSerializer
     {
         StackBuffer2048<byte> storage = default;
         Span<byte> stackBuf = storage.AsSpan(len);
-        buffer.CopyTo(stackBuf);
-        return TryDeserializeContiguousUtf8Fast(
-            stackBuf, returnType, options, explicitRootInfo, hasExplicitTypeInfo, context, out value);
+        try
+        {
+            buffer.CopyTo(stackBuf);
+            return TryDeserializeContiguousUtf8Fast(
+                stackBuf, returnType, options, explicitRootInfo, hasExplicitTypeInfo, context, out value);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(stackBuf);
+        }
     }
 
     private static readonly ConditionalWeakTable<XmlTypeInfo, object> s_asyncCustomConverterCache = [];
@@ -721,7 +733,15 @@ public static partial class XmlSerializer
                     firstRead = false;
                 }
 
-                workspace ??= StreamingDeserializer.ReadWorkspace.Rent(returnType, root, rootInfo, hasExplicitTypeInfo ? rootInfo : null, options);
+                try
+                {
+                    workspace ??= StreamingDeserializer.ReadWorkspace.Rent(returnType, root, rootInfo, hasExplicitTypeInfo ? rootInfo : null, options);
+                }
+                catch
+                {
+                    reader.AdvanceTo(buffer.Start);
+                    throw;
+                }
                 if (retryState.ShouldDefer(in buffer, result.IsCompleted))
                 {
                     try
@@ -1056,7 +1076,7 @@ public static partial class XmlSerializer
             ThrowHelper.ThrowXmlProcessingException("This byte signature requires an explicit encoding declaration.");
         Encoding? resolvedEbcdic = XmlEncoding.ResolveXmlEncoding(declaredName, options.EncodingProvider);
         if (resolvedEbcdic is null)
-            ThrowHelper.ThrowXmlProcessingException("Unsupported XML encoding name: " + declaredName.ToString());
+            ThrowHelper.ThrowXmlProcessingException("Unsupported XML encoding declaration.");
         if (!XmlEncoding.IsEbcdicCompatibleForXmlDecl(resolvedEbcdic))
             ThrowHelper.ThrowXmlProcessingException("XML encoding declaration contradicts the byte-order mark or signature.");
         mode = ByteDeclarationMode.CustomEncoding;

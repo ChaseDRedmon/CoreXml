@@ -51,7 +51,7 @@ internal static class WsdlParsingSupport
     internal static ReadOnlyMemory<byte> ResolveOfflineDocument(string targetUri, string? baseUri, LoadBudget budget)
     {
         CatalogRestrictedResolver? resolver = budget.Options.Resolver ?? throw new WsdlException(
-                $"External WSDL import '{targetUri}' is prohibited without a CatalogRestrictedResolver.",
+                "External WSDL import is prohibited without a CatalogRestrictedResolver.",
                 WsdlFailureKind.ExternalResolutionFailed,
                 targetUri);
         try
@@ -63,7 +63,7 @@ internal static class WsdlParsingSupport
             if (status == CatalogResolutionStatus.MappedNotFound)
             {
                 throw new WsdlException(
-                    $"Catalog-mapped WSDL import '{targetUri}' was not found.",
+                    "Catalog-mapped WSDL import was not found.",
                     WsdlFailureKind.ExternalResolutionFailed,
                     targetUri);
             }
@@ -74,7 +74,7 @@ internal static class WsdlParsingSupport
         catch (XmlCatalogException ex)
         {
             throw new WsdlException(
-                $"Offline catalog resolution failed for '{targetUri}': {ex.Message}",
+                "Offline catalog resolution failed for WSDL import.",
                 WsdlFailureKind.ExternalResolutionFailed,
                 targetUri,
                 ex);
@@ -121,11 +121,11 @@ internal static class WsdlParsingSupport
         }
         catch (XmlSchemaException ex)
         {
-            throw new WsdlException($"WSDL XSD 1.0 schema compilation failed: {ex.Message}", WsdlFailureKind.SchemaCompilationFailed, docUri, ex);
+            throw new WsdlException("WSDL XSD 1.0 schema compilation failed.", WsdlFailureKind.SchemaCompilationFailed, docUri, ex);
         }
         catch (XmlCatalogException ex)
         {
-            throw new WsdlException($"Offline schema resolution failed: {ex.Message}", WsdlFailureKind.ExternalResolutionFailed, docUri, ex);
+            throw new WsdlException("Offline schema resolution failed.", WsdlFailureKind.ExternalResolutionFailed, docUri, ex);
         }
     }
 
@@ -152,100 +152,112 @@ internal static class WsdlParsingSupport
     }
 
     internal static WsdlSchemaDocument CaptureSchemaSubtree(
+        Utf8XmlStartTag schemaStartTag,
         ref Utf8XmlReader reader,
         ref bool hasCurrent,
         Utf8XmlNamespaceResolver ns,
         string? sourceUri,
         WsdlParseOptions options)
     {
-        // Reader is currently positioned on the <xs:schema> StartElement token (before reading its attributes).
-        string schemaName = reader.GetName();
-        var declaredOnSchema = new HashSet<string>(StringComparer.Ordinal);
-        var attrs = new List<(string Name, string Value)>();
-        string? targetNamespace = null;
-
-        ns.PushScope();
-        while (ReadNext(ref reader, ref hasCurrent, sourceUri) && reader.TokenType == XmlTokenType.Attribute)
+        try
         {
-            ReadOnlySpan<byte> ap = reader.PrefixSpan;
-            ReadOnlySpan<byte> al = reader.LocalNameSpan;
-            string attrName = reader.GetName();
-            string attrVal = reader.GetString();
+            // Caller has already staged <xs:schema> with stageNamespaceDeclarations: true and owns its namespace scope.
+            _ = schemaStartTag.TryGetAttributeString(default, "targetNamespace"u8, out string? targetNamespace);
 
-            if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> declared))
+            var declaredOnSchema = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < schemaStartTag.AttributeCount; i++)
             {
-                declaredOnSchema.Add(Encoding.UTF8.GetString(declared));
-                DeclareNamespace(ns, declared, ref reader, sourceUri);
-            }
-            else if (ap.IsEmpty && al.SequenceEqual("targetNamespace"u8))
-            {
-                targetNamespace = attrVal;
-            }
-
-            attrs.Add((attrName, attrVal));
-        }
-
-        using var buffer = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true, maxBytes: (int)Math.Min(options.MaxDocumentBytes, int.MaxValue));
-        var writerOpts = new XmlWriterOptions
-        {
-            NamespaceMode = true,
-            MaxDepth = options.MaxDepth,
-            MaxAttributes = 128,
-            MaxNameLength = 256,
-            MaxDocumentBytes = options.MaxDocumentBytes,
-        };
-
-        using (var writer = new Utf8XmlWriter(buffer, writerOpts))
-        {
-            writer.StartElement(schemaName);
-
-            // Emit inherited namespace declarations innermost-first so shadowed bindings win.
-            for (int i = ns.BindingCount - 1; i >= 0; i--)
-            {
-                ns.GetBinding(i, out _, out ReadOnlySpan<byte> pUtf8, out ReadOnlySpan<byte> uUtf8);
-                string prefix = Encoding.UTF8.GetString(pUtf8);
-                if (!declaredOnSchema.Add(prefix))
+                if (!schemaStartTag.GetAttributeIsNamespaceDeclaration(i))
                     continue;
 
-                string declName = prefix.Length == 0 ? "xmlns" : "xmlns:" + prefix;
-                writer.Attribute(declName, Encoding.UTF8.GetString(uUtf8));
+                ReadOnlySpan<byte> attrPrefix = schemaStartTag.GetAttributePrefixUtf8(i);
+                string declaredPrefix = attrPrefix.IsEmpty
+                    ? string.Empty
+                    : Encoding.UTF8.GetString(schemaStartTag.GetAttributeLocalNameUtf8(i));
+                declaredOnSchema.Add(declaredPrefix);
             }
 
-            for (int i = 0; i < attrs.Count; i++)
-                writer.Attribute(attrs[i].Name, attrs[i].Value);
-
-            int depth = 1;
-            while (depth > 0 && hasCurrent)
+            using var buffer = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true, maxBytes: (int)Math.Min(options.MaxDocumentBytes, int.MaxValue));
+            var writerOpts = new XmlWriterOptions
             {
-                switch (reader.TokenType)
+                NamespaceMode = true,
+                MaxDepth = options.MaxDepth,
+                MaxAttributes = 128,
+                MaxNameLength = 256,
+                MaxDocumentBytes = options.MaxDocumentBytes,
+            };
+
+            using (var writer = new Utf8XmlWriter(buffer, writerOpts))
+            {
+                writer.StartElementUtf8(schemaStartTag.ElementNameUtf8);
+
+                // Emit inherited namespace declarations innermost-first so shadowed bindings win.
+                int schemaDepth = ns.CurrentDepth;
+                for (int i = ns.BindingCount - 1; i >= 0; i--)
                 {
-                    case XmlTokenType.StartElement:
-                        writer.StartElement(reader.GetName());
-                        depth++;
-                        while (ReadNext(ref reader, ref hasCurrent, sourceUri) && reader.TokenType == XmlTokenType.Attribute)
-                            writer.Attribute(reader.GetName(), reader.GetString());
+                    ns.GetBinding(i, out int bindingDepth, out ReadOnlySpan<byte> pUtf8, out ReadOnlySpan<byte> uUtf8);
+                    if (bindingDepth >= schemaDepth)
                         continue;
 
-                    case XmlTokenType.EndElement:
-                        writer.EndElement();
-                        depth--;
-                        break;
+                    string prefix = pUtf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(pUtf8);
+                    if (!declaredOnSchema.Add(prefix))
+                        continue;
 
-                    case XmlTokenType.Text:
-                    case XmlTokenType.Whitespace:
-                    case XmlTokenType.CData:
-                        writer.Text(reader.GetString());
-                        break;
+                    string declName = prefix.Length == 0 ? "xmlns" : "xmlns:" + prefix;
+                    writer.Attribute(declName, Encoding.UTF8.GetString(uUtf8));
                 }
 
-                ReadNext(ref reader, ref hasCurrent, sourceUri);
+                for (int i = 0; i < schemaStartTag.AttributeCount; i++)
+                    writer.AttributeUtf8(schemaStartTag.GetAttributeNameUtf8(i), schemaStartTag.GetAttributeValueUtf8(i));
+
+                int depth = 1;
+                while (depth > 0 && hasCurrent)
+                {
+                    switch (reader.TokenType)
+                    {
+                        case XmlTokenType.StartElement:
+                            writer.StartElement(reader.GetName());
+                            depth++;
+                            while (ReadNext(ref reader, ref hasCurrent, sourceUri) && reader.TokenType == XmlTokenType.Attribute)
+                                writer.Attribute(reader.GetName(), reader.GetString());
+                            continue;
+
+                        case XmlTokenType.EndElement:
+                            writer.EndElement();
+                            depth--;
+                            break;
+
+                        case XmlTokenType.Text:
+                        case XmlTokenType.Whitespace:
+                        case XmlTokenType.CData:
+                            writer.Text(reader.GetString());
+                            break;
+                    }
+
+                    ReadNext(ref reader, ref hasCurrent, sourceUri);
+                }
+
+                writer.Complete();
             }
 
-            writer.Complete();
+            return new WsdlSchemaDocument(targetNamespace, sourceUri, buffer.WrittenSpan.ToArray());
         }
-
-        ns.PopScope();
-        return new WsdlSchemaDocument(targetNamespace, sourceUri, buffer.WrittenSpan.ToArray());
+        catch (WsdlException)
+        {
+            throw;
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+        {
+            throw new WsdlException("DTD declarations are prohibited in WSDL documents.", WsdlFailureKind.DtdProhibited, sourceUri, ex);
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind is XmlProcessingFailureKind.MaxDepthExceeded or XmlProcessingFailureKind.MaxSizeExceeded or XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded)
+        {
+            throw new WsdlException("WSDL embedded schema exceeded configured XML limits.", WsdlFailureKind.LimitExceeded, sourceUri, ex);
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        {
+            throw new WsdlException("Malformed embedded XSD schema in WSDL document.", WsdlFailureKind.SyntaxError, sourceUri, ex);
+        }
     }
 
     internal static void CollectReferencedSchemas(
@@ -409,7 +421,7 @@ internal static class WsdlParsingSupport
         catch (XmlCatalogException ex) when (ex.FailureKind != XmlCatalogFailureKind.ResourceNotFound)
         {
             throw new WsdlException(
-                $"Offline schema resolution rejected '{schemaLocation}': {ex.Message}",
+                "Offline schema resolution rejected schema import.",
                 WsdlFailureKind.ExternalResolutionFailed,
                 baseUri,
                 ex);
@@ -421,6 +433,35 @@ internal static class WsdlParsingSupport
 
         bytes = default;
         return false;
+    }
+
+    internal static bool TryReadStartTag(
+        Utf8XmlStartTag startTag,
+        ref Utf8XmlReader reader,
+        ref bool hasCurrent,
+        Utf8XmlNamespaceResolver ns,
+        string? docUri,
+        bool stageNamespaceDeclarations = false,
+        bool checkDuplicateExpandedAttributes = true)
+    {
+        try
+        {
+            bool ok = startTag.TryReadStartTag(ref reader, ns, stageNamespaceDeclarations, checkDuplicateExpandedAttributes);
+            hasCurrent = ok;
+            return ok;
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+        {
+            throw new WsdlException("DTD declarations are prohibited in WSDL documents.", WsdlFailureKind.DtdProhibited, docUri, ex);
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind is XmlProcessingFailureKind.MaxDepthExceeded or XmlProcessingFailureKind.MaxSizeExceeded or XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded)
+        {
+            throw new WsdlException("WSDL document exceeded configured XML limits.", WsdlFailureKind.LimitExceeded, docUri, ex);
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        {
+            throw new WsdlException("Malformed WSDL XML document.", WsdlFailureKind.SyntaxError, docUri, ex);
+        }
     }
 
     internal static void SkipBody(ref Utf8XmlReader reader, ref bool hasCurrent, string? docUri)
@@ -459,13 +500,13 @@ internal static class WsdlParsingSupport
         {
             throw new WsdlException("DTD declarations are prohibited in WSDL documents.", WsdlFailureKind.DtdProhibited, docUri, ex);
         }
-        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxDepthExceeded)
+        catch (XmlProcessingException ex) when (ex.FailureKind is XmlProcessingFailureKind.MaxDepthExceeded or XmlProcessingFailureKind.MaxSizeExceeded or XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded)
         {
-            throw new WsdlException("WSDL document exceeded MaxDepth.", WsdlFailureKind.LimitExceeded, docUri, ex);
+            throw new WsdlException("WSDL document exceeded configured XML limits.", WsdlFailureKind.LimitExceeded, docUri, ex);
         }
         catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
-            throw new WsdlException($"Malformed WSDL XML document: {ex.Message}", WsdlFailureKind.SyntaxError, docUri, ex);
+            throw new WsdlException("Malformed WSDL XML document.", WsdlFailureKind.SyntaxError, docUri, ex);
         }
     }
 }

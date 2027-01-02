@@ -92,8 +92,7 @@ public sealed class Med3WcfSecurityHardeningTests
 
         ex.FailureKind.ShouldBe(XmlSecurityFailureKind.AuthenticationFailed);
         ex.FailureCode.ShouldBe("CXML_SEC_DECRYPTION_FAILED");
-        if (!string.Equals(mode, "whitespace-name", StringComparison.Ordinal))
-            ex.InnerException.ShouldBeOfType<DecoderFallbackException>();
+        ex.InnerException.ShouldBeNull();
     }
 
     private static void WriteMultipartPart(Stream dest, string boundary, string cid, string contentType, ReadOnlySpan<byte> body)

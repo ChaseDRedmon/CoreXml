@@ -45,16 +45,22 @@ internal static class AesKeyWrap
         StackBuffer16<byte> outBlockStorage = default;
         Span<byte> outBlock = outBlockStorage.AsSpan(CipherBlockBytes);
         byte[]? rentedR = null;
+        byte[]? kekCopy = null;
+        Aes? aes = null;
         StackBuffer128<byte> rStorage = default;
-        Span<byte> r = n * BlockBytes <= 128 ? rStorage.AsSpan(n * BlockBytes) : (rentedR = ArrayPool<byte>.Shared.Rent(n * BlockBytes));
-        Span<byte> rWork = r[..(n * BlockBytes)];
-
-        byte[] kekCopy = kek.ToArray();
-        using Aes aes = Aes.Create();
-        aes.Key = kekCopy;
+        Span<byte> rWork = n * BlockBytes <= 128 ? rStorage.AsSpan(n * BlockBytes) : default;
 
         try
         {
+            if (n * BlockBytes > 128)
+            {
+                rentedR = ArrayPool<byte>.Shared.Rent(n * BlockBytes);
+                rWork = rentedR.AsSpan(0, n * BlockBytes);
+            }
+            kekCopy = kek.ToArray();
+            aes = Aes.Create();
+            aes.Key = kekCopy;
+
             DefaultIv.CopyTo(a);
             keyToWrap.CopyTo(rWork);
 
@@ -79,13 +85,15 @@ internal static class AesKeyWrap
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(kekCopy);
+            aes?.Dispose();
+            if (kekCopy is not null)
+                CryptographicOperations.ZeroMemory(kekCopy);
             CryptographicOperations.ZeroMemory(a);
             CryptographicOperations.ZeroMemory(block);
             CryptographicOperations.ZeroMemory(outBlock);
             if (rentedR is not null)
                 ZeroingArrayPool.Return(rentedR);
-            else
+            else if (!rWork.IsEmpty)
                 CryptographicOperations.ZeroMemory(rWork);
         }
     }
@@ -109,16 +117,22 @@ internal static class AesKeyWrap
         StackBuffer16<byte> outBlockStorage = default;
         Span<byte> outBlock = outBlockStorage.AsSpan(CipherBlockBytes);
         byte[]? rentedR = null;
+        byte[]? kekCopy = null;
+        Aes? aes = null;
         StackBuffer128<byte> rStorage = default;
-        Span<byte> r = plaintextLen <= 128 ? rStorage.AsSpan(plaintextLen) : (rentedR = ArrayPool<byte>.Shared.Rent(plaintextLen));
-        Span<byte> rWork = r[..plaintextLen];
-
-        byte[] kekCopy = kek.ToArray();
-        using Aes aes = Aes.Create();
-        aes.Key = kekCopy;
+        Span<byte> rWork = plaintextLen <= 128 ? rStorage.AsSpan(plaintextLen) : default;
 
         try
         {
+            if (plaintextLen > 128)
+            {
+                rentedR = ArrayPool<byte>.Shared.Rent(plaintextLen);
+                rWork = rentedR.AsSpan(0, plaintextLen);
+            }
+            kekCopy = kek.ToArray();
+            aes = Aes.Create();
+            aes.Key = kekCopy;
+
             wrappedKey[..BlockBytes].CopyTo(a);
             wrappedKey[BlockBytes..].CopyTo(rWork);
 
@@ -150,13 +164,15 @@ internal static class AesKeyWrap
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(kekCopy);
+            aes?.Dispose();
+            if (kekCopy is not null)
+                CryptographicOperations.ZeroMemory(kekCopy);
             CryptographicOperations.ZeroMemory(a);
             CryptographicOperations.ZeroMemory(block);
             CryptographicOperations.ZeroMemory(outBlock);
             if (rentedR is not null)
                 ZeroingArrayPool.Return(rentedR);
-            else
+            else if (!rWork.IsEmpty)
                 CryptographicOperations.ZeroMemory(rWork);
         }
     }

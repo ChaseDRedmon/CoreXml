@@ -501,6 +501,69 @@ public sealed class XuaSamlAssertionValidator
         CancellationToken cancellationToken) =>
         ValidateAsync(soapEnvelopeUtf8, proofOfPossession, cancellationToken);
 
+    internal sealed class PreparedCombinedXuaValidation : IDisposable
+    {
+        private bool _disposed;
+        internal PreparedXuaAssertion Inner { get; }
+
+        internal PreparedCombinedXuaValidation(PreparedXuaAssertion inner) => Inner = inner;
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            CryptographicOperations.ZeroMemory(Inner.VerifiedAssertionBytes);
+        }
+    }
+
+    internal PreparedCombinedXuaValidation PrepareCombinedValidation(
+        ReadOnlySpan<byte> soapEnvelopeUtf8,
+        XuaProofOfPossession? proofOfPossession,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            PreparedXuaAssertion prepared = PrepareVerifiedAssertion(
+                soapEnvelopeUtf8,
+                proofOfPossession,
+                out _,
+                out _,
+                cancellationToken);
+            return new PreparedCombinedXuaValidation(prepared);
+        }
+        catch (XuaStageException ex)
+        {
+            throw ex.SecurityException;
+        }
+    }
+
+    internal async ValueTask<AuthenticatedXuaContext> CommitCombinedValidationAsync(
+        PreparedCombinedXuaValidation prepared,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(prepared);
+        XmlReplayCheckResult replayResult;
+        try
+        {
+            replayResult = await _options.ReplayCache.CheckAndRecordAsync(
+                prepared.Inner.ReplayKeyHash,
+                prepared.Inner.ReplayExpiryUtc,
+                prepared.Inner.NowUtc,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw SecurityFailures.Create(XmlSecurityFailureKind.ConcurrencyLimitExceeded, "CXML_XUA_REPLAY_CACHE_UNAVAILABLE", ex);
+        }
+
+        return CompleteValidatedAssertion(
+            ReadOnlySpan<byte>.Empty,
+            prepared.Inner,
+            replayResult,
+            buildDispatchEnvelope: false,
+            out _);
+    }
+
     internal ValueTask<(AuthenticatedXuaContext Context, string FailedStage, string? ReplayKeyHash, byte[]? DispatchEnvelopeUtf8)> ValidateCoreForDispatchAsync(
         ReadOnlyMemory<byte> soapEnvelopeUtf8,
         XuaProofOfPossession? proofOfPossession,
@@ -816,7 +879,7 @@ public sealed class XuaSamlAssertionValidator
             prepared.VerifiedSecurityTier);
     }
 
-    private readonly struct PreparedXuaAssertion(
+    internal readonly struct PreparedXuaAssertion(
         byte[] verifiedAssertionBytes,
         int securityStartOffset,
         int securityEndOffset,
@@ -1266,9 +1329,6 @@ public sealed class XuaSamlAssertionValidator
         using var tag = new Utf8XmlStartTag(256, 8, zeroBuffersOnDispose: true);
         using var nsResolver = new Utf8XmlNamespaceResolver(_options.Limits.MaxNamespaceBindings);
         using var kiScratch = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true);
-        var ancestorNs = new List<(int Depth, int PrefixOffset, int PrefixLength, int UriOffset, int UriLength)>(4);
-        byte[] nsBuf = ArrayPool<byte>.Shared.Rent(256);
-        int nsUsed = 0;
 
         bool inSubject = false;
         bool inHokSc = false;
@@ -1276,7 +1336,6 @@ public sealed class XuaSamlAssertionValidator
         int kiDepth = -1;
         int kiStart = -1;
         int kiNameEnd = -1;
-        int kiStartBindingCount = 0;
         int keyInfoCount = 0;
         int depth = 0;
 
@@ -1288,23 +1347,10 @@ public sealed class XuaSamlAssertionValidator
                 if (reader.TokenType == XmlTokenType.StartElement)
                 {
                     int start = checked((int)reader.TokenStartIndex);
-                    if (!tag.TryReadStartTag(ref reader, nsResolver, stageNamespaceDeclarations: true))
+                    if (!tag.TryReadStartTag(ref reader, nsResolver, stageNamespaceDeclarations: false))
                         break;
 
                     depth++;
-                    if (depth <= 4)
-                    {
-                        for (int i = 0; i < tag.AttributeCount; i++)
-                        {
-                            if (tag.GetAttributeIsNamespaceDeclaration(i))
-                            {
-                                ReadOnlySpan<byte> declPrefix = tag.GetAttributePrefixUtf8(i).IsEmpty
-                                    ? []
-                                    : tag.GetAttributeLocalNameUtf8(i);
-                                AppendNsBinding(ref nsBuf, ref nsUsed, depth, declPrefix, tag.GetAttributeValueUtf8(i), ancestorNs);
-                            }
-                        }
-                    }
 
                     ReadOnlySpan<byte> local = tag.ElementLocalNameUtf8;
                     ReadOnlySpan<byte> ns = tag.ElementNamespaceUriUtf8;
@@ -1330,17 +1376,6 @@ public sealed class XuaSamlAssertionValidator
                         kiDepth = depth;
                         kiStart = start;
                         kiNameEnd = start + 1 + tag.ElementNameUtf8.Length;
-                        kiStartBindingCount = ancestorNs.Count;
-                        for (int i = 0; i < tag.AttributeCount; i++)
-                        {
-                            if (tag.GetAttributeIsNamespaceDeclaration(i))
-                            {
-                                ReadOnlySpan<byte> declPrefix = tag.GetAttributePrefixUtf8(i).IsEmpty
-                                    ? []
-                                    : tag.GetAttributeLocalNameUtf8(i);
-                                AppendNsBinding(ref nsBuf, ref nsUsed, depth, declPrefix, tag.GetAttributeValueUtf8(i), ancestorNs);
-                            }
-                        }
                     }
 
                     continue;
@@ -1360,31 +1395,14 @@ public sealed class XuaSamlAssertionValidator
                         ReadOnlySpan<byte> kiSlice = BuildKeyInfoWithInheritedNamespaces(
                             verifiedAssertionBytes[kiStart..kiEnd],
                             kiNameEnd - kiStart,
-                            ancestorNs,
-                            nsBuf.AsSpan(0, nsUsed),
-                            kiStartBindingCount,
+                            nsResolver,
+                            kiDepth,
                             kiScratch);
 
                         if (MatchesHolderOfKey(kiSlice, proof, allowSoapSig, allowTlsCert, nowUtc))
                             return;
 
                         kiDepth = -1;
-                        while (ancestorNs.Count > kiStartBindingCount)
-                        {
-                            var (Depth, PrefixOffset, PrefixLength, UriOffset, UriLength) = ancestorNs[^1];
-                            ancestorNs.RemoveAt(ancestorNs.Count - 1);
-                            nsUsed = PrefixOffset;
-                        }
-                    }
-
-                    if (depth <= 4)
-                    {
-                        while (ancestorNs.Count > 0 && ancestorNs[^1].Depth >= depth)
-                        {
-                            var (Depth, PrefixOffset, PrefixLength, UriOffset, UriLength) = ancestorNs[^1];
-                            ancestorNs.RemoveAt(ancestorNs.Count - 1);
-                            nsUsed = PrefixOffset;
-                        }
                     }
 
                     if (depth == 4) inScd = false;
@@ -1405,10 +1423,6 @@ public sealed class XuaSamlAssertionValidator
         catch (NotSupportedException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_XML", ex); }
         catch (XmlProcessingException ex) { throw SecurityFailures.FromProcessingException(ex); }
         catch (FormatException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_XML", ex); }
-        finally
-        {
-            ZeroingArrayPool.Return(nsBuf);
-        }
 
         if (keyInfoCount == 0)
             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_XUA_HOK_MISSING_KEY_INFO");
@@ -1416,127 +1430,23 @@ public sealed class XuaSamlAssertionValidator
         throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XUA_HOK_PROOF_MISMATCH");
     }
 
-    private static void AppendNsBinding(
-        ref byte[] buf,
-        ref int used,
-        int depth,
-        ReadOnlySpan<byte> prefix,
-        ReadOnlySpan<byte> uri,
-        List<(int Depth, int PrefixOffset, int PrefixLength, int UriOffset, int UriLength)> bindings)
-    {
-        int needed = checked(used + prefix.Length + uri.Length);
-        if (needed > buf.Length)
-        {
-            int newSize = buf.Length > int.MaxValue / 2 ? needed : Math.Max(buf.Length * 2, needed);
-            byte[] grown = ArrayPool<byte>.Shared.Rent(newSize);
-            buf.AsSpan(0, used).CopyTo(grown);
-            ZeroingArrayPool.Return(buf);
-            buf = grown;
-        }
-
-        int prefixOffset = used;
-        prefix.CopyTo(buf.AsSpan(prefixOffset));
-        used += prefix.Length;
-
-        int uriOffset = used;
-        uri.CopyTo(buf.AsSpan(uriOffset));
-        used += uri.Length;
-
-        bindings.Add((depth, prefixOffset, prefix.Length, uriOffset, uri.Length));
-    }
-
     private static ReadOnlySpan<byte> BuildKeyInfoWithInheritedNamespaces(
         ReadOnlySpan<byte> kiSlice,
         int nameEndRelative,
-        List<(int Depth, int PrefixOffset, int PrefixLength, int UriOffset, int UriLength)> bindings,
-        ReadOnlySpan<byte> nsData,
-        int inheritedCount,
+        Utf8XmlNamespaceResolver nsResolver,
+        int kiDepth,
         XmlPooledBufferWriter scratch)
     {
-        if (inheritedCount == 0)
+        if (nsResolver.BindingCount == 0 || kiDepth <= 1)
             return kiSlice;
 
-        StackBuffer64<int> pickedStorage = default;
-        Span<int> picked = inheritedCount <= 64 ? pickedStorage.AsSpan() : new int[inheritedCount];
-        int pickedCount = 0;
-        int maxNameLen = 1024;
-
-        for (int i = 0; i < inheritedCount; i++)
-        {
-            ReadOnlySpan<byte> prefix = nsData.Slice(bindings[i].PrefixOffset, bindings[i].PrefixLength);
-            // Skip if shadowed by a newer binding in inheritedCount or already declared on <KeyInfo>.
-            bool shadowed = false;
-            for (int j = i + 1; j < bindings.Count; j++)
-            {
-                if (nsData.Slice(bindings[j].PrefixOffset, bindings[j].PrefixLength).SequenceEqual(prefix))
-                {
-                    shadowed = true;
-                    break;
-                }
-            }
-            if (shadowed)
-                continue;
-
-            ReadOnlySpan<byte> uri = nsData.Slice(bindings[i].UriOffset, bindings[i].UriLength);
-            if (prefix.Length == 0 && uri.Length == 0)
-                continue;
-
-            picked[pickedCount++] = i;
-            int nameLen = prefix.Length == 0 ? 5 : 6 + prefix.Length;
-            if (nameLen > maxNameLen)
-                maxNameLen = nameLen;
-        }
-
-        if (pickedCount == 0)
+        using var attrBuffer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
+        if (nsResolver.WriteInheritedDeclarations(attrBuffer, kiDepth) == 0)
             return kiSlice;
-
-        using var attrBuffer = new XmlPooledBufferWriter((int)Math.Min(pickedCount * 48L, 65536L), zeroBuffersOnDispose: true);
-        StackBuffer128<byte> stackNameBufStorage = default;
-        Span<byte> stackNameBuf = stackNameBufStorage.AsSpan();
-        using (var xmlWriter = new Utf8XmlWriter(attrBuffer, new XmlWriterOptions
-        {
-            MaxDepth = 1,
-            MaxNameLength = maxNameLen,
-            MaxAttributes = pickedCount,
-            MaxDocumentBytes = long.MaxValue,
-            NamespaceMode = true,
-        }))
-        {
-            xmlWriter.StartElementUtf8("_"u8);
-            for (int p = 0; p < pickedCount; p++)
-            {
-                var (Depth, PrefixOffset, PrefixLength, UriOffset, UriLength) = bindings[picked[p]];
-                ReadOnlySpan<byte> prefix = nsData.Slice(PrefixOffset, PrefixLength);
-                ReadOnlySpan<byte> uri = nsData.Slice(UriOffset, UriLength);
-                if (prefix.Length == 0)
-                {
-                    xmlWriter.AttributeUtf8("xmlns"u8, uri);
-                }
-                else
-                {
-                    int nameByteLen = 6 + prefix.Length;
-                    byte[]? rentedName = nameByteLen > stackNameBuf.Length ? ArrayPool<byte>.Shared.Rent(nameByteLen) : null;
-                    Span<byte> nameBuf = rentedName is not null ? rentedName.AsSpan(0, nameByteLen) : stackNameBuf[..nameByteLen];
-                    try
-                    {
-                        "xmlns:"u8.CopyTo(nameBuf);
-                        prefix.CopyTo(nameBuf[6..]);
-                        xmlWriter.AttributeUtf8(nameBuf, uri);
-                    }
-                    finally
-                    {
-                        if (rentedName is not null)
-                            ZeroingArrayPool.Return(rentedName);
-                    }
-                }
-            }
-            xmlWriter.EndElement();
-            xmlWriter.Complete();
-        }
 
         scratch.Reset();
         scratch.Write(kiSlice[..nameEndRelative]);
-        scratch.Write(attrBuffer.WrittenSpan[2..^2]);
+        scratch.Write(attrBuffer.WrittenSpan);
         scratch.Write(kiSlice[nameEndRelative..]);
         return scratch.WrittenSpan;
     }

@@ -53,7 +53,7 @@ public static class AkomaNtosoRedliner
         {
             XmlTriviaAttribute? eidAttr = el.GetAttribute("eId");
             if (eidAttr is not null && !string.IsNullOrEmpty(eidAttr.DecodedValue) && !byEid.TryAdd(eidAttr.DecodedValue, el))
-                throw new InvalidOperationException($"Duplicate eId '{eidAttr.DecodedValue}' in Akoma Ntoso document.");
+                throw new InvalidOperationException("Duplicate eId detected in Akoma Ntoso document.");
         }
 
         var patcher = new XmlSpanPatcher(triviaDoc);

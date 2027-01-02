@@ -105,7 +105,7 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
     private static readonly DiagnosticDescriptor s_postQuantumPresetAvailableRule = new(
         DiagnosticIds.PostQuantumPresetAvailable,
         "Post-quantum or transition preset available for active classical preset",
-        "Active classical preset '{0}' has a post-quantum or transition preset available on '{1}' (for example, '{2}')",
+        "{0}",
         DiagnosticCategories.Security,
         DiagnosticSeverity.Info,
         isEnabledByDefault: false,
@@ -434,7 +434,27 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
                     string replacementDisplay = lifecycle.Replacement is not null
                         ? $"{enumField.ContainingType.Name}.{lifecycle.Replacement}"
                         : "a stronger algorithm";
-                    if (lifecycle.Replacement is not null)
+                    if (IsModernClassicalAlgorithm(enumField, symbols))
+                    {
+                        string msg = $"Algorithm '{display}' is NIST SP 800-52r2 interoperable; consider migrating to '{replacementDisplay}' for strict-classical or post-quantum governance";
+                        if (lifecycle.Replacement is not null)
+                        {
+                            ReportReplaceMember(
+                                context,
+                                s_postQuantumPresetAvailableRule,
+                                location,
+                                lifecycle.Replacement,
+                                msg);
+                        }
+                        else
+                        {
+                            context.ReportDiagnostic(Diagnostic.Create(
+                                s_postQuantumPresetAvailableRule,
+                                location,
+                                msg));
+                        }
+                    }
+                    else if (lifecycle.Replacement is not null)
                     {
                         ReportReplaceMember(
                             context,
@@ -482,11 +502,10 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
             {
                 ReportReplaceMember(
                     context,
-                    s_deprecatedAlgorithmRule,
+                    s_postQuantumPresetAvailableRule,
                     location,
                     "EcdsaSha384",
-                    "XmlSignatureAlgorithm.EcdsaSha256",
-                    "XmlSignatureAlgorithm.EcdsaSha384");
+                    "Algorithm 'XmlSignatureAlgorithm.EcdsaSha256' is NIST SP 800-52r2 interoperable; consider migrating to 'XmlSignatureAlgorithm.EcdsaSha384' for strict-classical or post-quantum governance");
                 return true;
             }
 
@@ -516,11 +535,10 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
         {
             ReportReplaceMember(
                 context,
-                s_deprecatedAlgorithmRule,
+                s_postQuantumPresetAvailableRule,
                 location,
                 "Aes256Gcm",
-                "XmlContentEncryptionAlgorithm.Aes128Gcm",
-                "XmlContentEncryptionAlgorithm.Aes256Gcm");
+                "Algorithm 'XmlContentEncryptionAlgorithm.Aes128Gcm' is NIST SP 800-52r2 interoperable; consider migrating to 'XmlContentEncryptionAlgorithm.Aes256Gcm' for strict-classical or post-quantum governance");
             return true;
         }
 
@@ -747,6 +765,7 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
         string replacementExpr;
         string requiredNamespace;
         bool nullFallsBackToDefault;
+        bool isModernClassicalAdvisory = false;
 
         if (symbols.XuaValidationOptsType is not null && SymbolEqualityComparer.Default.Equals(type, symbols.XuaValidationOptsType))
         {
@@ -763,6 +782,7 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
             replacementExpr = "Saml2SignatureProfiles.StrictClassicalV1";
             requiredNamespace = "CoreXml.Saml2";
             nullFallsBackToDefault = false;
+            isModernClassicalAdvisory = true;
         }
         else if (symbols.WsSecValidationOptsType is not null && SymbolEqualityComparer.Default.Equals(type, symbols.WsSecValidationOptsType))
         {
@@ -819,6 +839,16 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
         props.Add(ProfilePropertyNameProperty, propertyName);
         props.Add(ReplacementNameProperty, replacementExpr);
         props.Add(RequiredNamespaceProperty, requiredNamespace);
+
+        if (isModernClassicalAdvisory)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_postQuantumPresetAvailableRule,
+                reportLocation,
+                props.ToImmutable(),
+                $"{type.Name} defaults to modern classical preset '{implicitDefault}'; consider setting '{propertyName} = {replacementExpr}' for strict-classical or post-quantum governance"));
+            return;
+        }
 
         context.ReportDiagnostic(Diagnostic.Create(
             s_deprecatedProfileRule,
@@ -1153,9 +1183,7 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
         context.ReportDiagnostic(Diagnostic.Create(
             s_postQuantumPresetAvailableRule,
             location,
-            symbol.Name,
-            containingType.Name,
-            pqPreset));
+            $"Active classical preset '{symbol.Name}' has a post-quantum or transition preset available on '{containingType.Name}' (for example, '{pqPreset}')"));
     }
 
     private static string? FindPreferredPostQuantumPreset(INamedTypeSymbol type)
@@ -1199,12 +1227,8 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
     }
 
     private static bool IsPostQuantumOrTransitionName(string name) =>
-        name.StartsWith("TransitionPostQuantumStrictClassical", StringComparison.Ordinal) ||
-        name.StartsWith("PostQuantum", StringComparison.Ordinal) ||
-        name.StartsWith("Cnsa20", StringComparison.Ordinal) ||
-        name.StartsWith("CreateCnsa20", StringComparison.Ordinal) ||
-        name.Contains("PostQuantum") ||
-        name.Contains("Cnsa20");
+        name.IndexOf("PostQuantum", StringComparison.Ordinal) >= 0 ||
+        name.IndexOf("Cnsa20", StringComparison.Ordinal) >= 0;
 
     private static bool HasEnclosingExplicitTypeSyntax(ImplicitObjectCreationExpressionSyntax creation)
     {
@@ -1227,6 +1251,24 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
         if (IsInLegacyNamespace(symbol) || IsContainingTypeEvicted(symbol, lifecycleAttrType))
         {
             ReportDeprecatedLegacyApi(context, symbol, location, lifecycle, emitCodeFix);
+            return;
+        }
+
+        if (IsModernClassicalPreset(symbol))
+        {
+            var advisoryProps = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);
+            if (emitCodeFix && lifecycle.Replacement is not null)
+            {
+                advisoryProps.Add(FixKindProperty, FixKindReplaceMember);
+                advisoryProps.Add(ReplacementNameProperty, lifecycle.Replacement);
+            }
+
+            string target = lifecycle.Replacement ?? "a strict classical preset";
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_postQuantumPresetAvailableRule,
+                location,
+                advisoryProps.ToImmutable(),
+                $"Modern classical preset '{symbol.Name}' is NIST SP 800-52r2 interoperable; consider migrating to '{target}' (or a post-quantum preset) for strict-classical or post-quantum governance"));
             return;
         }
 
@@ -1319,6 +1361,32 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
 
         return false;
     }
+
+    private static bool IsModernClassicalPreset(ISymbol symbol)
+    {
+        if (symbol.ContainingType is not INamedTypeSymbol containingType)
+        {
+            return false;
+        }
+
+        string? ns = containingType.ContainingNamespace is { IsGlobalNamespace: false } cns
+            ? cns.ToDisplayString()
+            : null;
+        return (string.Equals(ns, "CoreXml.Saml2", StringComparison.Ordinal)
+                && string.Equals(containingType.Name, "Saml2SignatureProfiles", StringComparison.Ordinal)
+                && string.Equals(symbol.Name, "ModernV1", StringComparison.Ordinal))
+            || (string.Equals(ns, "CoreXml.Cryptography", StringComparison.Ordinal)
+                && string.Equals(containingType.Name, "XmlSignatureProfile", StringComparison.Ordinal)
+                && symbol.Name is "ModernV1" or "MultiReferenceModernExcC14nV1");
+    }
+
+    private static bool IsModernClassicalAlgorithm(IFieldSymbol enumField, CryptoSymbols symbols) =>
+        (symbols.SigAlgType is not null
+            && SymbolEqualityComparer.Default.Equals(enumField.ContainingType, symbols.SigAlgType)
+            && string.Equals(enumField.Name, "EcdsaSha256", StringComparison.Ordinal))
+        || (symbols.ContentEncAlgType is not null
+            && SymbolEqualityComparer.Default.Equals(enumField.ContainingType, symbols.ContentEncAlgType)
+            && string.Equals(enumField.Name, "Aes128Gcm", StringComparison.Ordinal));
 
     private static bool IsContainingTypeEvicted(ISymbol symbol, INamedTypeSymbol? lifecycleAttrType) =>
         symbol.ContainingType is not null &&
@@ -1444,6 +1512,33 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
         }
 
         return false;
+    }
+
+    private static void ReportReplaceMember(
+        SyntaxNodeAnalysisContext context,
+        DiagnosticDescriptor descriptor,
+        Location location,
+        string replacementMemberName,
+        object arg0)
+    {
+        var props = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);
+        props.Add(FixKindProperty, FixKindReplaceMember);
+        props.Add(ReplacementNameProperty, replacementMemberName);
+        context.ReportDiagnostic(Diagnostic.Create(descriptor, location, props.ToImmutable(), arg0));
+    }
+
+    private static void ReportReplaceMember(
+        SyntaxNodeAnalysisContext context,
+        DiagnosticDescriptor descriptor,
+        Location location,
+        string replacementMemberName,
+        object arg0,
+        object arg1)
+    {
+        var props = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);
+        props.Add(FixKindProperty, FixKindReplaceMember);
+        props.Add(ReplacementNameProperty, replacementMemberName);
+        context.ReportDiagnostic(Diagnostic.Create(descriptor, location, props.ToImmutable(), arg0, arg1));
     }
 
     private static void ReportReplaceMember(

@@ -44,6 +44,9 @@ public sealed class EpubPackageLimits
     /// <summary>Gets or sets the maximum number of SMIL elements inspected per Media Overlay document. Defaults to <c>50,000</c>.</summary>
     public int MaxSmilNodes { get; set; } = 50_000;
 
+    /// <summary>Gets or sets whether diagnostics and exceptions suppress untrusted wire values, entry paths, and raw inner exceptions. Defaults to <see langword="true"/>.</summary>
+    public bool PrivacySafeDiagnostics { get; set; } = true;
+
     /// <summary>Validates all configured limits are positive.</summary>
     public void Validate()
     {
@@ -97,6 +100,7 @@ public sealed class EpubPackageLimits
             MaxEncryptedDataEntries = MaxEncryptedDataEntries,
             MaxNavItems = MaxNavItems,
             MaxSmilNodes = MaxSmilNodes,
+            PrivacySafeDiagnostics = PrivacySafeDiagnostics,
         };
     }
 }
@@ -323,6 +327,9 @@ public sealed class EpubValidationOptions
 
     /// <summary>Gets or sets a value indicating whether <c>a11y:certifiedBy</c> is required when <see cref="RequireAccessibilityMetadata"/> is <see langword="true"/>. Defaults to <see langword="false"/>.</summary>
     public bool RequireAccessibilityCertification { get; set; }
+
+    /// <summary>Gets or sets whether validation diagnostics suppress untrusted wire values and raw inner exception messages. Defaults to <see langword="true"/>.</summary>
+    public bool PrivacySafeDiagnostics { get; set; } = true;
 }
 
 /// <summary>Result returned by <see cref="EpubValidator.Validate"/>.</summary>

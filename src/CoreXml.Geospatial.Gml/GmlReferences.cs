@@ -74,15 +74,15 @@ public sealed class GmlIdIndex
         }
         catch (XmlLinkingException ex) when (ex.FailureKind == XmlLinkingFailureKind.DuplicateId)
         {
-            throw new GmlException(GmlFailureKind.DuplicateId, ex.Message, ex.TargetUri, ex);
+            throw new GmlException(GmlFailureKind.DuplicateId, "Duplicate GML id attribute encountered.");
         }
         catch (XmlLinkingException ex) when (ex.FailureKind == XmlLinkingFailureKind.LimitExceeded)
         {
-            throw new GmlException(GmlFailureKind.LimitExceeded, ex.Message, ex.TargetUri, ex);
+            throw new GmlException(GmlFailureKind.LimitExceeded, "GML id index limit exceeded.");
         }
-        catch (XmlLinkingException ex)
+        catch (XmlLinkingException)
         {
-            throw new GmlException(GmlFailureKind.ReferenceResolutionFailed, ex.Message, ex.TargetUri, ex);
+            throw new GmlException(GmlFailureKind.ReferenceResolutionFailed, "Failed to build GML id index.");
         }
     }
 
@@ -94,9 +94,9 @@ public sealed class GmlIdIndex
         {
             return _fragmentResolver.TryResolve(fragmentOrId, out element);
         }
-        catch (XmlLinkingException ex)
+        catch (XmlLinkingException)
         {
-            throw new GmlException(GmlFailureKind.ReferenceResolutionFailed, ex.Message, fragmentOrId, ex);
+            throw new GmlException(GmlFailureKind.ReferenceResolutionFailed, "Failed to resolve GML reference.");
         }
     }
 
@@ -105,7 +105,7 @@ public sealed class GmlIdIndex
     {
         if (TryResolve(fragmentOrId, out XmlElementView element))
             return element;
-        throw new GmlException(GmlFailureKind.ReferenceResolutionFailed, $"GML target '{fragmentOrId}' was not found.", fragmentOrId);
+        throw new GmlException(GmlFailureKind.ReferenceResolutionFailed, "GML reference target was not found.");
     }
 }
 
@@ -192,7 +192,7 @@ public sealed class GmlReferenceResolver
 
         int order = current.DocumentOrder;
         if (!active.Add(order))
-            throw new GmlException(GmlFailureKind.CycleDetected, $"Cycle detected while traversing xlink:href at element <{current.LocalName}>.", current.LocalName);
+            throw new GmlException(GmlFailureKind.CycleDetected, "Cycle detected while traversing GML xlink:href reference.");
 
         try
         {
@@ -235,14 +235,14 @@ public sealed class GmlReferenceResolver
         ref int maxDepth)
     {
         if (++expanded > _options.MaxExpandedReferences)
-            throw new GmlException(GmlFailureKind.LimitExceeded, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"GML xlink expansion exceeded MaxExpandedReferences ({_options.MaxExpandedReferences})."), href);
+            throw new GmlException(GmlFailureKind.LimitExceeded, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"GML xlink expansion exceeded MaxExpandedReferences ({_options.MaxExpandedReferences})."));
 
         if (href[0] != '#')
-            throw new GmlException(GmlFailureKind.ReferenceResolutionFailed, $"External xlink:href '{href}' cannot be fetched during ambient traversal.", href);
+            throw new GmlException(GmlFailureKind.ReferenceResolutionFailed, "External xlink:href cannot be fetched during ambient traversal.");
 
         XmlElementView target = _idIndex.Resolve(href);
         if (active.Contains(target.DocumentOrder))
-            throw new GmlException(GmlFailureKind.CycleDetected, $"Cycle detected following xlink:href '{href}'.", href);
+            throw new GmlException(GmlFailureKind.CycleDetected, "Cycle detected following GML xlink:href reference.");
 
         if (completed.Contains(target.DocumentOrder))
         {

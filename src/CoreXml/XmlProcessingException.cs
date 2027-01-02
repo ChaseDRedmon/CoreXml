@@ -19,6 +19,8 @@ public enum XmlProcessingFailureKind
     DtdProhibited = 5,
     /// <summary>The configured maximum XML namespace declaration count per element was exceeded.</summary>
     MaxNamespaceDeclarationsExceeded = 6,
+    /// <summary>An XML declaration specified an unsupported XML version (for example, XML 1.1 when parsing under XML 1.0).</summary>
+    UnsupportedXmlVersion = 7,
 }
 
 /// <summary>An error reported by owned XML processing or object binding.</summary>
@@ -41,6 +43,7 @@ public class XmlProcessingException : Exception
         LinePosition = linePosition;
         SourceUri = sourceUri;
         HResult = unchecked((int)0x80131940); // Existing XML processing error code.
+        XmlTelemetry.RecordQuotaRejection(failureKind);
     }
 
     /// <summary>Gets the machine-readable category of this XML processing failure.</summary>

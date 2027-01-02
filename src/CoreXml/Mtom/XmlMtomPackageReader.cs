@@ -1,9 +1,8 @@
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Text;
-using CoreXml.Internal;
 
 namespace CoreXml.Mtom;
 
@@ -15,6 +14,9 @@ namespace CoreXml.Mtom;
 public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
 {
     private const int ScanBufferSize = 64 * 1024;
+
+    private static readonly Func<(XmlEncryptedSpillBuffer Buffer, CancellationToken CancellationToken), ReadOnlyMemory<byte>, ValueTask> s_writeDecodedChunkAsync =
+        static (state, data) => state.Buffer.WriteAsync(data, state.CancellationToken);
 
     private readonly byte[] _rootXmlBytes;
     private readonly PackageXopResolver _resolver;
@@ -74,7 +76,21 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             throw new ArgumentException("MTOM input stream must be readable.", nameof(input));
         XmlXopLimits effectiveLimits = limits?.Clone() ?? new XmlXopLimits();
         ParsedContentType parsedCt = ParseContentTypeHeader(contentTypeHeader);
-        return ParseParts(input, parsedCt, effectiveLimits);
+        using var multipart = new XmlMultipartReader(input, parsedCt.Boundary, CreateMultipartOptions(effectiveLimits), leaveOpen: true);
+        return ParsePartsCore(multipart, parsedCt, effectiveLimits);
+    }
+
+    /// <summary>Parses a MIME <c>multipart/related</c> MTOM/XOP package synchronously from an in-memory buffer.</summary>
+    /// <remarks>
+    /// The reader never mutates or zeroes <paramref name="input"/> and copies retained root XML and in-memory attachments
+    /// into owned buffers before returning so callers may immediately return or reuse <paramref name="input"/>.
+    /// </remarks>
+    public static XmlMtomPackageReader Read(ReadOnlyMemory<byte> input, string contentTypeHeader, XmlXopLimits? limits = null)
+    {
+        XmlXopLimits effectiveLimits = limits?.Clone() ?? new XmlXopLimits();
+        ParsedContentType parsedCt = ParseContentTypeHeader(contentTypeHeader);
+        using var multipart = new XmlMultipartReader(input, parsedCt.Boundary, CreateMultipartOptions(effectiveLimits));
+        return ParsePartsCore(multipart, parsedCt, effectiveLimits);
     }
 
     /// <summary>Parses a MIME <c>multipart/related</c> MTOM/XOP package asynchronously.</summary>
@@ -112,6 +128,10 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         _resolver.Dispose();
     }
 
+    internal void BeginDeserializationStreamTracking() => _resolver.BeginDeserializationStreamTracking();
+    internal void CommitDeserializationStreamTracking() => _resolver.CommitDeserializationStreamTracking();
+    internal void AbortDeserializationStreamTracking() => _resolver.AbortDeserializationStreamTracking();
+
     /// <inheritdoc />
     public ValueTask DisposeAsync()
     {
@@ -119,7 +139,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         return ValueTask.CompletedTask;
     }
 
-    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
+    [StructLayout(LayoutKind.Auto)]
     internal readonly struct ParsedContentType(string boundary, string? startContentId, string? startInfo)
     {
         public readonly string Boundary = boundary;
@@ -129,105 +149,16 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
 
     internal static ParsedContentType ParseContentTypeHeader(string contentTypeHeader)
     {
-        if (string.IsNullOrWhiteSpace(contentTypeHeader))
-            throw new XmlProcessingException("MTOM Content-Type header cannot be empty.");
+        XmlMultipartContentType parsed = XmlMultipartContentType.Parse(
+            contentTypeHeader,
+            requireMultipartRelated: true,
+            rejectDuplicateParameters: true);
 
-        ReadOnlySpan<char> span = contentTypeHeader.AsSpan().Trim();
-        int semi = span.IndexOf(';');
-        ReadOnlySpan<char> mediaType = (semi >= 0 ? span[..semi] : span).Trim();
-        if (!mediaType.Equals(XmlXopConstants.MultipartRelatedMediaType, StringComparison.OrdinalIgnoreCase))
-            throw new XmlProcessingException("Expected 'multipart/related' MTOM Content-Type.");
-
-        string? boundary = null;
-        string? start = null;
-        string? startInfo = null;
-        string? typeParam = null;
-
-        if (semi >= 0)
-        {
-            ParseMediaTypeParameters(span[(semi + 1)..], (key, val) =>
-            {
-                if (string.Equals(key, "boundary", StringComparison.OrdinalIgnoreCase)) boundary = val;
-                else if (string.Equals(key, "start", StringComparison.OrdinalIgnoreCase)) start = val;
-                else if (string.Equals(key, "start-info", StringComparison.OrdinalIgnoreCase)) startInfo = val;
-                else if (string.Equals(key, "type", StringComparison.OrdinalIgnoreCase)) typeParam = val;
-            });
-        }
-
-        if (!XmlMultipartReader.IsValidBoundary(boundary))
-            throw new XmlProcessingException("MTOM Content-Type header requires a valid 'boundary' parameter.");
-
-        if (typeParam is not null && !string.Equals(typeParam, XmlXopConstants.XopMediaType, StringComparison.OrdinalIgnoreCase))
+        if (parsed.Type is not null && !string.Equals(parsed.Type, XmlXopConstants.XopMediaType, StringComparison.OrdinalIgnoreCase))
             throw new XmlProcessingException($"MTOM Content-Type 'type' parameter must be '{XmlXopConstants.XopMediaType}'.");
 
-        string? normalizedStart = start is not null ? XmlXopCid.NormalizeHeaderContentId(start) : null;
-        return new ParsedContentType(boundary, normalizedStart, startInfo);
-    }
-
-    private static void ParseMediaTypeParameters(ReadOnlySpan<char> span, Action<string, string> onParameter)
-    {
-        int pos = 0;
-        while (pos < span.Length)
-        {
-            while (pos < span.Length && (char.IsWhiteSpace(span[pos]) || span[pos] == ';')) pos++;
-            if (pos >= span.Length) break;
-
-            int nextSemi = span[pos..].IndexOf(';');
-            int eq = span[pos..].IndexOf('=');
-            if (eq <= 0 || (nextSemi >= 0 && nextSemi < eq))
-                throw new XmlProcessingException("Malformed parameter in MTOM Content-Type header.");
-
-            string key = span.Slice(pos, eq).Trim().ToString();
-            if (key.Length == 0)
-                throw new XmlProcessingException("Empty parameter name in MTOM Content-Type header.");
-
-            pos += eq + 1;
-            while (pos < span.Length && char.IsWhiteSpace(span[pos])) pos++;
-            if (pos >= span.Length || span[pos] == ';')
-                throw new XmlProcessingException("Empty parameter value in MTOM Content-Type header.");
-
-            string val;
-            if (span[pos] == '"')
-            {
-                pos++;
-                var sb = new StringBuilder();
-                bool closed = false;
-                while (pos < span.Length)
-                {
-                    char c = span[pos++];
-                    if (c == '\\' && pos < span.Length)
-                    {
-                        sb.Append(span[pos++]);
-                    }
-                    else if (c == '"')
-                    {
-                        closed = true;
-                        break;
-                    }
-                    else
-                    {
-                        sb.Append(c);
-                    }
-                }
-                if (!closed)
-                    throw new XmlProcessingException("Unterminated quoted parameter in MTOM Content-Type header.");
-                while (pos < span.Length && char.IsWhiteSpace(span[pos])) pos++;
-                if (pos < span.Length && span[pos] != ';')
-                    throw new XmlProcessingException("Unexpected trailing characters after quoted parameter in MTOM Content-Type header.");
-                val = sb.ToString();
-            }
-            else
-            {
-                int valSemi = span[pos..].IndexOf(';');
-                ReadOnlySpan<char> rawVal = valSemi >= 0 ? span.Slice(pos, valSemi) : span[pos..];
-                val = rawVal.Trim().ToString();
-                if (val.Length == 0)
-                    throw new XmlProcessingException("Empty parameter value in MTOM Content-Type header.");
-                pos += valSemi >= 0 ? valSemi + 1 : span.Length - pos;
-            }
-
-            onParameter(key, val);
-        }
+        string? normalizedStart = parsed.Start is not null ? XmlXopCid.NormalizeHeaderContentId(parsed.Start) : null;
+        return new ParsedContentType(parsed.Boundary, normalizedStart, parsed.StartInfo);
     }
 
     private static XmlMultipartReaderOptions CreateMultipartOptions(XmlXopLimits limits)
@@ -293,7 +224,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         if (semi < 0)
             return;
 
-        ParseMediaTypeParameters(span[(semi + 1)..], (key, val) =>
+        XmlMultipartContentType.ParseParameters(span[(semi + 1)..], (key, val) =>
         {
             if (string.Equals(key, "charset", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(val, "utf-8", StringComparison.OrdinalIgnoreCase) &&
@@ -309,14 +240,16 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         });
     }
 
-    private static XmlMtomPackageReader ParseParts(Stream input, ParsedContentType ct, XmlXopLimits limits)
+    private static XmlMtomPackageReader ParsePartsCore(XmlMultipartReader multipart, ParsedContentType ct, XmlXopLimits limits)
     {
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(ScanBufferSize);
-        var resolver = new PackageXopResolver(limits);
+        byte[]? buffer = null;
+        PackageXopResolver? resolver = null;
+        byte[]? rootXml = null;
         try
         {
-            using var multipart = new XmlMultipartReader(input, ct.Boundary, CreateMultipartOptions(limits), leaveOpen: true);
-            byte[]? rootXml = null;
+            if (!multipart.IsMemoryBacked)
+                buffer = ArrayPool<byte>.Shared.Rent(ScanBufferSize);
+            resolver = new PackageXopResolver(limits);
             string? rootCid = null;
             var seenContentIds = new HashSet<string>(StringComparer.Ordinal);
             long totalAttachmentBytes = 0;
@@ -337,40 +270,75 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
                         throw new XmlProcessingException("Duplicate MTOM MIME part Content-ID.");
                 }
 
-                PartAccumulator acc = isRootPart
-                    ? PartAccumulator.ForRoot(limits.MaxRootXmlBytes)
-                    : PartAccumulator.ForAttachment(limits.MaxPartBytes, limits.MaxInMemoryPartBytes, limits.StagingDirectory);
+                long maxDecodedForPart = isRootPart
+                    ? limits.MaxRootXmlBytes
+                    : Math.Min(limits.MaxPartBytes, Math.Max(0L, limits.MaxTotalAttachmentBytes - totalAttachmentBytes));
 
-                bool isBase64 = string.Equals(headers.TransferEncoding, "base64", StringComparison.OrdinalIgnoreCase);
-                long maxDecodedForPart = isRootPart ? limits.MaxRootXmlBytes : limits.MaxPartBytes;
-                long maxTotalForPart = isRootPart ? long.MaxValue : limits.MaxTotalAttachmentBytes;
-                long maxEncodedForPart = maxDecodedForPart > (long.MaxValue - 4096) / 2
-                    ? long.MaxValue
-                    : (maxDecodedForPart * 2) + 4096;
-                long rawEncodedBytes = 0;
-                using Utf8XmlBase64Decoder? b64Decoder = isBase64
-                    ? new Utf8XmlBase64Decoder(maxDecodedForPart, zeroBuffersOnDispose: true)
-                    : null;
-                Utf8XmlBase64DecodedHandler? b64Sink = b64Decoder is not null
-                    ? decoded => acc.Write(decoded, ref totalAttachmentBytes, maxTotalForPart)
-                    : null;
+                XmlEncryptedSpillBuffer? acc = isRootPart
+                    ? new XmlEncryptedSpillBuffer(
+                        inMemoryThresholdBytes: limits.MaxRootXmlBytes,
+                        maxBytes: limits.MaxRootXmlBytes,
+                        stagingDirectory: null,
+                        filePrefix: "stx-mtom",
+                        zeroBuffersOnDispose: true)
+                    : new XmlEncryptedSpillBuffer(
+                        inMemoryThresholdBytes: limits.MaxInMemoryPartBytes,
+                        maxBytes: maxDecodedForPart,
+                        stagingDirectory: limits.StagingDirectory,
+                        filePrefix: "stx-mtom",
+                        zeroBuffersOnDispose: true);
 
                 try
                 {
-                    int read;
-                    while ((read = section.Body.Read(buffer, 0, buffer.Length)) > 0)
+                    bool isBase64 = string.Equals(headers.TransferEncoding, "base64", StringComparison.OrdinalIgnoreCase);
+                    long maxEncodedForPart = maxDecodedForPart > (long.MaxValue - 4096) / 2
+                        ? long.MaxValue
+                        : (maxDecodedForPart * 2) + 4096;
+                    long rawEncodedBytes = 0;
+                    using Utf8XmlBase64Decoder? b64Decoder = isBase64
+                        ? new Utf8XmlBase64Decoder(maxDecodedForPart, zeroBuffersOnDispose: true)
+                        : null;
+                    Utf8XmlBase64DecodedHandler? b64Sink = b64Decoder is not null
+                        ? decoded => acc.Write(decoded)
+                        : null;
+
+                    if (multipart.TryReadMemorySectionBody(section, out ReadOnlySpan<byte> memoryBody))
                     {
-                        ReadOnlySpan<byte> slice = buffer.AsSpan(0, read);
                         if (b64Decoder is not null)
                         {
-                            rawEncodedBytes += slice.Length;
+                            rawEncodedBytes += memoryBody.Length;
                             if (rawEncodedBytes > maxEncodedForPart)
                                 throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME Base64 part exceeds encoded size limit ({maxEncodedForPart} bytes)."), XmlProcessingFailureKind.MaxSizeExceeded);
-                            b64Decoder.Decode(slice, b64Sink);
+                            int offset = 0;
+                            while (offset < memoryBody.Length)
+                            {
+                                int chunkLen = Math.Min(ScanBufferSize, memoryBody.Length - offset);
+                                b64Decoder.Decode(memoryBody.Slice(offset, chunkLen), b64Sink);
+                                offset += chunkLen;
+                            }
                         }
-                        else
+                        else if (!memoryBody.IsEmpty)
                         {
-                            acc.Write(slice, ref totalAttachmentBytes, maxTotalForPart);
+                            acc.Write(memoryBody);
+                        }
+                    }
+                    else
+                    {
+                        int read;
+                        while ((read = section.Body.Read(buffer!, 0, buffer!.Length)) > 0)
+                        {
+                            ReadOnlySpan<byte> slice = buffer.AsSpan(0, read);
+                            if (b64Decoder is not null)
+                            {
+                                rawEncodedBytes += slice.Length;
+                                if (rawEncodedBytes > maxEncodedForPart)
+                                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME Base64 part exceeds encoded size limit ({maxEncodedForPart} bytes)."), XmlProcessingFailureKind.MaxSizeExceeded);
+                                b64Decoder.Decode(slice, b64Sink);
+                            }
+                            else
+                            {
+                                acc.Write(slice);
+                            }
                         }
                     }
 
@@ -378,31 +346,32 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
 
                     if (isRootPart)
                     {
-                        rootXml = acc.ToMemoryBytes();
+                        rootXml = acc.ToArray();
                         rootCid = headers.ContentId ?? ct.StartContentId ?? "root";
-                        acc.Dispose();
                     }
                     else
                     {
                         string attCid = headers.ContentId
                             ?? throw new XmlProcessingException("MTOM attachment MIME part is missing required Content-ID header.");
-                        if (acc.IsSpilled)
+                        totalAttachmentBytes += acc.Length;
+                        if (acc.IsSpilledToDisk)
                         {
-                            XmlEncryptedTempFile spilled = acc.DetachSpilledFile(out long len);
-                            resolver.AddSpilledPart(attCid, spilled, len);
+                            acc.CompleteWriting();
+                            resolver.AddSpilledPart(attCid, acc);
+                            acc = null;
                         }
                         else
                         {
-                            byte[] bytes = acc.ToMemoryBytes();
+                            byte[] ownedBytes = acc.ToArray();
                             acc.Dispose();
-                            resolver.AddMemoryPart(attCid, bytes);
+                            acc = null;
+                            resolver.AddMemoryPart(attCid, ownedBytes);
                         }
                     }
                 }
-                catch
+                finally
                 {
-                    acc.Dispose();
-                    throw;
+                    acc?.Dispose();
                 }
             }
 
@@ -413,12 +382,15 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         }
         catch
         {
-            resolver.Dispose();
+            if (rootXml is not null)
+                CryptographicOperations.ZeroMemory(rootXml);
+            resolver?.Dispose();
             throw;
         }
         finally
         {
-            ZeroingArrayPool.Return(buffer);
+            if (buffer is not null)
+                XmlZeroingArrayPool.Return(buffer);
         }
     }
 
@@ -428,12 +400,14 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         XmlXopLimits limits,
         CancellationToken cancellationToken)
     {
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(ScanBufferSize);
-        var resolver = new PackageXopResolver(limits);
+        byte[]? buffer = null;
+        PackageXopResolver? resolver = null;
+        byte[]? rootXml = null;
         try
         {
+            buffer = ArrayPool<byte>.Shared.Rent(ScanBufferSize);
+            resolver = new PackageXopResolver(limits);
             using var multipart = new XmlMultipartReader(input, ct.Boundary, CreateMultipartOptions(limits), leaveOpen: true);
-            byte[]? rootXml = null;
             string? rootCid = null;
             var seenContentIds = new HashSet<string>(StringComparer.Ordinal);
             long totalAttachmentBytes = 0;
@@ -454,29 +428,35 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
                         throw new XmlProcessingException("Duplicate MTOM MIME part Content-ID.");
                 }
 
-                PartAccumulator acc = isRootPart
-                    ? PartAccumulator.ForRoot(limits.MaxRootXmlBytes)
-                    : PartAccumulator.ForAttachment(limits.MaxPartBytes, limits.MaxInMemoryPartBytes, limits.StagingDirectory);
+                long maxDecodedForPart = isRootPart
+                    ? limits.MaxRootXmlBytes
+                    : Math.Min(limits.MaxPartBytes, Math.Max(0L, limits.MaxTotalAttachmentBytes - totalAttachmentBytes));
 
-                bool isBase64 = string.Equals(headers.TransferEncoding, "base64", StringComparison.OrdinalIgnoreCase);
-                long maxDecodedForPart = isRootPart ? limits.MaxRootXmlBytes : limits.MaxPartBytes;
-                long maxTotalForPart = isRootPart ? long.MaxValue : limits.MaxTotalAttachmentBytes;
-                long maxEncodedForPart = maxDecodedForPart > (long.MaxValue - 4096) / 2
-                    ? long.MaxValue
-                    : (maxDecodedForPart * 2) + 4096;
-                long rawEncodedBytes = 0;
-                using Utf8XmlBase64Decoder? b64Decoder = isBase64
-                    ? new Utf8XmlBase64Decoder(maxDecodedForPart, zeroBuffersOnDispose: true)
-                    : null;
-                if (b64Decoder is not null)
-                {
-                    acc.TotalAttachmentBytes = totalAttachmentBytes;
-                    acc.MaxTotalAttachmentBytes = maxTotalForPart;
-                    acc.CancellationToken = cancellationToken;
-                }
+                XmlEncryptedSpillBuffer? acc = isRootPart
+                    ? new XmlEncryptedSpillBuffer(
+                        inMemoryThresholdBytes: limits.MaxRootXmlBytes,
+                        maxBytes: limits.MaxRootXmlBytes,
+                        stagingDirectory: null,
+                        filePrefix: "stx-mtom",
+                        zeroBuffersOnDispose: true)
+                    : new XmlEncryptedSpillBuffer(
+                        inMemoryThresholdBytes: limits.MaxInMemoryPartBytes,
+                        maxBytes: maxDecodedForPart,
+                        stagingDirectory: limits.StagingDirectory,
+                        filePrefix: "stx-mtom",
+                        zeroBuffersOnDispose: true);
 
                 try
                 {
+                    bool isBase64 = string.Equals(headers.TransferEncoding, "base64", StringComparison.OrdinalIgnoreCase);
+                    long maxEncodedForPart = maxDecodedForPart > (long.MaxValue - 4096) / 2
+                        ? long.MaxValue
+                        : (maxDecodedForPart * 2) + 4096;
+                    long rawEncodedBytes = 0;
+                    using Utf8XmlBase64Decoder? b64Decoder = isBase64
+                        ? new Utf8XmlBase64Decoder(maxDecodedForPart, zeroBuffersOnDispose: true)
+                        : null;
+
                     int read;
                     while ((read = await section.Body.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false)) > 0)
                     {
@@ -486,46 +466,44 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
                             rawEncodedBytes += slice.Length;
                             if (rawEncodedBytes > maxEncodedForPart)
                                 throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME Base64 part exceeds encoded size limit ({maxEncodedForPart} bytes)."), XmlProcessingFailureKind.MaxSizeExceeded);
-                            await b64Decoder.DecodeAsync(slice, acc, PartAccumulator.WriteDecodedChunkDelegate, cancellationToken).ConfigureAwait(false);
+                            await b64Decoder.DecodeAsync(slice, (acc, cancellationToken), s_writeDecodedChunkAsync, cancellationToken).ConfigureAwait(false);
                         }
                         else
                         {
-                            totalAttachmentBytes = await acc.WriteAsync(slice, totalAttachmentBytes, maxTotalForPart, cancellationToken).ConfigureAwait(false);
+                            await acc.WriteAsync(slice, cancellationToken).ConfigureAwait(false);
                         }
                     }
-                    if (b64Decoder is not null)
-                        totalAttachmentBytes = acc.TotalAttachmentBytes;
 
                     b64Decoder?.Complete();
 
                     if (isRootPart)
                     {
-                        rootXml = acc.ToMemoryBytes();
+                        rootXml = acc.ToArray();
                         rootCid = headers.ContentId ?? ct.StartContentId ?? "root";
-                        acc.Dispose();
                     }
                     else
                     {
                         string attCid = headers.ContentId
                             ?? throw new XmlProcessingException("MTOM attachment MIME part is missing required Content-ID header.");
-                        if (acc.IsSpilled)
+                        totalAttachmentBytes += acc.Length;
+                        if (acc.IsSpilledToDisk)
                         {
-                            await acc.FlushSpilledAsync(cancellationToken).ConfigureAwait(false);
-                            XmlEncryptedTempFile spilled = acc.DetachSpilledFile(out long len, flushSync: false);
-                            resolver.AddSpilledPart(attCid, spilled, len);
+                            await acc.CompleteWritingAsync(cancellationToken).ConfigureAwait(false);
+                            resolver.AddSpilledPart(attCid, acc);
+                            acc = null;
                         }
                         else
                         {
-                            byte[] bytes = acc.ToMemoryBytes();
+                            byte[] ownedBytes = acc.ToArray();
                             acc.Dispose();
-                            resolver.AddMemoryPart(attCid, bytes);
+                            acc = null;
+                            resolver.AddMemoryPart(attCid, ownedBytes);
                         }
                     }
                 }
-                catch
+                finally
                 {
-                    acc.Dispose();
-                    throw;
+                    acc?.Dispose();
                 }
             }
 
@@ -536,189 +514,53 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         }
         catch
         {
-            resolver.Dispose();
+            if (rootXml is not null)
+                CryptographicOperations.ZeroMemory(rootXml);
+            resolver?.Dispose();
             throw;
         }
         finally
         {
-            ZeroingArrayPool.Return(buffer);
+            if (buffer is not null)
+                XmlZeroingArrayPool.Return(buffer);
         }
     }
 
-    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
+    [StructLayout(LayoutKind.Auto)]
     private readonly struct PartHeaders(string? contentId, string? transferEncoding)
     {
         public readonly string? ContentId = contentId;
         public readonly string? TransferEncoding = transferEncoding;
     }
 
-    private sealed class PartAccumulator : IDisposable
-    {
-        private readonly long _maxPartBytes;
-        private readonly int _spillThreshold;
-        private readonly bool _allowSpill;
-        private readonly string? _stagingDirectory;
-        private XmlPooledBufferWriter? _mem;
-        private XmlEncryptedTempFile? _spill;
-        private long _length;
-
-        private PartAccumulator(long maxPartBytes, int spillThreshold, bool allowSpill, string? stagingDirectory)
-        {
-            _maxPartBytes = maxPartBytes;
-            _spillThreshold = spillThreshold;
-            _allowSpill = allowSpill;
-            _stagingDirectory = stagingDirectory;
-            _mem = new XmlPooledBufferWriter(Math.Clamp(spillThreshold, 256, 4096), zeroBuffersOnDispose: true);
-        }
-
-        public static PartAccumulator ForRoot(int maxRootBytes) => new(maxRootBytes, maxRootBytes, allowSpill: false, stagingDirectory: null);
-        public static PartAccumulator ForAttachment(long maxPartBytes, int spillThreshold, string? stagingDirectory = null) =>
-            new(maxPartBytes, spillThreshold, allowSpill: true, stagingDirectory);
-
-        public bool IsSpilled => _spill is not null;
-
-        public long TotalAttachmentBytes;
-        public long MaxTotalAttachmentBytes;
-        public CancellationToken CancellationToken;
-        public static readonly Func<PartAccumulator, ReadOnlyMemory<byte>, ValueTask> WriteDecodedChunkDelegate =
-            static (acc, data) => acc.WriteDecodedChunkAsync(data);
-
-        public ValueTask WriteDecodedChunkAsync(ReadOnlyMemory<byte> data)
-        {
-            long newLen = _length + data.Length;
-            if (newLen > _maxPartBytes)
-                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME part exceeds size limit ({_maxPartBytes} bytes)."));
-            long nextTotal = TotalAttachmentBytes;
-            if (_allowSpill)
-            {
-                nextTotal += data.Length;
-                if (nextTotal > MaxTotalAttachmentBytes)
-                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({MaxTotalAttachmentBytes})."));
-            }
-            if (_spill is null && !(_allowSpill && newLen > _spillThreshold))
-            {
-                _length = newLen;
-                TotalAttachmentBytes = nextTotal;
-                WriteToPooledMem(_mem!, data.Span);
-                return ValueTask.CompletedTask;
-            }
-            return WriteDecodedChunkSlowAsync(data);
-        }
-
-        private async ValueTask WriteDecodedChunkSlowAsync(ReadOnlyMemory<byte> data)
-        {
-            TotalAttachmentBytes = await WriteAsync(data, TotalAttachmentBytes, MaxTotalAttachmentBytes, CancellationToken).ConfigureAwait(false);
-        }
-
-        public void Write(ReadOnlySpan<byte> data, ref long totalAttachmentBytes, long maxTotalAttachmentBytes)
-        {
-            _length += data.Length;
-            if (_length > _maxPartBytes)
-                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME part exceeds size limit ({_maxPartBytes} bytes)."));
-            if (_allowSpill)
-            {
-                totalAttachmentBytes += data.Length;
-                if (totalAttachmentBytes > maxTotalAttachmentBytes)
-                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({maxTotalAttachmentBytes})."));
-            }
-
-            if (_spill is null && _allowSpill && _length > _spillThreshold)
-            {
-                _spill = new XmlEncryptedTempFile("stx-mtom", _stagingDirectory);
-                if (_mem is not null && _mem.WrittenSpan.Length > 0)
-                    _spill.Write(_mem.WrittenSpan);
-                _mem?.Dispose();
-                _mem = null;
-            }
-
-            if (_spill is not null)
-                _spill.Write(data);
-            else
-                WriteToPooledMem(_mem!, data);
-        }
-
-        private static void WriteToPooledMem(XmlPooledBufferWriter mem, ReadOnlySpan<byte> data)
-        {
-            if (data.IsEmpty) return;
-            Span<byte> dst = mem.GetSpan(data.Length);
-            data.CopyTo(dst);
-            mem.Advance(data.Length);
-        }
-
-        public async ValueTask<long> WriteAsync(ReadOnlyMemory<byte> data, long totalAttachmentBytes, long maxTotalAttachmentBytes, CancellationToken cancellationToken)
-        {
-            _length += data.Length;
-            if (_length > _maxPartBytes)
-                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME part exceeds size limit ({_maxPartBytes} bytes)."));
-            if (_allowSpill)
-            {
-                totalAttachmentBytes += data.Length;
-                if (totalAttachmentBytes > maxTotalAttachmentBytes)
-                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({maxTotalAttachmentBytes})."));
-            }
-
-            if (_spill is null && _allowSpill && _length > _spillThreshold)
-            {
-                _spill = new XmlEncryptedTempFile("stx-mtom", _stagingDirectory);
-                if (_mem is not null && _mem.WrittenCount > 0)
-                    await _spill.WriteFromAsync(_mem, cancellationToken).ConfigureAwait(false);
-                _mem?.Dispose();
-                _mem = null;
-            }
-
-            if (_spill is not null)
-                await _spill.WriteAsync(data, cancellationToken).ConfigureAwait(false);
-            else
-                WriteToPooledMem(_mem!, data.Span);
-
-            return totalAttachmentBytes;
-        }
-
-        public byte[] ToMemoryBytes() => _mem!.ToArray();
-
-        public ValueTask FlushSpilledAsync(CancellationToken cancellationToken) =>
-            _spill is not null ? _spill.CompleteWritingAsync(cancellationToken) : ValueTask.CompletedTask;
-
-        public XmlEncryptedTempFile DetachSpilledFile(out long length, bool flushSync = true)
-        {
-            if (flushSync)
-                _spill!.CompleteWriting();
-            XmlEncryptedTempFile spill = _spill!;
-            length = _length;
-            _spill = null;
-            return spill;
-        }
-
-        public void Dispose()
-        {
-            _mem?.Dispose();
-            _mem = null;
-            _spill?.Dispose();
-            _spill = null;
-        }
-    }
-
     private sealed class PackageXopResolver(XmlXopLimits limits) : XmlXopResolver, IDisposable
     {
-        private readonly Dictionary<string, AttachmentEntry> _entries = [with(StringComparer.Ordinal)];
-        private readonly XmlXopLimits _limits = limits;
-        private long _resolvedBytes;
-        private long _resolvedReferences;
-        private bool _disposed;
-
-        public sealed class AttachmentEntry(byte[]? memory, XmlEncryptedTempFile? spilledFile, long length) : IDisposable
+        internal sealed class AttachmentEntry
         {
+            public readonly byte[]? Memory;
+            public readonly XmlEncryptedSpillBuffer? SpilledBuffer;
+            public readonly long Length;
             private int _refCount = 1;
-            public byte[]? Memory { get; } = memory;
-            public XmlEncryptedTempFile? SpilledFile { get; } = spilledFile;
-            public long Length { get; } = length;
+
+            public AttachmentEntry(byte[] memory)
+            {
+                Memory = memory;
+                Length = memory.Length;
+            }
+
+            public AttachmentEntry(XmlEncryptedSpillBuffer spilledBuffer)
+            {
+                SpilledBuffer = spilledBuffer;
+                Length = spilledBuffer.Length;
+            }
 
             public bool TryAddRef()
             {
                 while (true)
                 {
                     int current = Volatile.Read(ref _refCount);
-                    if (current <= 0) return false;
+                    if (current <= 0)
+                        return false;
                     if (Interlocked.CompareExchange(ref _refCount, current + 1, current) == current)
                         return true;
                 }
@@ -730,29 +572,92 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
                 {
                     if (Memory is not null)
                         CryptographicOperations.ZeroMemory(Memory);
-                    SpilledFile?.Dispose();
+                    SpilledBuffer?.Dispose();
                 }
             }
+        }
 
-            public void Dispose() => Release();
+        private readonly Dictionary<string, AttachmentEntry> _entries = [with(StringComparer.Ordinal)];
+        private readonly Lock _trackingLock = new();
+        private readonly XmlXopLimits _limits = limits;
+        private List<Stream>? _trackedStreams;
+        private long _resolvedBytes;
+        private long _resolvedReferences;
+        private bool _disposed;
+
+        public void BeginDeserializationStreamTracking()
+        {
+            using (_trackingLock.EnterScope())
+                _trackedStreams ??= [];
+        }
+
+        public void CommitDeserializationStreamTracking()
+        {
+            using (_trackingLock.EnterScope())
+                _trackedStreams = null;
+        }
+
+        public void AbortDeserializationStreamTracking()
+        {
+            List<Stream>? toDispose;
+            using (_trackingLock.EnterScope())
+            {
+                toDispose = _trackedStreams;
+                _trackedStreams = null;
+            }
+            if (toDispose is null)
+                return;
+            for (int i = toDispose.Count - 1; i >= 0; i--)
+            {
+                try { toDispose[i].Dispose(); }
+                catch { /* Best-effort cleanup so every remaining ref-counted lease is released before package disposal. */ }
+            }
+        }
+
+        private void TrackStreamIfActive(Stream stream)
+        {
+            using (_trackingLock.EnterScope())
+                _trackedStreams?.Add(stream);
         }
 
         public Dictionary<string, AttachmentEntry>.KeyCollection ContentIds => _entries.Keys;
 
         public void AddMemoryPart(string contentId, byte[] bytes)
         {
-            if (!_entries.TryAdd(contentId, new AttachmentEntry(bytes, spilledFile: null, bytes.Length)))
+            var entry = new AttachmentEntry(bytes);
+            bool added;
+            try
             {
-                CryptographicOperations.ZeroMemory(bytes);
+                added = _entries.TryAdd(contentId, entry);
+            }
+            catch
+            {
+                entry.Release();
+                throw;
+            }
+            if (!added)
+            {
+                entry.Release();
                 throw new XmlProcessingException("Duplicate MTOM attachment Content-ID.");
             }
         }
 
-        public void AddSpilledPart(string contentId, XmlEncryptedTempFile spilledFile, long length)
+        public void AddSpilledPart(string contentId, XmlEncryptedSpillBuffer buffer)
         {
-            if (!_entries.TryAdd(contentId, new AttachmentEntry(memory: null, spilledFile, length)))
+            var entry = new AttachmentEntry(buffer);
+            bool added;
+            try
             {
-                spilledFile.Dispose();
+                added = _entries.TryAdd(contentId, entry);
+            }
+            catch
+            {
+                entry.Release();
+                throw;
+            }
+            if (!added)
+            {
+                entry.Release();
                 throw new XmlProcessingException("Duplicate MTOM attachment Content-ID.");
             }
         }
@@ -769,26 +674,40 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
                 {
                     if (entry.TryAddRef())
                     {
+                        Stream? opened = null;
                         try
                         {
                             ChargeResolved(entry.Length);
-                            stream = new RefCountedMemoryStream(entry);
+                            opened = new RefCountedMemoryStream(entry);
+                            TrackStreamIfActive(opened);
+                            stream = opened;
                             return true;
                         }
                         catch
                         {
-                            entry.Release();
+                            if (opened is not null)
+                                opened.Dispose();
+                            else
+                                entry.Release();
                             throw;
                         }
                     }
                 }
                 else if (entry.TryAddRef())
                 {
+                    Stream? opened = null;
                     try
                     {
                         ChargeResolved(entry.Length);
-                        stream = entry.SpilledFile!.OpenReadStream();
+                        opened = entry.SpilledBuffer!.OpenReadStream();
+                        TrackStreamIfActive(opened);
+                        stream = opened;
                         return true;
+                    }
+                    catch
+                    {
+                        opened?.Dispose();
+                        throw;
                     }
                     finally
                     {

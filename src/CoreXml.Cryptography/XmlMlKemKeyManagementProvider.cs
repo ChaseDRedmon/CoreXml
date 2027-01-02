@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
@@ -21,7 +22,7 @@ public sealed class XmlMlKemKeyManagementProvider : IXmlKeyManagementProvider
     private const int SharedSecretByteLength = 32;
 
     private readonly ImmutableArray<XmlAlgorithmUri> _supportedAlgorithms;
-    private readonly ImmutableHashSet<string> _supportedUris;
+    private readonly FrozenSet<string> _supportedUris;
     private readonly HashAlgorithmName _hkdfHash;
     private readonly string _hkdfDigestUri;
 
@@ -62,7 +63,7 @@ public sealed class XmlMlKemKeyManagementProvider : IXmlKeyManagementProvider
             throw new ArgumentException("ML-KEM HKDF hash must be SHA384 or SHA512.", nameof(hkdfHash));
 
         var list = ImmutableArray.CreateBuilder<XmlAlgorithmUri>();
-        var set = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
+        var set = new HashSet<string>(StringComparer.Ordinal);
         foreach (string uri in allowedAlgorithmUris)
         {
             if (!TryMapAlgorithm(uri, out _, out _))
@@ -74,7 +75,7 @@ public sealed class XmlMlKemKeyManagementProvider : IXmlKeyManagementProvider
             throw new ArgumentException("At least one ML-KEM algorithm URI must be allowed.", nameof(allowedAlgorithmUris));
 
         _supportedAlgorithms = list.ToImmutable();
-        _supportedUris = set.ToImmutable();
+        _supportedUris = set.ToFrozenSet(StringComparer.Ordinal);
         _hkdfHash = resolvedHash;
     }
 

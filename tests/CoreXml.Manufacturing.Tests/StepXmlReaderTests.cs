@@ -145,7 +145,10 @@ public sealed class StepXmlReaderTests
         using (var okStream = new MemoryStream())
         {
             using (XmlZipPackageWriter w = XmlZipPackageWriter.Create(okStream, leaveOpen: true))
+            {
                 w.AddEntry("model.stpx", Encoding.UTF8.GetBytes("<uos><part id=\"p1\"/></uos>"));
+                w.Finish();
+            }
             okStream.Position = 0;
             using StepXmlIndex idx = StepXmlReader.ReadStpxz(okStream);
             idx.EntityCount.ShouldBe(1);
@@ -211,6 +214,7 @@ public sealed class StepXmlReaderTests
             {
                 w.AddEntry("a.stpx", "<uos/>"u8);
                 w.AddEntry("b.stpx", "<uos/>"u8);
+                w.Finish();
             }
 
             multiStream.Position = 0;

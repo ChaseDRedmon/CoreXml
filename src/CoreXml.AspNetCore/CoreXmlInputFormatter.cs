@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using CoreXml.Serialization;
 using Microsoft.AspNetCore.Http;
@@ -84,30 +85,22 @@ public sealed class CoreXmlInputFormatter : TextInputFormatter
         // MVC canonicalizes aliases via Encoding.GetEncoding. Keep explicit
         // endianness and support Windows-1252 without a global code-page provider.
         string? mediaType = context.HttpContext.Request.ContentType;
-        if (XmlFormatterEncoding.TryGetCharset(mediaType, out ReadOnlySpan<char> charset)
+        if (XmlEncoding.TryExtractContentTypeCharset(mediaType.AsSpan(), out ReadOnlySpan<char> charset)
             && !charset.Equals("utf-8", StringComparison.OrdinalIgnoreCase)
-            && !charset.Equals("utf8", StringComparison.OrdinalIgnoreCase))
+            && !charset.Equals("utf8", StringComparison.OrdinalIgnoreCase)
+            && XmlEncoding.TryResolveTransportCharset(charset, out Encoding? resolved, out XmlTransportCharsetKind kind))
         {
-            string? canonical = charset.Equals("utf-16le", StringComparison.OrdinalIgnoreCase) ? "utf-16le"
-                : charset.Equals("utf-16be", StringComparison.OrdinalIgnoreCase) ? "utf-16be"
-                : charset.Equals("windows-1252", StringComparison.OrdinalIgnoreCase) ? "windows-1252"
-                : charset.Equals("cp1252", StringComparison.OrdinalIgnoreCase) ? "cp1252"
-                : null;
-            if (canonical is not null
-                && XmlEncoding.TryResolveTransportCharset(canonical, out Encoding? resolved, out XmlTransportCharsetKind kind))
+            int codePage = kind switch
             {
-                int codePage = kind switch
-                {
-                    XmlTransportCharsetKind.Utf16LittleEndian => 1200,
-                    XmlTransportCharsetKind.Utf16BigEndian => 1201,
-                    _ when _options.AllowLatin1AndWindows1252 && resolved?.CodePage == 1252 => 1252,
-                    _ => 0,
-                };
-                if (codePage != 0)
-                {
-                    foreach (var supported in SupportedEncodings)
-                        if (supported.CodePage == codePage) return ReadRequestBodyAsync(context, supported);
-                }
+                XmlTransportCharsetKind.Utf16LittleEndian => 1200,
+                XmlTransportCharsetKind.Utf16BigEndian => 1201,
+                _ when _options.AllowLatin1AndWindows1252 && resolved?.CodePage == 1252 => 1252,
+                _ => 0,
+            };
+            if (codePage != 0)
+            {
+                foreach (var supported in SupportedEncodings)
+                    if (supported.CodePage == codePage) return ReadRequestBodyAsync(context, supported);
             }
         }
         return base.ReadRequestBodyAsync(context);
@@ -120,6 +113,8 @@ public sealed class CoreXmlInputFormatter : TextInputFormatter
         ArgumentNullException.ThrowIfNull(encoding);
 
         HttpContext httpContext = context.HttpContext;
+        using Activity? activity = CoreXmlAspNetCoreTelemetry.StartRead();
+        long startTimestamp = CoreXmlAspNetCoreTelemetry.GetStartTimestamp(activity);
         Stream? inputStream = null;
         try
         {
@@ -146,10 +141,12 @@ public sealed class CoreXmlInputFormatter : TextInputFormatter
                     inputStream, context.ModelType, httpContext.RequestAborted).ConfigureAwait(false);
             }
 
+            CoreXmlAspNetCoreTelemetry.Record(activity, startTimestamp, "read", "success");
             return InputFormatterResult.Success(model);
         }
         catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
         {
+            CoreXmlAspNetCoreTelemetry.Record(activity, startTimestamp, "read", "canceled");
             throw;
         }
         catch (Exception ex) when (ex is XmlProcessingException
@@ -157,13 +154,30 @@ public sealed class CoreXmlInputFormatter : TextInputFormatter
             or OverflowException
             or ArgumentException
             or InvalidOperationException
-            or NotSupportedException)
+            or NotSupportedException
+            or InvalidDataException)
         {
+            CoreXmlAspNetCoreTelemetry.Record(
+                activity,
+                startTimestamp,
+                "read",
+                "failure",
+                CoreXmlAspNetCoreTelemetry.FailureKindTag(ex));
             if (_includeDetailedErrorMessages)
                 context.ModelState.TryAddModelError(string.Empty, ex, context.Metadata);
             else
                 context.ModelState.TryAddModelError(string.Empty, "The XML request body could not be parsed or deserialized.");
             return InputFormatterResult.Failure();
+        }
+        catch (Exception ex)
+        {
+            CoreXmlAspNetCoreTelemetry.Record(
+                activity,
+                startTimestamp,
+                "read",
+                "failure",
+                CoreXmlAspNetCoreTelemetry.FailureKindTag(ex));
+            throw;
         }
         finally
         {

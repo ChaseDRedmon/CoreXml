@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -476,7 +477,7 @@ public sealed class StaticKeyMaterialResolver : IXmlKeyMaterialResolver
     {
         ArgumentNullException.ThrowIfNull(privateKeyHandle);
         ArgumentException.ThrowIfNullOrWhiteSpace(keyId);
-        string? thumb = certificate is not null ? StaticRsaDecryptionKeyResolver.ComputeSha256HexLower(certificate.RawDataMemory.Span) : null;
+        string? thumb = certificate is not null ? XmlSignatureCrypto.ComputeSha256Hex(certificate.RawDataMemory.Span, lowercase: true) : null;
         var entry = new Entry(keyId, privateKeyHandle, certificate: null, algorithmUri, thumb);
         return new StaticKeyMaterialResolver([entry], entry);
     }
@@ -516,7 +517,7 @@ public sealed class StaticKeyMaterialResolver : IXmlKeyMaterialResolver
         ArgumentNullException.ThrowIfNull(certificate);
         if (!certificate.HasPrivateKey)
             throw new ArgumentException("Decryption certificate must have an associated private key.", nameof(certificate));
-        string thumb = StaticRsaDecryptionKeyResolver.ComputeSha256HexLower(certificate.RawDataMemory.Span);
+        string thumb = XmlSignatureCrypto.ComputeSha256Hex(certificate.RawDataMemory.Span, lowercase: true);
         var entry = new Entry(string.IsNullOrWhiteSpace(keyId) ? thumb : keyId, privateKeyHandle: null, certificate, algorithmUri, thumb);
         return new StaticKeyMaterialResolver([entry], entry);
     }
@@ -537,7 +538,7 @@ public sealed class StaticKeyMaterialResolver : IXmlKeyMaterialResolver
                 throw new ArgumentException("Recipient key handle cannot be null.", nameof(keys));
             if (!seenIds.Add(keyId))
                 throw new ArgumentException($"Duplicate recipient key identifier '{keyId}'.", nameof(keys));
-            string? thumb = cert is not null ? StaticRsaDecryptionKeyResolver.ComputeSha256HexLower(cert.RawDataMemory.Span) : null;
+            string? thumb = cert is not null ? XmlSignatureCrypto.ComputeSha256Hex(cert.RawDataMemory.Span, lowercase: true) : null;
             builder.Add(new Entry(keyId, handle, certificate: null, algUri, thumb));
         }
 
@@ -807,28 +808,28 @@ public interface IXmlKeyInfoParser
 /// </summary>
 public sealed class XmlCryptoProviderSet
 {
-    private readonly ImmutableDictionary<string, IXmlSignatureAlgorithmProvider> _signatureProviders;
-    private readonly ImmutableDictionary<string, IXmlDigestAlgorithmProvider> _digestProviders;
-    private readonly ImmutableDictionary<string, IXmlKeyManagementProvider> _keyManagementProviders;
-    private readonly ImmutableDictionary<string, IXmlContentEncryptionProvider> _contentEncryptionProviders;
+    private readonly FrozenDictionary<string, IXmlSignatureAlgorithmProvider> _signatureProviders;
+    private readonly FrozenDictionary<string, IXmlDigestAlgorithmProvider> _digestProviders;
+    private readonly FrozenDictionary<string, IXmlKeyManagementProvider> _keyManagementProviders;
+    private readonly FrozenDictionary<string, IXmlContentEncryptionProvider> _contentEncryptionProviders;
     private readonly ImmutableArray<IXmlKeyInfoParser> _keyInfoParsers;
-    private readonly ImmutableDictionary<string, XmlAlgorithmUri> _descriptors;
+    private readonly FrozenDictionary<string, XmlAlgorithmUri> _descriptors;
 
     /// <summary>Gets an empty provider set.</summary>
     public static XmlCryptoProviderSet Empty { get; } = new(
-        ImmutableDictionary<string, IXmlSignatureAlgorithmProvider>.Empty.WithComparers(StringComparer.Ordinal),
-        ImmutableDictionary<string, IXmlDigestAlgorithmProvider>.Empty.WithComparers(StringComparer.Ordinal),
-        ImmutableDictionary<string, IXmlKeyManagementProvider>.Empty.WithComparers(StringComparer.Ordinal),
-        ImmutableDictionary<string, IXmlContentEncryptionProvider>.Empty.WithComparers(StringComparer.Ordinal),
+        FrozenDictionary<string, IXmlSignatureAlgorithmProvider>.Empty,
+        FrozenDictionary<string, IXmlDigestAlgorithmProvider>.Empty,
+        FrozenDictionary<string, IXmlKeyManagementProvider>.Empty,
+        FrozenDictionary<string, IXmlContentEncryptionProvider>.Empty,
         [],
-        ImmutableDictionary<string, XmlAlgorithmUri>.Empty.WithComparers(StringComparer.Ordinal));
+        FrozenDictionary<string, XmlAlgorithmUri>.Empty);
 
     /// <summary>Gets whether this provider set contains zero providers and parsers.</summary>
     public bool IsEmpty =>
-        _signatureProviders.IsEmpty &&
-        _digestProviders.IsEmpty &&
-        _keyManagementProviders.IsEmpty &&
-        _contentEncryptionProviders.IsEmpty &&
+        _signatureProviders.Count == 0 &&
+        _digestProviders.Count == 0 &&
+        _keyManagementProviders.Count == 0 &&
+        _contentEncryptionProviders.Count == 0 &&
         _keyInfoParsers.IsEmpty;
 
     /// <summary>Gets all registered signature algorithm providers.</summary>
@@ -847,12 +848,12 @@ public sealed class XmlCryptoProviderSet
     public IReadOnlyList<IXmlKeyInfoParser> KeyInfoParsers => _keyInfoParsers;
 
     private XmlCryptoProviderSet(
-        ImmutableDictionary<string, IXmlSignatureAlgorithmProvider> signatureProviders,
-        ImmutableDictionary<string, IXmlDigestAlgorithmProvider> digestProviders,
-        ImmutableDictionary<string, IXmlKeyManagementProvider> keyManagementProviders,
-        ImmutableDictionary<string, IXmlContentEncryptionProvider> contentEncryptionProviders,
+        FrozenDictionary<string, IXmlSignatureAlgorithmProvider> signatureProviders,
+        FrozenDictionary<string, IXmlDigestAlgorithmProvider> digestProviders,
+        FrozenDictionary<string, IXmlKeyManagementProvider> keyManagementProviders,
+        FrozenDictionary<string, IXmlContentEncryptionProvider> contentEncryptionProviders,
         ImmutableArray<IXmlKeyInfoParser> keyInfoParsers,
-        ImmutableDictionary<string, XmlAlgorithmUri> descriptors)
+        FrozenDictionary<string, XmlAlgorithmUri> descriptors)
     {
         _signatureProviders = signatureProviders;
         _digestProviders = digestProviders;
@@ -866,7 +867,7 @@ public sealed class XmlCryptoProviderSet
     public XmlCryptoProviderSet WithSignatureProvider(IXmlSignatureAlgorithmProvider provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
-        (ImmutableDictionary<string, IXmlSignatureAlgorithmProvider> map, ImmutableDictionary<string, XmlAlgorithmUri> desc) =
+        (FrozenDictionary<string, IXmlSignatureAlgorithmProvider> map, FrozenDictionary<string, XmlAlgorithmUri> desc) =
             Register(_signatureProviders, _descriptors, provider, provider.SupportedAlgorithms, nameof(provider));
         return new(map, _digestProviders, _keyManagementProviders, _contentEncryptionProviders, _keyInfoParsers, desc);
     }
@@ -875,7 +876,7 @@ public sealed class XmlCryptoProviderSet
     public XmlCryptoProviderSet WithDigestProvider(IXmlDigestAlgorithmProvider provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
-        (ImmutableDictionary<string, IXmlDigestAlgorithmProvider> map, ImmutableDictionary<string, XmlAlgorithmUri> desc) =
+        (FrozenDictionary<string, IXmlDigestAlgorithmProvider> map, FrozenDictionary<string, XmlAlgorithmUri> desc) =
             Register(_digestProviders, _descriptors, provider, provider.SupportedAlgorithms, nameof(provider));
         return new(_signatureProviders, map, _keyManagementProviders, _contentEncryptionProviders, _keyInfoParsers, desc);
     }
@@ -884,7 +885,7 @@ public sealed class XmlCryptoProviderSet
     public XmlCryptoProviderSet WithKeyManagementProvider(IXmlKeyManagementProvider provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
-        (ImmutableDictionary<string, IXmlKeyManagementProvider> map, ImmutableDictionary<string, XmlAlgorithmUri> desc) =
+        (FrozenDictionary<string, IXmlKeyManagementProvider> map, FrozenDictionary<string, XmlAlgorithmUri> desc) =
             Register(_keyManagementProviders, _descriptors, provider, provider.SupportedAlgorithms, nameof(provider));
         return new(_signatureProviders, _digestProviders, map, _contentEncryptionProviders, _keyInfoParsers, desc);
     }
@@ -893,7 +894,7 @@ public sealed class XmlCryptoProviderSet
     public XmlCryptoProviderSet WithContentEncryptionProvider(IXmlContentEncryptionProvider provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
-        (ImmutableDictionary<string, IXmlContentEncryptionProvider> map, ImmutableDictionary<string, XmlAlgorithmUri> desc) =
+        (FrozenDictionary<string, IXmlContentEncryptionProvider> map, FrozenDictionary<string, XmlAlgorithmUri> desc) =
             Register(_contentEncryptionProviders, _descriptors, provider, provider.SupportedAlgorithms, nameof(provider));
         return new(_signatureProviders, _digestProviders, _keyManagementProviders, map, _keyInfoParsers, desc);
     }
@@ -914,44 +915,45 @@ public sealed class XmlCryptoProviderSet
         if (IsEmpty)
             return other;
 
-        ImmutableDictionary<string, IXmlSignatureAlgorithmProvider> sigs = _signatureProviders;
-        ImmutableDictionary<string, IXmlDigestAlgorithmProvider> digs = _digestProviders;
-        ImmutableDictionary<string, IXmlKeyManagementProvider> km = _keyManagementProviders;
-        ImmutableDictionary<string, IXmlContentEncryptionProvider> enc = _contentEncryptionProviders;
-        ImmutableDictionary<string, XmlAlgorithmUri> desc = _descriptors;
+        Dictionary<string, IXmlSignatureAlgorithmProvider> sigs = new(_signatureProviders, StringComparer.Ordinal);
+        Dictionary<string, IXmlDigestAlgorithmProvider> digs = new(_digestProviders, StringComparer.Ordinal);
+        Dictionary<string, IXmlKeyManagementProvider> km = new(_keyManagementProviders, StringComparer.Ordinal);
+        Dictionary<string, IXmlContentEncryptionProvider> enc = new(_contentEncryptionProviders, StringComparer.Ordinal);
+        Dictionary<string, XmlAlgorithmUri> desc = new(_descriptors, StringComparer.Ordinal);
 
         foreach (KeyValuePair<string, IXmlSignatureAlgorithmProvider> kvp in other._signatureProviders)
         {
-            if (sigs.ContainsKey(kvp.Key))
+            if (!sigs.TryAdd(kvp.Key, kvp.Value))
                 throw new ArgumentException($"Duplicate signature algorithm URI registration '{kvp.Key}'.", nameof(other));
-            sigs = sigs.Add(kvp.Key, kvp.Value);
         }
         foreach (KeyValuePair<string, IXmlDigestAlgorithmProvider> kvp in other._digestProviders)
         {
-            if (digs.ContainsKey(kvp.Key))
+            if (!digs.TryAdd(kvp.Key, kvp.Value))
                 throw new ArgumentException($"Duplicate digest algorithm URI registration '{kvp.Key}'.", nameof(other));
-            digs = digs.Add(kvp.Key, kvp.Value);
         }
         foreach (KeyValuePair<string, IXmlKeyManagementProvider> kvp in other._keyManagementProviders)
         {
-            if (km.ContainsKey(kvp.Key))
+            if (!km.TryAdd(kvp.Key, kvp.Value))
                 throw new ArgumentException($"Duplicate key management algorithm URI registration '{kvp.Key}'.", nameof(other));
-            km = km.Add(kvp.Key, kvp.Value);
         }
         foreach (KeyValuePair<string, IXmlContentEncryptionProvider> kvp in other._contentEncryptionProviders)
         {
-            if (enc.ContainsKey(kvp.Key))
+            if (!enc.TryAdd(kvp.Key, kvp.Value))
                 throw new ArgumentException($"Duplicate content encryption algorithm URI registration '{kvp.Key}'.", nameof(other));
-            enc = enc.Add(kvp.Key, kvp.Value);
         }
         foreach (KeyValuePair<string, XmlAlgorithmUri> kvp in other._descriptors)
         {
-            if (!desc.ContainsKey(kvp.Key))
-                desc = desc.Add(kvp.Key, kvp.Value);
+            desc.TryAdd(kvp.Key, kvp.Value);
         }
 
         ImmutableArray<IXmlKeyInfoParser> parsers = _keyInfoParsers.AddRange(other._keyInfoParsers);
-        return new(sigs, digs, km, enc, parsers, desc);
+        return new(
+            sigs.Count == 0 ? FrozenDictionary<string, IXmlSignatureAlgorithmProvider>.Empty : sigs.ToFrozenDictionary(StringComparer.Ordinal),
+            digs.Count == 0 ? FrozenDictionary<string, IXmlDigestAlgorithmProvider>.Empty : digs.ToFrozenDictionary(StringComparer.Ordinal),
+            km.Count == 0 ? FrozenDictionary<string, IXmlKeyManagementProvider>.Empty : km.ToFrozenDictionary(StringComparer.Ordinal),
+            enc.Count == 0 ? FrozenDictionary<string, IXmlContentEncryptionProvider>.Empty : enc.ToFrozenDictionary(StringComparer.Ordinal),
+            parsers,
+            desc.Count == 0 ? FrozenDictionary<string, XmlAlgorithmUri>.Empty : desc.ToFrozenDictionary(StringComparer.Ordinal));
     }
 
     /// <summary>Looks up a registered signature algorithm provider by exact ordinal URI.</summary>
@@ -1009,9 +1011,9 @@ public sealed class XmlCryptoProviderSet
         return _descriptors.TryGetValue(algorithmUri, out descriptor);
     }
 
-    private static (ImmutableDictionary<string, TProvider>, ImmutableDictionary<string, XmlAlgorithmUri>) Register<TProvider>(
-        ImmutableDictionary<string, TProvider> existing,
-        ImmutableDictionary<string, XmlAlgorithmUri> descriptors,
+    private static (FrozenDictionary<string, TProvider>, FrozenDictionary<string, XmlAlgorithmUri>) Register<TProvider>(
+        FrozenDictionary<string, TProvider> existing,
+        FrozenDictionary<string, XmlAlgorithmUri> descriptors,
         TProvider provider,
         IReadOnlyList<XmlAlgorithmUri> supported,
         string paramName)
@@ -1020,20 +1022,19 @@ public sealed class XmlCryptoProviderSet
         if (supported.Count == 0)
             throw new ArgumentException("Provider must declare at least one supported algorithm URI.", paramName);
 
-        ImmutableDictionary<string, TProvider>.Builder mapBuilder = existing.ToBuilder();
-        ImmutableDictionary<string, XmlAlgorithmUri>.Builder descBuilder = descriptors.ToBuilder();
+        Dictionary<string, TProvider> mapBuilder = new(existing, StringComparer.Ordinal);
+        Dictionary<string, XmlAlgorithmUri> descBuilder = new(descriptors, StringComparer.Ordinal);
         for (int i = 0; i < supported.Count; i++)
         {
             XmlAlgorithmUri alg = supported[i];
             if (string.IsNullOrWhiteSpace(alg.Value))
                 throw new ArgumentException("Provider algorithm URI cannot be null or whitespace.", paramName);
-            if (mapBuilder.ContainsKey(alg.Value))
+            if (!mapBuilder.TryAdd(alg.Value, provider))
                 throw new ArgumentException($"Duplicate algorithm URI registration '{alg.Value}'.", paramName);
-            mapBuilder[alg.Value] = provider;
             descBuilder[alg.Value] = alg;
         }
 
-        return (mapBuilder.ToImmutable(), descBuilder.ToImmutable());
+        return (mapBuilder.ToFrozenDictionary(StringComparer.Ordinal), descBuilder.ToFrozenDictionary(StringComparer.Ordinal));
     }
 }
 
@@ -1054,6 +1055,43 @@ public sealed class XmlSignerEvaluationContext
 
     /// <summary>Gets the profile-scoped provider set.</summary>
     public XmlCryptoProviderSet Providers { get; }
+
+    private readonly X509KeyUsageFlags _requiredKeyUsage = X509KeyUsageFlags.DigitalSignature;
+    private readonly IReadOnlyList<ReadOnlyMemory<byte>> _untrustedIntermediateCertificatesDer = [];
+
+    /// <summary>Gets the X.509 KeyUsage bit required for this signature verification (defaults to <see cref="X509KeyUsageFlags.DigitalSignature"/>; CRL verification uses <see cref="X509KeyUsageFlags.CrlSign"/>).</summary>
+    public X509KeyUsageFlags RequiredKeyUsage
+    {
+        get => _requiredKeyUsage;
+        init
+        {
+            if (value == X509KeyUsageFlags.None)
+                throw new ArgumentOutOfRangeException(nameof(value), "RequiredKeyUsage cannot be X509KeyUsageFlags.None.");
+            _requiredKeyUsage = value;
+        }
+    }
+
+    /// <summary>
+    /// Gets or initializes optional untrusted intermediate X.509 certificate DER bytes extracted from message <c>ds:KeyInfo</c>
+    /// for chain building only (never treated as trust anchors).
+    /// </summary>
+    public IReadOnlyList<ReadOnlyMemory<byte>> UntrustedIntermediateCertificatesDer
+    {
+        get => _untrustedIntermediateCertificatesDer;
+        init
+        {
+            if (value is null || value.Count == 0)
+            {
+                _untrustedIntermediateCertificatesDer = [];
+                return;
+            }
+
+            var copy = new ReadOnlyMemory<byte>[value.Count];
+            for (int i = 0; i < value.Count; i++)
+                copy[i] = value[i].IsEmpty ? ReadOnlyMemory<byte>.Empty : value[i].ToArray();
+            _untrustedIntermediateCertificatesDer = copy;
+        }
+    }
 
     /// <summary>Initializes a new <see cref="XmlSignerEvaluationContext"/>.</summary>
     public XmlSignerEvaluationContext(

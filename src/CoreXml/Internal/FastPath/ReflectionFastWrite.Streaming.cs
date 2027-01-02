@@ -105,9 +105,10 @@ internal static partial class ReflectionFastWrite
             long doubled = (long)Buffer.Length * 2;
             int next = (int)Math.Min(Math.Max(doubled, required), Array.MaxLength);
             byte[] rented = ArrayPool<byte>.Shared.Rent(next);
-            Buffer.AsSpan(0, Pos).CopyTo(rented);
-            ZeroingArrayPool.Return(Buffer);
+            byte[] old = Buffer;
+            old.AsSpan(0, Pos).CopyTo(rented);
             Buffer = rented;
+            ZeroingArrayPool.Return(old);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -194,7 +195,8 @@ internal static partial class ReflectionFastWrite
             if (!ReflectionFastCommon.IsGenuineFastRuntimeDictionary(value))
                 return false;
             FastRootWriteEntry? dictRoot = BuildRootDictionaryWriteEntry(type, dictKind, dictValType, options, rootInfo, useDcEnums: false, useDcDto: false, out _);
-            if (dictRoot is null || dictRoot.HasTextProp || options.MaxDepth < (dictRoot.IsCyclicGraph ? 1 : dictRoot.RequiredMaxDepth))
+            if (dictRoot is null || dictRoot.HasTextProp || dictRoot.HasRequiredAttributesWithCustomGetter ||
+                options.MaxDepth < (dictRoot.IsCyclicGraph ? 1 : dictRoot.RequiredMaxDepth))
                 return false;
             if (dictRoot.HasDiscriminatorCaseInsensitiveCollision && options.PropertyNameCaseInsensitive)
                 return false;
@@ -267,7 +269,7 @@ internal static partial class ReflectionFastWrite
         FastWritePlan? cp = (hasCustomConverters || options.UseCollectionPropertyNameAsItemName || options.UsesNestedDiscriminator || options.InferClosedTypePolymorphism || options.UnionClassifiers.Count > 0 || childInfo.IsUnion)
             ? BuildPlanEntry(childInfo, options, allowNested: true, prefixes: null, bodyDefaultNs: string.Empty, isDocumentRoot: false, useDataContractEnums: false, useDataContractDateTimeOffset: false, optionsScoped: true)
             : GetOrBuildPlan(childInfo, options, allowNested: true, session: null, isDocumentRoot: false);
-        if (cp is null || cp.HasTextProp || (cp.HasQNameAttributes && cp.HasNonEmptyChildElementNamespaces)) return false;
+        if (cp is null || cp.HasTextProp || (cp.HasRequiredAttributes && !cp.AllAutoProperties) || (cp.HasQNameAttributes && cp.HasNonEmptyChildElementNamespaces)) return false;
         if (HasPolymorphicDeclinableCollisionRisk(cp)) return false;
         if (!ReflectionFastCommon.CanUseFastWritePlan(cp, options, allowNested: true, hasDataContractDateTimeOffsetConverter, hasDataContractEnumConverter, extraDepth: 1))
             return false;

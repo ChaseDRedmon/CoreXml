@@ -336,6 +336,13 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
                         throw new ArgumentException("System mapping key cannot be null, empty, or contain NUL characters.", nameof(systemMappings));
                     }
 
+                    if (!XmlName.IsValidXmlChars(pair.Key.AsSpan(), XmlVersion.Xml10))
+                    {
+                        throw new XmlCatalogException(
+                            "System mapping key contains invalid XML characters.",
+                            XmlCatalogFailureKind.SyntaxError);
+                    }
+
                     string target = NormalizeRelativePath(pair.Value, "system mapping target");
                     if (!seen.Add(pair.Key))
                     {
@@ -357,6 +364,13 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
                     if (string.IsNullOrEmpty(pair.Key) || pair.Key.Contains('\0', StringComparison.Ordinal))
                     {
                         throw new ArgumentException("Public mapping key cannot be null, empty, or contain NUL characters.", nameof(publicMappings));
+                    }
+
+                    if (!XmlName.IsValidXmlChars(pair.Key.AsSpan(), XmlVersion.Xml10))
+                    {
+                        throw new XmlCatalogException(
+                            "Public mapping key contains invalid XML characters.",
+                            XmlCatalogFailureKind.SyntaxError);
                     }
 
                     string target = NormalizeRelativePath(pair.Value, "public mapping target");
@@ -382,7 +396,16 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
             throw new XmlCatalogException(
                 "Synthesized XML catalog exceeds MaxCatalogBytes.",
                 XmlCatalogFailureKind.LimitExceeded,
-                innerException: ex);
+                innerException: options.PrivacySafeDiagnostics ? null : ex);
+        }
+        catch (XmlProcessingException ex)
+        {
+            throw new XmlCatalogException(
+                options.PrivacySafeDiagnostics
+                    ? "Synthesized XML catalog contains invalid XML characters."
+                    : $"Synthesized XML catalog contains invalid XML characters: {ex.Message}",
+                XmlCatalogFailureKind.SyntaxError,
+                innerException: options.PrivacySafeDiagnostics ? null : ex);
         }
     }
 
@@ -456,7 +479,7 @@ public sealed class CatalogJailedDtdResolver : IXmlExternalResourceResolver
         {
             throw new XmlCatalogException(
                 redactFilePaths
-                    ? $"External DTD URI scheme '{scheme}' is prohibited."
+                    ? "External DTD URI scheme is prohibited."
                     : $"External DTD URI scheme '{scheme}' in '{trimmed}' is prohibited.",
                 XmlCatalogFailureKind.NetworkSchemeProhibited);
         }

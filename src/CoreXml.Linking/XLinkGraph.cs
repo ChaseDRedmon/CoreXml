@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using CoreXml.Dom;
 using CoreXml.Internal;
 using System.Text;
@@ -395,7 +396,7 @@ public sealed class XLinkGraph
                     throw XmlLinkingException.Create(
                         XmlLinkingFailureKind.CycleDetected,
                         "CXML_LINK_CYCLE_DETECTED",
-                        $"Cycle detected while traversing from '{current}' to '{arc.To}'.",
+                        "Cycle detected while traversing XLink graph.",
                         arc.To);
                 }
 
@@ -543,7 +544,7 @@ public sealed class XLinkGraph
         int scannedNodes = 0;
         int elementOrder = 0;
 
-        ElementFrame[] frames = ArrayPool<ElementFrame>.Shared.Rent(16);
+        ElementFrame[]? frames = null;
         int frameDepth = 0;
 
         byte[]? rentedUriScratch = null;
@@ -559,6 +560,7 @@ public sealed class XLinkGraph
 
         try
         {
+            frames = ArrayPool<ElementFrame>.Shared.Rent(16);
             var reader = new Utf8XmlReader(utf8Xml, isFinalBlock: true);
             bool hasToken = reader.Read();
             while (hasToken)
@@ -827,20 +829,12 @@ public sealed class XLinkGraph
                 hasToken = reader.Read();
             }
         }
-        catch (XmlProcessingException ex)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or OverflowException)
         {
             throw XmlLinkingException.Create(
                 XmlLinkingFailureKind.InvalidDocument,
                 "CXML_LINK_INVALID_DOCUMENT",
-                ex.Message,
-                innerException: ex);
-        }
-        catch (FormatException ex)
-        {
-            throw XmlLinkingException.Create(
-                XmlLinkingFailureKind.InvalidDocument,
-                "CXML_LINK_INVALID_DOCUMENT",
-                ex.Message,
+                "Invalid XML document in XLink graph.",
                 innerException: ex);
         }
         finally
@@ -850,7 +844,9 @@ public sealed class XLinkGraph
                 for (int i = 0; i < textCaptures.Count; i++)
                     textCaptures[i].Dispose();
             }
-            ArrayPool<ElementFrame>.Shared.Return(frames, clearArray: true);
+            if (frames is not null) ArrayPool<ElementFrame>.Shared.Return(frames, clearArray: true);
+            CryptographicOperations.ZeroMemory(uriStack);
+            CryptographicOperations.ZeroMemory(textStack);
             if (rentedUriScratch is not null) ZeroingArrayPool.Return(rentedUriScratch);
             if (rentedTextScratch is not null) ZeroingArrayPool.Return(rentedTextScratch);
         }

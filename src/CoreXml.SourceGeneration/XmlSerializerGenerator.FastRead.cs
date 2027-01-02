@@ -39,7 +39,7 @@ public sealed partial class XmlSerializerGenerator
                 IsByteArray(m.Parameters[0].Type));
         });
 
-    private static List<INamedTypeSymbol> ComputeReadSupportedModels(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models, bool contextInferClosed = false, bool contextPreserveInitOnly = false, int contextPropertyNamingPolicy = 0, INamedTypeSymbol? contextType = null, Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans = null)
+    private static List<INamedTypeSymbol> ComputeReadSupportedModels(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models, bool contextInferClosed = false, bool contextPreserveInitOnly = false, int contextPropertyNamingPolicy = 0, INamedTypeSymbol? contextType = null, Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans = null, Dictionary<INamedTypeSymbol, string>? bailoutReasons = null)
     {
         bool fastBase64 = CanEmitFastBase64Read(coreAssembly);
         var modelSet = new HashSet<INamedTypeSymbol>(models, SymbolEqualityComparer.Default);
@@ -49,6 +49,8 @@ public sealed partial class XmlSerializerGenerator
             var reason = IsReadLocallySupportedModel(coreAssembly, module, modelSet, model, fastBase64, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, polyPlans, unionPlans);
             if (reason is null)
                 supported.Add(model);
+            else
+                bailoutReasons?.TryAdd(model, reason);
         }
         bool changed = true;
         while (changed)
@@ -56,9 +58,11 @@ public sealed partial class XmlSerializerGenerator
             changed = false;
             foreach (var model in supported.ToArray())
             {
-                if (!AreAllReadReferencedModelsEligible(coreAssembly, module, model, supported, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, polyPlans, unionPlans))
+                if (!AreAllReadReferencedModelsEligible(coreAssembly, module, model, supported, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, polyPlans, unionPlans, out INamedTypeSymbol? ineligibleChild))
                 {
                     supported.Remove(model);
+                    if (bailoutReasons is not null && ineligibleChild is not null && !bailoutReasons.ContainsKey(model))
+                        bailoutReasons[model] = FormatCascadedBailoutReason(ineligibleChild, bailoutReasons);
                     changed = true;
                 }
             }
@@ -74,9 +78,11 @@ public sealed partial class XmlSerializerGenerator
         bool contextPreserveInitOnly,
         int contextPropertyNamingPolicy,
         INamedTypeSymbol? contextType,
-        Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null,
-        Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans = null)
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans,
+        out INamedTypeSymbol? ineligibleChild)
     {
+        ineligibleChild = null;
         if (unionPlans is not null && unionPlans.TryGetValue(model, out var up))
         {
             for (int ci = 0; ci < up.Cases.Length; ci++)
@@ -91,6 +97,7 @@ public sealed partial class XmlSerializerGenerator
                         if (IsFastEligibleModelKind(coreAssembly, module, childNamed) &&
                             !IsReadSupportedScalarOrEnum(coreAssembly, childNamed, contextType) && !supported.Contains(childNamed))
                         {
+                            ineligibleChild = childNamed;
                             return false;
                         }
                     }
@@ -103,7 +110,10 @@ public sealed partial class XmlSerializerGenerator
             for (int i = 0; i < pp.DerivedEntries.Length; i++)
             {
                 if (!supported.Contains(pp.DerivedEntries[i].DerivedType))
+                {
+                    ineligibleChild = pp.DerivedEntries[i].DerivedType;
                     return false;
+                }
             }
         }
         if (IsAbstractOrInterface(model))
@@ -125,6 +135,7 @@ public sealed partial class XmlSerializerGenerator
                     if (IsFastEligibleModelKind(coreAssembly, module, childNamed) &&
                         !IsReadSupportedScalarOrEnum(coreAssembly, childNamed, contextType) && !supported.Contains(childNamed))
                     {
+                        ineligibleChild = childNamed;
                         return false;
                     }
                 }
@@ -2000,13 +2011,188 @@ public sealed partial class XmlSerializerGenerator
                         w.WriteLine($"if (!r.TryResolveElementTag(__tag, out var __local, out var __ns)) {failStmt}");
                     else
                         w.WriteLine($"if (r.HasNamespacePrefix) {failStmt}");
+                    var tagVar = canResolveTag ? "__local" : "__tag";
+                    var nsVar = canResolveTag ? "__ns" : "r.NamespaceUri";
+                    var nonChoiceIndices = new List<int>();
+                    var choiceIndices = new List<int>();
                     for (int i = 0; i < elemMembers.Length; i++)
                     {
-                        bool elemMatSeq = recordMatSeq && IsNonScalarOrLeafConverterFastElement(coreAssembly, module, elemMembers[i], readSet, dictReadPlans, contextType);
-                        if (elemMembers[i].IsChoice)
-                            EmitChoiceReadMember(w, model, elemMembers[i], i, string.Create(CultureInfo.InvariantCulture, $"p.B{i}"), packedOrd, elemMatSeq, coreAssembly, module, readModels, structModels, hasBuffers, dictReadPlans, arrayItemReadPlans!, activePolyReadPlans, activeUnionReadPlans, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, canCaseInsensitiveFastRead, emitReqCtor, contextPreserveInitOnly, contextType, failStmt);
+                        if (elemMembers[i].IsChoice) choiceIndices.Add(i);
+                        else nonChoiceIndices.Add(i);
+                    }
+                    SortedDictionary<int, List<int>>? lenGroups = null;
+                    if (nonChoiceIndices.Count >= 4)
+                    {
+                        lenGroups = [];
+                        for (int k = 0; k < nonChoiceIndices.Count; k++)
+                        {
+                            int idx = nonChoiceIndices[k];
+                            int byteLen = Encoding.UTF8.GetByteCount(elemMembers[idx].XmlName);
+                            if (!lenGroups.TryGetValue(byteLen, out var bucket))
+                            {
+                                bucket = [];
+                                lenGroups[byteLen] = bucket;
+                            }
+                            bucket.Add(idx);
+                        }
+                    }
+
+                    if (lenGroups is { Count: >= 2 })
+                    {
+                        if (!canCaseInsensitiveFastRead)
+                        {
+                            using (w.Switch($"{tagVar}.Length"))
+                            {
+                                foreach (var kv in lenGroups)
+                                {
+                                    w.WriteLine($"case {kv.Key.ToString(CultureInfo.InvariantCulture)}:");
+                                    using (w.IndentScope())
+                                    {
+                                        if (kv.Key > 0 && kv.Value.Count >= 2)
+                                        {
+                                            var byFirstByte = new SortedDictionary<byte, List<int>>();
+                                            for (int bi = 0; bi < kv.Value.Count; bi++)
+                                            {
+                                                int mIdx = kv.Value[bi];
+                                                byte b0 = Encoding.UTF8.GetBytes(elemMembers[mIdx].XmlName)[0];
+                                                if (!byFirstByte.TryGetValue(b0, out var bList))
+                                                {
+                                                    bList = [];
+                                                    byFirstByte[b0] = bList;
+                                                }
+                                                bList.Add(mIdx);
+                                            }
+                                            if (byFirstByte.Count >= 2)
+                                            {
+                                                using (w.Switch($"{tagVar}[0]"))
+                                                {
+                                                    foreach (var bkv in byFirstByte)
+                                                    {
+                                                        w.WriteLine($"case {bkv.Key.ToString(CultureInfo.InvariantCulture)}:");
+                                                        using (w.IndentScope())
+                                                        {
+                                                            for (int j = 0; j < bkv.Value.Count; j++)
+                                                            {
+                                                                int mi = bkv.Value[j];
+                                                                bool elemMatSeq = recordMatSeq && IsNonScalarOrLeafConverterFastElement(coreAssembly, module, elemMembers[mi], readSet, dictReadPlans, contextType);
+                                                                EmitReadProperty(w, coreAssembly, module, elemMembers[mi], readModels, structModels, nsModels, dictReadPlans, model, string.Create(CultureInfo.InvariantCulture, $"p.B{mi}"), mi, supportsUtf8Literals, canConsumeNilBody, canFastScalars, packedOrd, canPendingBuffer, canResolveTag, canCaseInsensitiveFastRead, canUsePropItem, emitReqCtor, contextPreserveInitOnly, contextType, failStmt, elemMatSeq, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans);
+                                                            }
+                                                            w.WriteLine("break;");
+                                                        }
+                                                    }
+                                                }
+                                                w.WriteLine("break;");
+                                                continue;
+                                            }
+                                        }
+                                        for (int bi = 0; bi < kv.Value.Count; bi++)
+                                        {
+                                            int mi = kv.Value[bi];
+                                            bool elemMatSeq = recordMatSeq && IsNonScalarOrLeafConverterFastElement(coreAssembly, module, elemMembers[mi], readSet, dictReadPlans, contextType);
+                                            EmitReadProperty(w, coreAssembly, module, elemMembers[mi], readModels, structModels, nsModels, dictReadPlans, model, string.Create(CultureInfo.InvariantCulture, $"p.B{mi}"), mi, supportsUtf8Literals, canConsumeNilBody, canFastScalars, packedOrd, canPendingBuffer, canResolveTag, canCaseInsensitiveFastRead, canUsePropItem, emitReqCtor, contextPreserveInitOnly, contextType, failStmt, elemMatSeq, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans);
+                                        }
+                                        w.WriteLine("break;");
+                                    }
+                                }
+                            }
+                        }
                         else
-                            EmitReadProperty(w, coreAssembly, module, elemMembers[i], readModels, structModels, nsModels, dictReadPlans, model, string.Create(CultureInfo.InvariantCulture, $"p.B{i}"), i, supportsUtf8Literals, canConsumeNilBody, canFastScalars, packedOrd, canPendingBuffer, canResolveTag, canCaseInsensitiveFastRead, canUsePropItem, emitReqCtor, contextPreserveInitOnly, contextType, failStmt, elemMatSeq, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans);
+                        {
+                            w.WriteLine("int __slot = -1;");
+                            using (w.If("!__ignoreCase"))
+                            {
+                                using (w.Switch($"{tagVar}.Length"))
+                                {
+                                    foreach (var kv in lenGroups)
+                                    {
+                                        w.WriteLine($"case {kv.Key.ToString(CultureInfo.InvariantCulture)}:");
+                                        using (w.IndentScope())
+                                        {
+                                            if (kv.Key > 0 && kv.Value.Count >= 2)
+                                            {
+                                                var byFirstByte = new SortedDictionary<byte, List<int>>();
+                                                for (int bi = 0; bi < kv.Value.Count; bi++)
+                                                {
+                                                    int mIdx = kv.Value[bi];
+                                                    byte b0 = Encoding.UTF8.GetBytes(elemMembers[mIdx].XmlName)[0];
+                                                    if (!byFirstByte.TryGetValue(b0, out var bList))
+                                                    {
+                                                        bList = [];
+                                                        byFirstByte[b0] = bList;
+                                                    }
+                                                    bList.Add(mIdx);
+                                                }
+                                                if (byFirstByte.Count >= 2)
+                                                {
+                                                    using (w.Switch($"{tagVar}[0]"))
+                                                    {
+                                                        foreach (var bkv in byFirstByte)
+                                                        {
+                                                            w.WriteLine($"case {bkv.Key.ToString(CultureInfo.InvariantCulture)}:");
+                                                            using (w.IndentScope())
+                                                            {
+                                                                for (int j = 0; j < bkv.Value.Count; j++)
+                                                                {
+                                                                    int mi = bkv.Value[j];
+                                                                    string nsCheck = " && " + nsVar + " == " + (elemMembers[mi].NamespaceOrNull is { } mns ? Literal(mns) : "null");
+                                                                    w.WriteLine($"if ({TagEqualsExpr(tagVar, elemMembers[mi].XmlName, supportsUtf8Literals)}{nsCheck}) {{ __slot = {mi.ToString(CultureInfo.InvariantCulture)}; break; }}");
+                                                                }
+                                                                w.WriteLine("break;");
+                                                            }
+                                                        }
+                                                    }
+                                                    w.WriteLine("break;");
+                                                    continue;
+                                                }
+                                            }
+                                            for (int bi = 0; bi < kv.Value.Count; bi++)
+                                            {
+                                                int mi = kv.Value[bi];
+                                                string nsCheck = " && " + nsVar + " == " + (elemMembers[mi].NamespaceOrNull is { } mns ? Literal(mns) : "null");
+                                                w.WriteLine($"if ({TagEqualsExpr(tagVar, elemMembers[mi].XmlName, supportsUtf8Literals)}{nsCheck}) {{ __slot = {mi.ToString(CultureInfo.InvariantCulture)}; break; }}");
+                                            }
+                                            w.WriteLine("break;");
+                                        }
+                                    }
+                                }
+                            }
+                            using (w.Else())
+                            {
+                                for (int k = 0; k < nonChoiceIndices.Count; k++)
+                                {
+                                    int mi = nonChoiceIndices[k];
+                                    string nsCheck = " && " + nsVar + " == " + (elemMembers[mi].NamespaceOrNull is { } mns ? Literal(mns) : "null");
+                                    w.WriteLine($"{(k == 0 ? "if" : "else if")} ({TagEqualsIgnoreCaseExpr(tagVar, elemMembers[mi].XmlName, supportsUtf8Literals)}{nsCheck}) __slot = {mi.ToString(CultureInfo.InvariantCulture)};");
+                                }
+                            }
+                            using (w.Switch("__slot"))
+                            {
+                                for (int k = 0; k < nonChoiceIndices.Count; k++)
+                                {
+                                    int mi = nonChoiceIndices[k];
+                                    bool elemMatSeq = recordMatSeq && IsNonScalarOrLeafConverterFastElement(coreAssembly, module, elemMembers[mi], readSet, dictReadPlans, contextType);
+                                    EmitReadProperty(w, coreAssembly, module, elemMembers[mi], readModels, structModels, nsModels, dictReadPlans, model, string.Create(CultureInfo.InvariantCulture, $"p.B{mi}"), mi, supportsUtf8Literals, canConsumeNilBody, canFastScalars, packedOrd, canPendingBuffer, canResolveTag, canCaseInsensitiveFastRead, canUsePropItem, emitReqCtor, contextPreserveInitOnly, contextType, failStmt, elemMatSeq, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans, dispatchSlot: mi);
+                                }
+                            }
+                        }
+
+                        for (int k = 0; k < choiceIndices.Count; k++)
+                        {
+                            int mi = choiceIndices[k];
+                            bool elemMatSeq = recordMatSeq && IsNonScalarOrLeafConverterFastElement(coreAssembly, module, elemMembers[mi], readSet, dictReadPlans, contextType);
+                            EmitChoiceReadMember(w, model, elemMembers[mi], mi, string.Create(CultureInfo.InvariantCulture, $"p.B{mi}"), packedOrd, elemMatSeq, coreAssembly, module, readModels, structModels, hasBuffers, dictReadPlans, arrayItemReadPlans!, activePolyReadPlans, activeUnionReadPlans, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, canCaseInsensitiveFastRead, emitReqCtor, contextPreserveInitOnly, contextType, failStmt);
+                        }
+                    }
+                    else
+                    {
+                        for (int i = 0; i < elemMembers.Length; i++)
+                        {
+                            bool elemMatSeq = recordMatSeq && IsNonScalarOrLeafConverterFastElement(coreAssembly, module, elemMembers[i], readSet, dictReadPlans, contextType);
+                            if (elemMembers[i].IsChoice)
+                                EmitChoiceReadMember(w, model, elemMembers[i], i, string.Create(CultureInfo.InvariantCulture, $"p.B{i}"), packedOrd, elemMatSeq, coreAssembly, module, readModels, structModels, hasBuffers, dictReadPlans, arrayItemReadPlans!, activePolyReadPlans, activeUnionReadPlans, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, canCaseInsensitiveFastRead, emitReqCtor, contextPreserveInitOnly, contextType, failStmt);
+                            else
+                                EmitReadProperty(w, coreAssembly, module, elemMembers[i], readModels, structModels, nsModels, dictReadPlans, model, string.Create(CultureInfo.InvariantCulture, $"p.B{i}"), i, supportsUtf8Literals, canConsumeNilBody, canFastScalars, packedOrd, canPendingBuffer, canResolveTag, canCaseInsensitiveFastRead, canUsePropItem, emitReqCtor, contextPreserveInitOnly, contextType, failStmt, elemMatSeq, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans);
+                        }
                     }
                     if (modelUnmapped == 1)
                     {
@@ -2863,7 +3049,7 @@ public sealed partial class XmlSerializerGenerator
 
     private static void EmitReadProperty(SourceWriter w, IAssemblySymbol coreAssembly, IModuleSymbol module, in FastMember member,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> nsModels, DictReadPlanTable dictReadPlans, INamedTypeSymbol model,
-        string bufferVar, int slot, bool supportsUtf8Literals, bool canConsumeNilBody, bool canFastScalars, bool packedOrd, bool canPendingBuffer, bool canResolveTag, bool canCaseInsensitiveFastRead, bool canUsePropItem, bool emitReqCtor, bool contextPreserveInitOnly, INamedTypeSymbol? contextType, string failStmt, bool recordMatSeq, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, ArrayItemPlanTable? arrayItemReadPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
+        string bufferVar, int slot, bool supportsUtf8Literals, bool canConsumeNilBody, bool canFastScalars, bool packedOrd, bool canPendingBuffer, bool canResolveTag, bool canCaseInsensitiveFastRead, bool canUsePropItem, bool emitReqCtor, bool contextPreserveInitOnly, INamedTypeSymbol? contextType, string failStmt, bool recordMatSeq, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, ArrayItemPlanTable? arrayItemReadPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null, int? dispatchSlot = null)
     {
         bool hasPolyRead = (activePolyReadPlans is { Count: > 0 }) || (activeUnionReadPlans is { Count: > 0 });
         string pctxArg = hasPolyRead ? ", in __pctx" : "";
@@ -2879,7 +3065,9 @@ public sealed partial class XmlSerializerGenerator
         var tagCheck = canCaseInsensitiveFastRead
             ? "(__ignoreCase ? " + TagEqualsIgnoreCaseExpr(tagVar, xmlName, supportsUtf8Literals) + " : " + TagEqualsExpr(tagVar, xmlName, supportsUtf8Literals) + ")"
             : TagEqualsExpr(tagVar, xmlName, supportsUtf8Literals);
-        using (w.If(tagCheck + nsCheck))
+        if (dispatchSlot.HasValue)
+            w.WriteLine(string.Create(CultureInfo.InvariantCulture, $"case {dispatchSlot.Value}:"));
+        using (dispatchSlot.HasValue ? w.Block() : w.If(tagCheck + nsCheck))
         {
             if (member.IsIgnoredWhenReading)
             {
@@ -3855,6 +4043,7 @@ public sealed partial class XmlSerializerGenerator
                     else
                         w.WriteLine($"var __list = new global::System.Collections.Generic.List<{(itemIsPoly ? "PendingPoly" : "Pending")}{nnSimple}>();");
 
+                    bool wrapColBudget = CoreAssemblyCache.Get(coreAssembly).CanEmitElementNodeFastBridge && leafConvModels.Contains(nn);
                     void EmitModelCollectionBody()
                     {
                         string failReturn = "{ value = null; return false; }";
@@ -3988,7 +4177,43 @@ public sealed partial class XmlSerializerGenerator
                         }
                     }
 
-                    if (needsCleanup)
+                    if (wrapColBudget)
+                    {
+                        using (w.Block())
+                        {
+                            w.WriteLine("long __prevBudget = global::CoreXml.Internal.FastConverterBridge.BeginElementNodeBudget(Options.MaxCharactersInDocument);");
+                            using (w.Try())
+                            {
+                                if (needsCleanup)
+                                {
+                                    using (w.Try())
+                                    {
+                                        EmitModelCollectionBody();
+                                    }
+                                    using (w.Finally())
+                                    {
+                                        if (usesBuf)
+                                        {
+                                            if (itemHasBuf)
+                                                w.WriteLine("var __ms = __buf.MutableSpan; for (int __j = 0; __j < __ms.Length; __j++) __ms[__j].Dispose();");
+                                            w.WriteLine("__buf.Dispose();");
+                                        }
+                                        else if (itemHasBuf)
+                                        {
+                                            w.WriteLine(isStructItem ? "foreach (var __x in __list) __x.Dispose();" : "foreach (var __x in __list) __x?.Dispose();");
+                                        }
+                                    }
+                                }
+                                else
+                                {
+                                    EmitModelCollectionBody();
+                                }
+                            }
+                            using (w.Finally())
+                                w.WriteLine("global::CoreXml.Internal.FastConverterBridge.EndElementNodeBudget(__prevBudget);");
+                        }
+                    }
+                    else if (needsCleanup)
                     {
                         using (w.Try())
                         {
@@ -4024,12 +4249,31 @@ public sealed partial class XmlSerializerGenerator
                 w.WriteLine($"var __pd = __ReadDict_{rootDictPlan.Id}(ref r{pctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
                 w.WriteLine("if (__pd is null) { value = null; return false; }");
                 string xmlArg = rootDictPlan.NeedsXml ? ", xml" : "";
+                bool wrapDictBudget = CoreAssemblyCache.Get(coreAssembly).CanEmitElementNodeFastBridge && rootDictPlan.NeedsXml;
+                void EmitDictMatStmt()
+                {
+                    if (wrapDictBudget)
+                    {
+                        using (w.Block())
+                        {
+                            w.WriteLine("long __prevBudget = global::CoreXml.Internal.FastConverterBridge.BeginElementNodeBudget(Options.MaxCharactersInDocument);");
+                            using (w.Try())
+                                w.WriteLine($"value = __MatDict_{rootDictPlan.Id}(__pd{xmlArg});");
+                            using (w.Finally())
+                                w.WriteLine("global::CoreXml.Internal.FastConverterBridge.EndElementNodeBudget(__prevBudget);");
+                        }
+                    }
+                    else
+                    {
+                        w.WriteLine($"value = __MatDict_{rootDictPlan.Id}(__pd{xmlArg});");
+                    }
+                }
                 if (rootDictPlan.NeedsDispose)
                 {
                     using (w.Try())
                     {
                         w.WriteLine("if (!r.AtDocumentEnd()) { value = null; return false; }");
-                        w.WriteLine($"value = __MatDict_{rootDictPlan.Id}(__pd{xmlArg});");
+                        EmitDictMatStmt();
                         w.WriteLine("return true;");
                     }
                     using (w.Finally())
@@ -4040,7 +4284,7 @@ public sealed partial class XmlSerializerGenerator
                 else
                 {
                     w.WriteLine("if (!r.AtDocumentEnd()) { value = null; return false; }");
-                    w.WriteLine($"value = __MatDict_{rootDictPlan.Id}(__pd{xmlArg});");
+                    EmitDictMatStmt();
                     w.WriteLine("return true;");
                 }
             }

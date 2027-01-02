@@ -3,7 +3,6 @@ using System.Collections.Immutable;
 using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using CoreXml.Internal;
 
 namespace CoreXml.Cryptography;
 
@@ -43,7 +42,7 @@ internal static class X509OfflineCrlValidator
     {
         private const int MaxCachedIssuersPerCrl = 64;
 
-        private readonly ConcurrentDictionary<string, bool>? _verifiedByIssuerThumbprint;
+        private readonly ConcurrentDictionary<Thumbprint256, bool>? _verifiedByIssuerThumbprint;
 
         internal bool IsValidStructure { get; }
         internal string? ParseFailureCode { get; }
@@ -82,7 +81,7 @@ internal static class X509OfflineCrlValidator
             SignatureKind = signatureKind;
             HashAlgorithm = hashAlgorithm;
             RevokedSerials = revokedSerials;
-            _verifiedByIssuerThumbprint = new ConcurrentDictionary<string, bool>(StringComparer.Ordinal);
+            _verifiedByIssuerThumbprint = new ConcurrentDictionary<Thumbprint256, bool>();
         }
 
         internal static ParsedOfflineCrl Invalid(string failureCode, byte[]? issuerDer = null) =>
@@ -107,9 +106,9 @@ internal static class X509OfflineCrlValidator
             return lookup.Contains(normalizedSerial);
         }
 
-        internal bool VerifyIssuerSignatureCached(X509Certificate2 issuerCert, string issuerThumbprint)
+        internal bool VerifyIssuerSignatureCached(X509Certificate2 issuerCert, Thumbprint256 issuerThumbprint)
         {
-            ConcurrentDictionary<string, bool> cache = _verifiedByIssuerThumbprint!;
+            ConcurrentDictionary<Thumbprint256, bool> cache = _verifiedByIssuerThumbprint!;
             if (cache.TryGetValue(issuerThumbprint, out bool cached))
                 return cached;
 
@@ -291,7 +290,8 @@ internal static class X509OfflineCrlValidator
         ReadOnlySpan<byte> targetSerial = NormalizeUnsignedSerial(subjectCert.SerialNumberBytes.Span);
         long nowTicks = evaluationTimeUtc.UtcTicks;
         long skewTicks = clockSkew.Ticks;
-        string? issuerThumbprint = null;
+        Thumbprint256 issuerThumbprint = default;
+        bool hasIssuerThumbprint = false;
 
         for (int i = 0; i < crls.Length; i++)
         {
@@ -307,7 +307,11 @@ internal static class X509OfflineCrlValidator
 
             try
             {
-                issuerThumbprint ??= ComputeSha256Hex(issuerCert.RawDataMemory.Span);
+                if (!hasIssuerThumbprint)
+                {
+                    issuerThumbprint = Thumbprint256.Compute(issuerCert.RawDataMemory.Span);
+                    hasIssuerThumbprint = true;
+                }
                 if (!crl.VerifyIssuerSignatureCached(issuerCert, issuerThumbprint))
                 {
                     lastFailureCode = "CXML_TRUST_REVOCATION_UNKNOWN";
@@ -347,14 +351,6 @@ internal static class X509OfflineCrlValidator
         return false;
     }
 
-    private static string ComputeSha256Hex(ReadOnlySpan<byte> der)
-    {
-        StackBuffer32<byte> hashStorage = default;
-        Span<byte> hash = hashStorage.AsSpan(SHA256.HashSizeInBytes);
-        SHA256.HashData(der, hash);
-        return Convert.ToHexString(hash);
-    }
-
     private static bool CanIssuerSignCrl(X509Certificate2 issuerCert)
     {
         foreach (X509Extension extension in issuerCert.Extensions)
@@ -379,15 +375,25 @@ internal static class X509OfflineCrlValidator
         {
             case CrlSignatureKind.RsaPkcs1:
             {
+                if (!string.Equals(issuerCert.PublicKey.Oid?.Value, XmlSignatureCrypto.RsaPublicKeyOid, StringComparison.Ordinal))
+                    return false;
                 using RSA? rsa = issuerCert.GetRSAPublicKey();
-                if (rsa is null || rsa.KeySize < 2048)
+                if (rsa is null || rsa.KeySize < 2048 || signatureBytes.Length != (rsa.KeySize + 7) >> 3)
                     return false;
                 return rsa.VerifyData(tbsDer, signatureBytes, hashAlg, RSASignaturePadding.Pkcs1);
             }
             case CrlSignatureKind.RsaPss:
             {
-                using RSA? rsa = issuerCert.GetRSAPublicKey();
-                if (rsa is null || rsa.KeySize < 2048)
+                string? keyOid = issuerCert.PublicKey.Oid?.Value;
+                if (!string.Equals(keyOid, XmlSignatureCrypto.RsaPublicKeyOid, StringComparison.Ordinal) &&
+                    !string.Equals(keyOid, XmlSignatureCrypto.RsaPssPublicKeyOid, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+                using RSA? rsa = XmlSignatureCrypto.TryExtractRsaPublicKey(issuerCert, out HashAlgorithmName? pssRestrictedHash);
+                if (rsa is null || rsa.KeySize < 2048 || signatureBytes.Length != (rsa.KeySize + 7) >> 3)
+                    return false;
+                if (pssRestrictedHash is { } restricted && restricted != hashAlg)
                     return false;
                 return rsa.VerifyData(tbsDer, signatureBytes, hashAlg, RSASignaturePadding.Pss);
             }

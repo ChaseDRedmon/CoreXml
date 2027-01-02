@@ -463,13 +463,18 @@ internal static class Saml2XmlScanner
             {
                 int nextSize = _arena is null ? Math.Max(256, required) : (int)Math.Min(Math.Max(_arena.Length * 2L, required), Array.MaxLength);
                 byte[] next = ArrayPool<byte>.Shared.Rent(nextSize);
-                if (_arena is not null)
+                byte[]? old = _arena;
+                if (old is not null)
                 {
                     if (_arenaUsed > 0)
-                        _arena.AsSpan(0, _arenaUsed).CopyTo(next);
-                    ZeroingArrayPool.Return(_arena);
+                        old.AsSpan(0, _arenaUsed).CopyTo(next);
+                    _arena = next;
+                    ZeroingArrayPool.Return(old);
                 }
-                _arena = next;
+                else
+                {
+                    _arena = next;
+                }
             }
             if (!value.IsEmpty)
                 value.CopyTo(_arena.AsSpan(offset));
@@ -501,19 +506,23 @@ internal static class Saml2XmlScanner
 
         public void Dispose()
         {
-            if (_arena is not null)
-            {
-                ZeroingArrayPool.Return(_arena);
-                _arena = null;
-            }
-            if (_buckets is not null)
-            {
-                ArrayPool<Entry>.Shared.Return(_buckets, clearArray: true);
-                _buckets = null;
-            }
+            byte[]? arena = _arena;
+            _arena = null;
+            Entry[]? buckets = _buckets;
+            _buckets = null;
             _arenaUsed = 0;
             _capacity = 0;
             _count = 0;
+            try
+            {
+                if (arena is not null)
+                    ZeroingArrayPool.Return(arena);
+            }
+            finally
+            {
+                if (buckets is not null)
+                    ArrayPool<Entry>.Shared.Return(buckets, clearArray: true);
+            }
         }
 
         private static uint ComputeHash(ReadOnlySpan<byte> data)
@@ -558,51 +567,20 @@ internal static class Saml2XmlScanner
         utf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(utf8);
 
     internal static string DecodeAttributeValue(in Utf8XmlReader reader) =>
-        DecodeTokenValue(in reader, XmlTokenType.Attribute);
+        DecodeTokenValue(in reader);
 
     internal static string DecodeTextValue(in Utf8XmlReader reader) =>
-        DecodeTokenValue(in reader, reader.TokenType);
+        DecodeTokenValue(in reader);
 
-    private static string DecodeTokenValue(in Utf8XmlReader reader, XmlTokenType tokenType)
+    private static string DecodeTokenValue(in Utf8XmlReader reader)
     {
-        if (!reader.HasValueSequence)
-        {
-            ReadOnlySpan<byte> raw = reader.ValueSpan;
-            if (raw.IsEmpty)
-                return string.Empty;
-            if (!reader.ValueIsEscaped && tokenType is XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Whitespace)
-                return Encoding.UTF8.GetString(raw);
-            byte[]? rented = raw.Length > 256 ? ArrayPool<byte>.Shared.Rent(raw.Length) : null;
-            StackBuffer256<byte> destStorage = default;
-            Span<byte> dest = rented is not null ? rented.AsSpan(0, raw.Length) : destStorage.AsSpan(raw.Length);
-            try
-            {
-                if (!Utf8XmlReader.TryUnescapeUtf8(raw, tokenType, dest, out int written))
-                    throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_MALFORMED_XML");
-                return Encoding.UTF8.GetString(dest[..written]);
-            }
-            finally
-            {
-                if (rented is not null)
-                    ZeroingArrayPool.Return(rented);
-            }
-        }
-        ReadOnlySequence<byte> seq = reader.ValueSequence;
-        int len = checked((int)seq.Length);
-        byte[] rawBuf = ArrayPool<byte>.Shared.Rent(len);
-        byte[] destBuf = ArrayPool<byte>.Shared.Rent(len);
         try
         {
-            seq.CopyTo(rawBuf);
-            ReadOnlySpan<byte> raw = rawBuf.AsSpan(0, len);
-            if (!Utf8XmlReader.TryUnescapeUtf8(raw, tokenType, destBuf.AsSpan(0, len), out int written))
-                throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_MALFORMED_XML");
-            return Encoding.UTF8.GetString(destBuf.AsSpan(0, written));
+            return reader.GetString();
         }
-        finally
+        catch (Exception ex) when (ex is FormatException or DecoderFallbackException)
         {
-            ZeroingArrayPool.Return(rawBuf);
-            ZeroingArrayPool.Return(destBuf);
+            throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_MALFORMED_XML", ex);
         }
     }
 

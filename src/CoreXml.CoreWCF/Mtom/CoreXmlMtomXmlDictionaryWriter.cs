@@ -83,16 +83,32 @@ namespace CoreXml.CoreWCF
 
         internal void ReturnRentedBuffers()
         {
-            if (_firstRented is not null)
+            byte[]? firstRented = _firstRented;
+            _firstRented = null;
+            try
             {
-                CoreXml.Internal.ZeroingArrayPool.Return(_firstRented);
-                _firstRented = null;
+                if (firstRented is not null)
+                    CoreXml.Internal.ZeroingArrayPool.Return(firstRented);
             }
-            if (_moreRented is not null)
+            finally
             {
-                for (int i = 0; i < _moreRented.Count; i++)
-                    CoreXml.Internal.ZeroingArrayPool.Return(_moreRented[i]);
-                _moreRented.Clear();
+                if (_moreRented is not null)
+                {
+                    try
+                    {
+                        for (int i = 0; i < _moreRented.Count; i++)
+                        {
+                            byte[] rented = _moreRented[i];
+                            _moreRented[i] = null!;
+                            if (rented is not null)
+                                CoreXml.Internal.ZeroingArrayPool.Return(rented);
+                        }
+                    }
+                    finally
+                    {
+                        _moreRented.Clear();
+                    }
+                }
             }
         }
 

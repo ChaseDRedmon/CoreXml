@@ -643,7 +643,7 @@ internal static class XmlCatalogParser
         throw XmlCatalogPathGuard.CreateException(
             options,
             XmlCatalogFailureKind.InvalidEntry,
-            $"Invalid catalog 'prefer' attribute value '{value}'. Expected 'public' or 'system'.",
+            "Invalid catalog 'prefer' attribute value. Expected 'public' or 'system'.",
             $"Catalog '{catalogUri}': invalid 'prefer' attribute value '{value}'. Expected 'public' or 'system'.",
             catalogUri);
     }
@@ -675,7 +675,7 @@ internal static class XmlCatalogParser
                 {
                     _ = ns.DeclareAttributeValue(declaredPrefix, ref stream.Reader);
                 }
-                catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+                catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException)
                 {
                     throw XmlCatalogPathGuard.CreateException(
                         stream.Options,
@@ -688,14 +688,27 @@ internal static class XmlCatalogParser
             }
             else
             {
-                startTag.AddAttribute(in stream.Reader, skipNamespaceDeclarations: true);
-                if (prefixUtf8.SequenceEqual("xml"u8) && localUtf8.SequenceEqual("base"u8))
+                try
                 {
-                    stream.XmlBase = stream.Reader.GetString();
+                    startTag.AddAttribute(in stream.Reader, skipNamespaceDeclarations: true);
+                    if (prefixUtf8.SequenceEqual("xml"u8) && localUtf8.SequenceEqual("base"u8))
+                    {
+                        stream.XmlBase = stream.Reader.GetString();
+                    }
+                    else if (prefixUtf8.IsEmpty)
+                    {
+                        stream.Attrs.Set(localUtf8, ref stream.Reader);
+                    }
                 }
-                else if (prefixUtf8.IsEmpty)
+                catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException)
                 {
-                    stream.Attrs.Set(localUtf8, ref stream.Reader);
+                    throw XmlCatalogPathGuard.CreateException(
+                        stream.Options,
+                        XmlCatalogFailureKind.SyntaxError,
+                        "Malformed XML attribute in catalog document.",
+                        $"Malformed XML attribute in catalog '{stream.CatalogUri}': {ex.Message}",
+                        stream.CatalogUri,
+                        ex);
                 }
             }
         }

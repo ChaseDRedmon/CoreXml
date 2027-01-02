@@ -362,24 +362,39 @@ public sealed class DtdInfosetReaderTests
     public void CreateReader_TextReader_PrologRewriter_ZeroesGrownAndPrefixCharBuffersOnDispose()
     {
         // Leading comment > 2048 chars forces PrologRewriter.Rewrite(TextReader) to grow its pooled char[] buffer.
+        // Using an isolated CanaryCharArrayPool deterministically proves both grown and prefix buffers are zeroed
+        // before Return(..., clearArray: false) with zero contention against process-global ArrayPool<char>.Shared.
         string longComment = new('S', 3000);
         string xml = $"<?xml version=\"1.0\"?><!--{longComment}--><root>secret-phi-dtd-text</root>";
+        var pool = new CanaryCharArrayPool();
         using var capturing = new CapturingTextReader(xml);
-        var options = new DtdInfosetOptions { AllowInternalSubset = false };
 
-        using (CoreXmlReader reader = DtdInfosetReader.CreateReader(capturing, options))
+        PrologRewriter.RewriteResult<TextReader> rewritten = PrologRewriter.Rewrite(
+            capturing,
+            allowInternalSubset: false,
+            hasNamedEntities: false,
+            wrapCustomExternalDoctype: false,
+            maxCharactersInDocument: 100_000,
+            charPool: pool);
+
+        try
         {
+            rewritten.OwnsInput.ShouldBeTrue();
+            using CoreXmlReader reader = new XmlSerializerOptions { AllowDtd = false }.CreateReader(rewritten.Input);
             reader.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
             reader.LocalName.ShouldBe("root");
             reader.ReadElementContentAsString().ShouldBe("secret-phi-dtd-text");
         }
+        finally
+        {
+            if (rewritten.OwnsInput)
+                rewritten.Input.Dispose();
+        }
 
         capturing.WasDisposed.ShouldBeFalse();
         capturing.CapturedBuffers.Count.ShouldBeGreaterThanOrEqualTo(2);
-        foreach (char[] buf in capturing.CapturedBuffers)
-        {
-            buf.AsSpan().IndexOfAnyExcept('\0').ShouldBe(-1);
-        }
+        pool.TotalRents.ShouldBeGreaterThanOrEqualTo(2);
+        pool.AssertAllReturnedAndZeroed(requireZeroedOnEntry: true);
     }
 
     private sealed class CapturingTextReader(string data) : TextReader

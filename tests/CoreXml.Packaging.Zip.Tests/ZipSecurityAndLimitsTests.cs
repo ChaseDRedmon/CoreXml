@@ -111,6 +111,7 @@ public sealed class ZipSecurityAndLimitsTests
         {
             writer.AddEntry("one.txt", payload, CompressionLevel.NoCompression);
             writer.AddEntry("two.txt", payload, CompressionLevel.NoCompression);
+            writer.Finish();
         }
 
         ms.Position = 0;
@@ -143,6 +144,7 @@ public sealed class ZipSecurityAndLimitsTests
         using (XmlZipPackageWriter writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
         {
             writer.AddEntry("catalog.xml", "<catalog/>"u8);
+            writer.Finish();
         }
 
         ms.Position = 0;
@@ -162,6 +164,7 @@ public sealed class ZipSecurityAndLimitsTests
             writer.WriteStoredFirstEntry("application/epub+zip");
             writer.AddEntry("a.xml", "<root>one</root>"u8, CompressionLevel.Fastest);
             writer.AddEntry("b.xml", "<root>two</root>"u8, CompressionLevel.NoCompression);
+            writer.Finish();
         }
 
         backing.Position = 0;
@@ -179,12 +182,16 @@ public sealed class ZipSecurityAndLimitsTests
         using (XmlZipPackageWriter writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
         {
             writer.WriteStoredFirstEntry("application/epub+zip");
-            using XmlZipXmlPartWriter xml = writer.OpenXmlWriter("content.xml");
-            xml.XmlDeclaration();
-            xml.StartElement("book");
-            xml.Attribute("lang", "en");
-            xml.Text("Hello ZIP");
-            xml.EndElement();
+            using (XmlZipXmlPartWriter xml = writer.OpenXmlWriter("content.xml"))
+            {
+                xml.XmlDeclaration();
+                xml.StartElement("book");
+                xml.Attribute("lang", "en");
+                xml.Text("Hello ZIP");
+                xml.EndElement();
+                xml.Complete();
+            }
+            writer.Finish();
         }
 
         ms.Position = 0;
@@ -251,6 +258,7 @@ public sealed class ZipSecurityAndLimitsTests
         using (XmlZipPackageWriter writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
         {
             writer.AddEntry("part.xml", "<ns:root xmlns:ns='urn:test' attr='val'>text</ns:root>"u8);
+            writer.Finish();
         }
 
         ms.Position = 0;

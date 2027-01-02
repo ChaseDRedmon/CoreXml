@@ -149,22 +149,21 @@ public static partial class XmlSerializer
                 if (_outBuf is not null && _outBuf.Length >= required) return;
                 int newSize = _outBuf is null ? Math.Max(InitialCapacity, required) : Math.Max(_outBuf.Length * 2, required);
                 byte[] next = ArrayPool<byte>.Shared.Rent(newSize);
-                if (_outBuf is not null)
-                {
-                    if (_outLen > 0) _outBuf.AsSpan(0, _outLen).CopyTo(next);
-                    ZeroingArrayPool.Return(_outBuf);
-                }
+                byte[]? old = _outBuf;
+                if (old is not null && _outLen > 0)
+                    old.AsSpan(0, _outLen).CopyTo(next);
                 _outBuf = next;
+                if (old is not null)
+                    ZeroingArrayPool.Return(old);
             }
 
             public void Dispose()
             {
-                if (_outBuf is not null)
-                {
-                    ZeroingArrayPool.Return(_outBuf);
-                    _outBuf = null;
-                }
+                byte[]? outBuf = _outBuf;
+                _outBuf = null;
                 _outLen = 0;
+                if (outBuf is not null)
+                    ZeroingArrayPool.Return(outBuf);
             }
         }
 

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using CoreXml.Catalogs;
 using CoreXml.Dom;
@@ -134,31 +135,45 @@ public static class DtdInfosetReader
         bool needsPrologScan = !options.AllowInternalSubset || hasNamedEntities;
         bool wrapCustomExternal = ShouldWrapCustomExternalResolver(hasNamedEntities, options.ExternalDtdResolver);
 
-        byte[] sourceBytes;
+        byte[]? rented = null;
+        ReadOnlyMemory<byte> sourceMemory;
         bool isStandaloneYes = false;
         ExternalDoctypeInfo? wrappedDoctype = null;
 
-        if (needsPrologScan)
+        try
         {
-            PrologRewriter.RewriteResult<byte[]> rewrite = PrologRewriter.RewriteBytes(
-                utf8Xml,
-                options.AllowInternalSubset,
-                hasNamedEntities,
-                wrapCustomExternal,
-                options.MaxCharactersInDocument);
-            sourceBytes = rewrite.Input;
-            isStandaloneYes = rewrite.IsStandaloneYes;
-            wrappedDoctype = rewrite.WrappedExternalDoctype;
-        }
-        else
-        {
-            sourceBytes = utf8Xml.ToArray();
-        }
+            if (needsPrologScan)
+            {
+                PrologRewriter.RewriteResult<byte[]> rewrite = PrologRewriter.RewriteBytes(
+                    utf8Xml,
+                    options.AllowInternalSubset,
+                    hasNamedEntities,
+                    wrapCustomExternal,
+                    options.MaxCharactersInDocument);
+                sourceMemory = rewrite.Input;
+                isStandaloneYes = rewrite.IsStandaloneYes;
+                wrappedDoctype = rewrite.WrappedExternalDoctype;
+            }
+            else if (utf8Xml.IsEmpty)
+            {
+                sourceMemory = ReadOnlyMemory<byte>.Empty;
+            }
+            else
+            {
+                rented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
+                utf8Xml.CopyTo(rented);
+                sourceMemory = rented.AsMemory(0, utf8Xml.Length);
+            }
 
-        using var ms = new MemoryStream(sourceBytes, writable: false);
-        XmlSerializerOptions serializerOptions = BuildSerializerOptions(options, isStandaloneYes, wrappedDoctype);
-        using CoreXmlReader reader = serializerOptions.CreateReader(ms);
-        return Materialize(reader, options);
+            XmlSerializerOptions serializerOptions = BuildSerializerOptions(options, isStandaloneYes, wrappedDoctype);
+            using CoreXmlReader reader = serializerOptions.CreateReader(sourceMemory);
+            return Materialize(reader, options);
+        }
+        finally
+        {
+            if (rented is not null)
+                XmlZeroingArrayPool.Return(rented);
+        }
     }
 
     /// <summary>
@@ -760,15 +775,30 @@ public static class DtdInfosetReader
             return result;
         }
 
+        private bool _disposed;
+
         public override void Close() => inner.Close();
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
+            if (disposing && !_disposed)
             {
-                inner.Dispose();
-                ownsStream?.Dispose();
-                ownsTextReader?.Dispose();
+                _disposed = true;
+                try
+                {
+                    inner.Dispose();
+                }
+                finally
+                {
+                    try
+                    {
+                        ownsStream?.Dispose();
+                    }
+                    finally
+                    {
+                        ownsTextReader?.Dispose();
+                    }
+                }
             }
 
             base.Dispose(disposing);

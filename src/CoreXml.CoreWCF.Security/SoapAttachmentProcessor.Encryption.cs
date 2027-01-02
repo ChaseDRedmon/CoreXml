@@ -2,7 +2,6 @@ using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Cryptography;
-using CoreXml.Internal;
 
 namespace CoreXml.CoreWCF.Security;
 
@@ -16,9 +15,9 @@ public static partial class SoapAttachmentProcessor
         {
             return StrictUtf8.GetString(utf8);
         }
-        catch (DecoderFallbackException ex)
+        catch (DecoderFallbackException)
         {
-            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", ex);
+            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
         }
     }
 
@@ -34,9 +33,10 @@ public static partial class SoapAttachmentProcessor
         CancellationToken cancellationToken)
     {
         byte[]? rentedPlaintext = null;
+        byte[]? headerPrefix = null;
         try
         {
-            byte[] headerPrefix = profile.Model == SoapAttachmentSecurityModel.SwaComplete
+            headerPrefix = profile.Model == SoapAttachmentSecurityModel.SwaComplete
                 ? BuildCanonicalProtectedHeadersUtf8(plain.Headers, profile.ProtectedMimeHeaders)
                 : [];
 
@@ -106,12 +106,25 @@ public static partial class SoapAttachmentProcessor
                 cancellationToken,
                 extraPartOverheadBytes: cipherOverhead).ConfigureAwait(false);
 
-            return (stagedCipher, encrypted.ToEncryptedDataXmlUtf8Bytes());
+            bool cipherTransferred = false;
+            try
+            {
+                byte[] encDataUtf8 = encrypted.ToEncryptedDataXmlUtf8Bytes();
+                cipherTransferred = true;
+                return (stagedCipher, encDataUtf8);
+            }
+            finally
+            {
+                if (!cipherTransferred)
+                    stagedCipher.Dispose();
+            }
         }
         finally
         {
+            if (headerPrefix is { Length: > 0 })
+                CryptographicOperations.ZeroMemory(headerPrefix);
             if (rentedPlaintext is not null)
-                ZeroingArrayPool.Return(rentedPlaintext);
+                XmlZeroingArrayPool.Return(rentedPlaintext);
         }
     }
 
@@ -162,17 +175,26 @@ public static partial class SoapAttachmentProcessor
                 Limits = CreateAttachmentCryptoLimits(limits),
             };
 
-            using DetachedDecryptedBinaryResult decrypted = keyMaterialResolver is not null
-                ? XmlEncryption.DecryptDetachedBinary(
-                    cipherSpan,
-                    descriptor.CryptoDescriptor,
-                    keyMaterialResolver,
-                    decOptions)
-                : XmlEncryption.DecryptDetachedBinary(
-                    cipherSpan,
-                    descriptor.CryptoDescriptor,
-                    keyResolver!,
-                    decOptions);
+            DetachedDecryptedBinaryResult decrypted;
+            try
+            {
+                decrypted = keyMaterialResolver is not null
+                    ? XmlEncryption.DecryptDetachedBinary(
+                        cipherSpan,
+                        descriptor.CryptoDescriptor,
+                        keyMaterialResolver,
+                        decOptions)
+                    : XmlEncryption.DecryptDetachedBinary(
+                        cipherSpan,
+                        descriptor.CryptoDescriptor,
+                        keyResolver!,
+                        decOptions);
+            }
+            catch (XmlSecurityException ex) when (string.Equals(ex.FailureCode, "CXML_SEC_DECRYPTION_FAILED", StringComparison.Ordinal) && ex.InnerException is not null)
+            {
+                throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
+            }
+            using DetachedDecryptedBinaryResult ownedDecrypted = decrypted;
 
             ReadOnlySpan<byte> plainSpan = decrypted.Plaintext.Span;
             if (profile.Model == SoapAttachmentSecurityModel.SwaComplete)
@@ -198,7 +220,7 @@ public static partial class SoapAttachmentProcessor
                         if (line.IsEmpty)
                             continue;
                         if (++headerCount > limits.MaxHeadersPerPart)
-                            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_ATT_LIMIT_HEADERS");
+                            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
 
                         int colon = line.IndexOf((byte)':');
                         if (colon <= 0)
@@ -242,7 +264,7 @@ public static partial class SoapAttachmentProcessor
         finally
         {
             if (rentedCipher is not null)
-                ZeroingArrayPool.Return(rentedCipher);
+                XmlZeroingArrayPool.Return(rentedCipher);
         }
     }
 
@@ -291,7 +313,7 @@ public static partial class SoapAttachmentProcessor
         XmlSecurityLimits limits,
         CancellationToken cancellationToken)
     {
-        SoapHeaderSummary summary = InspectSoapForAttachmentVerify(soapWithSecurity, soapProfile, limits, cancellationToken);
+        SoapHeaderSummary summary = InspectSoapForAttachmentVerify(soapWithSecurity, soapProfile, limits, enforceMustUnderstand: false, cancellationToken);
         byte[] savedSec = soapWithSecurity[summary.SecurityStart..summary.SecurityEnd].ToArray();
         byte[] withoutSec = WsSecurityXmlHelpers.RemoveByteRange(soapWithSecurity, summary.SecurityStart, summary.SecurityEnd);
         byte[]? encryptedWithoutSec = null;
@@ -323,7 +345,7 @@ public static partial class SoapAttachmentProcessor
         XmlSecurityLimits limits,
         CancellationToken cancellationToken)
     {
-        SoapHeaderSummary summary = InspectSoapForAttachmentVerify(soapWithEncryptedBody, soapProfile, limits, cancellationToken);
+        SoapHeaderSummary summary = InspectSoapForAttachmentVerify(soapWithEncryptedBody, soapProfile, limits, enforceMustUnderstand: true, cancellationToken);
         if (summary.TotalEncryptedDataCount == 0)
             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_WSSEC_ENCRYPTION_REQUIRED");
         if (summary.TotalEncryptedDataCount != 1 ||
@@ -338,6 +360,8 @@ public static partial class SoapAttachmentProcessor
         byte[] savedSec = soapWithEncryptedBody[summary.SecurityStart..summary.SecurityEnd].ToArray();
         byte[] withoutSec = WsSecurityXmlHelpers.RemoveByteRange(soapWithEncryptedBody, summary.SecurityStart, summary.SecurityEnd);
         byte[]? decryptedWithoutSec = null;
+        byte[]? restored = null;
+        bool restoredTransferred = false;
         try
         {
             using DecryptedXmlResult decBody = keyMaterialResolver is not null
@@ -354,19 +378,18 @@ public static partial class SoapAttachmentProcessor
                     new XmlDecryptionOptions { Profile = soapProfile.EncryptionProfile, Limits = limits },
                     cancellationToken);
             decryptedWithoutSec = decBody.ToReconstructedDocumentUtf8Bytes();
-            byte[] restored = WsSecurityXmlHelpers.InsertBytesAt(decryptedWithoutSec, summary.SecurityStart, savedSec);
+            restored = WsSecurityXmlHelpers.InsertBytesAt(decryptedWithoutSec, summary.SecurityStart, savedSec);
 
             // Confirm zero residual encryption after body decryption.
-            SoapHeaderSummary postSummary = InspectSoapForAttachmentVerify(restored, soapProfile, limits, cancellationToken);
+            SoapHeaderSummary postSummary = InspectSoapForAttachmentVerify(restored, soapProfile, limits, enforceMustUnderstand: true, cancellationToken);
             if (postSummary.TotalEncryptedDataCount > 0 || postSummary.TotalEncryptedKeyCount > 0)
-            {
-                CryptographicOperations.ZeroMemory(restored);
                 throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_WSSEC_RESIDUAL_ENCRYPTION");
-            }
+            restoredTransferred = true;
             return restored;
         }
         finally
         {
+            if (!restoredTransferred && restored is not null) CryptographicOperations.ZeroMemory(restored);
             CryptographicOperations.ZeroMemory(savedSec);
             CryptographicOperations.ZeroMemory(withoutSec);
             if (decryptedWithoutSec is not null) CryptographicOperations.ZeroMemory(decryptedWithoutSec);

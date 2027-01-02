@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using CoreXml.Serialization;
 using Microsoft.AspNetCore.Http;
@@ -94,41 +95,83 @@ public sealed class CoreXmlOutputFormatter : TextOutputFormatter
         }
 
         HttpContext httpContext = context.HttpContext;
-        Type objectType = context.ObjectType ?? context.Object.GetType();
-        if (!CoreXmlValidation.IsValidRootType(objectType))
+        using Activity? activity = CoreXmlAspNetCoreTelemetry.StartWrite();
+        long startTimestamp = CoreXmlAspNetCoreTelemetry.GetStartTimestamp(activity);
+        try
         {
-            throw new NotSupportedException($"'{objectType}' cannot be used as an XML metadata root.");
-        }
+            Type objectType = context.ObjectType ?? context.Object.GetType();
+            if (!CoreXmlValidation.IsValidRootType(objectType))
+            {
+                throw new NotSupportedException($"'{objectType}' cannot be used as an XML metadata root.");
+            }
 
-        bool problem = ProblemXml.CanWrite(context);
-        CancellationToken token = httpContext.RequestAborted;
-        if (selectedEncoding.CodePage == Encoding.UTF8.CodePage)
-        {
-            if (problem)
-                await ProblemXml.WriteAsync(httpContext.Response.Body, context.Object, _options, token).ConfigureAwait(ConfigureAwaitOptions.None);
-            else
-                await SerializeToPipeUnconditionalAsync(
-                    httpContext.Response.BodyWriter, context.Object, objectType, token).ConfigureAwait(ConfigureAwaitOptions.None);
-            return;
-        }
+            bool problem = ProblemXml.CanWrite(context);
+            CancellationToken token = httpContext.RequestAborted;
+            if (selectedEncoding.CodePage == Encoding.UTF8.CodePage)
+            {
+                try
+                {
+                    if (problem)
+                        await ProblemXml.WriteAsync(httpContext.Response.Body, context.Object, _options, token).ConfigureAwait(ConfigureAwaitOptions.None);
+                    else
+                        await SerializeToPipeUnconditionalAsync(
+                            httpContext.Response.BodyWriter, context.Object, objectType, token).ConfigureAwait(ConfigureAwaitOptions.None);
+                }
+                catch
+                {
+                    if (httpContext.Response.HasStarted)
+                        httpContext.Abort();
+                    throw;
+                }
+                CoreXmlAspNetCoreTelemetry.Record(activity, startTimestamp, "write", "success");
+                return;
+            }
 
-        bool utf16 = selectedEncoding.CodePage is 1200 or 1201;
-        bool explicitEndian = selectedEncoding is XmlFormatterEncoding ||
-            XmlFormatterEncoding.IsExplicit(context.ContentType.Value ?? httpContext.Response.ContentType);
-        Encoding target = selectedEncoding.CodePage switch
+            bool utf16 = selectedEncoding.CodePage is 1200 or 1201;
+            bool explicitEndian = selectedEncoding is XmlFormatterEncoding ||
+                XmlFormatterEncoding.IsExplicit(context.ContentType.Value ?? httpContext.Response.ContentType);
+            Encoding target = selectedEncoding.CodePage switch
+            {
+                1200 => XmlFormatterEncoding.Generic,
+                1201 => XmlFormatterEncoding.GenericBig,
+                _ => selectedEncoding
+            };
+            using var staged = new StagingResponseStream(httpContext.Response.Body);
+            try
+            {
+                using var output = XmlEncoding.CreateTranscodingWriteStream(staged, target, emitPreamble: utf16 && !explicitEndian,
+                    synchronous: false, token);
+                if (problem)
+                    await ProblemXml.WriteAsync(output, context.Object, _options, token).ConfigureAwait(ConfigureAwaitOptions.None);
+                else
+                    await SerializeToStreamUnconditionalAsync(output, context.Object, objectType, token).ConfigureAwait(ConfigureAwaitOptions.None);
+                await output.FinishAsync(token).ConfigureAwait(false);
+                await staged.CommitFinalAsync(token).ConfigureAwait(false);
+                await httpContext.Response.Body.FlushAsync(token).ConfigureAwait(ConfigureAwaitOptions.None);
+            }
+            catch
+            {
+                if (staged.HasCommitted || httpContext.Response.HasStarted)
+                    httpContext.Abort();
+                throw;
+            }
+            CoreXmlAspNetCoreTelemetry.Record(activity, startTimestamp, "write", "success");
+        }
+        catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
         {
-            1200 => XmlFormatterEncoding.Generic,
-            1201 => XmlFormatterEncoding.GenericBig,
-            _ => selectedEncoding
-        };
-        using var output = XmlEncoding.CreateTranscodingWriteStream(httpContext.Response.Body, target, emitPreamble: utf16 && !explicitEndian,
-            synchronous: false, token);
-        if (problem)
-            await ProblemXml.WriteAsync(output, context.Object, _options, token).ConfigureAwait(ConfigureAwaitOptions.None);
-        else
-            await SerializeToStreamUnconditionalAsync(output, context.Object, objectType, token).ConfigureAwait(ConfigureAwaitOptions.None);
-        await output.FinishAsync(token).ConfigureAwait(false);
-        await httpContext.Response.Body.FlushAsync(token).ConfigureAwait(ConfigureAwaitOptions.None);
+            CoreXmlAspNetCoreTelemetry.Record(activity, startTimestamp, "write", "canceled");
+            throw;
+        }
+        catch (Exception ex)
+        {
+            CoreXmlAspNetCoreTelemetry.Record(
+                activity,
+                startTimestamp,
+                "write",
+                "failure",
+                CoreXmlAspNetCoreTelemetry.FailureKindTag(ex));
+            throw;
+        }
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The formatter constructor is annotated with RequiresUnreferencedCode.")]
@@ -161,5 +204,188 @@ public sealed class CoreXmlOutputFormatter : TextOutputFormatter
         }
 
         return XmlSerializer.SerializeAsync(stream, value, objectType, _options, cancellationToken);
+    }
+
+    /// <summary>
+    /// Stages initial non-UTF-8 response output (including BOM) in a zeroing pooled buffer up to
+    /// 64 KiB before touching <see cref="HttpResponse.Body"/>, then transitions to direct async
+    /// streaming once the threshold is exceeded.
+    /// </summary>
+    private sealed class StagingResponseStream : Stream
+    {
+        private const int StagingThresholdBytes = 64 * 1024;
+        private const int InitialCapacity = 4096;
+
+        [SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Caller-owned HTTP response body stream is never disposed by StagingResponseStream.")]
+        private readonly Stream _destination;
+        private XmlPooledBufferWriter? _stage;
+        private bool _disposed;
+
+        internal StagingResponseStream(Stream destination)
+        {
+            _destination = destination;
+            _stage = new XmlPooledBufferWriter(InitialCapacity, zeroBuffersOnDispose: true);
+        }
+
+        internal bool HasCommitted { get; private set; }
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => !_disposed;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush()
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (HasCommitted)
+                _destination.Flush();
+        }
+
+        public override Task FlushAsync(CancellationToken cancellationToken)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return HasCommitted
+                ? _destination.FlushAsync(cancellationToken)
+                : cancellationToken.IsCancellationRequested
+                    ? Task.FromCanceled(cancellationToken)
+                    : Task.CompletedTask;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            ValidateBufferArguments(buffer, offset, count);
+            Write(buffer.AsSpan(offset, count));
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (buffer.IsEmpty)
+                return;
+
+            if (!HasCommitted && _stage is { } stage)
+            {
+                if ((long)stage.WrittenCount + buffer.Length <= StagingThresholdBytes)
+                {
+                    buffer.CopyTo(stage.GetSpan(buffer.Length));
+                    stage.Advance(buffer.Length);
+                    return;
+                }
+
+                HasCommitted = true;
+                _stage = null;
+                try
+                {
+                    if (stage.WrittenCount > 0)
+                        _destination.Write(stage.WrittenSpan);
+                }
+                finally
+                {
+                    stage.Dispose();
+                }
+            }
+
+            _destination.Write(buffer);
+        }
+
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            ValidateBufferArguments(buffer, offset, count);
+            return WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (cancellationToken.IsCancellationRequested)
+                return ValueTask.FromCanceled(cancellationToken);
+            if (buffer.IsEmpty)
+                return ValueTask.CompletedTask;
+
+            if (!HasCommitted && _stage is { } stage)
+            {
+                if ((long)stage.WrittenCount + buffer.Length <= StagingThresholdBytes)
+                {
+                    buffer.Span.CopyTo(stage.GetSpan(buffer.Length));
+                    stage.Advance(buffer.Length);
+                    return ValueTask.CompletedTask;
+                }
+
+                return SpillAndWriteAsync(stage, buffer, cancellationToken);
+            }
+
+            return _destination.WriteAsync(buffer, cancellationToken);
+        }
+
+        private async ValueTask SpillAndWriteAsync(XmlPooledBufferWriter stage, ReadOnlyMemory<byte> next, CancellationToken cancellationToken)
+        {
+            _stage = null;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                HasCommitted = true;
+                if (stage.WrittenCount > 0)
+                    await stage.WriteToAsync(_destination, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                stage.Dispose();
+            }
+
+            await _destination.WriteAsync(next, cancellationToken).ConfigureAwait(false);
+        }
+
+        internal async ValueTask CommitFinalAsync(CancellationToken cancellationToken)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (HasCommitted || _stage is not { } stage)
+                return;
+
+            _stage = null;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (stage.WrittenCount > 0)
+                {
+                    HasCommitted = true;
+                    await stage.WriteToAsync(_destination, cancellationToken).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                stage.Dispose();
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && !_disposed)
+            {
+                _disposed = true;
+                _stage?.Dispose();
+                _stage = null;
+            }
+            base.Dispose(disposing);
+        }
+
+        public override ValueTask DisposeAsync()
+        {
+            if (!_disposed)
+            {
+                _disposed = true;
+                _stage?.Dispose();
+                _stage = null;
+            }
+            return base.DisposeAsync();
+        }
     }
 }

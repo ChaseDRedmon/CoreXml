@@ -87,16 +87,23 @@ public sealed class P29CorePerfTests
         return min;
     }
 
-    private static async Task<long> MeasureAllocationsAsync(Func<Task> action)
+    private static async Task<long> MeasureAllocationsAsync(Func<Task> action, int warmup = 8)
     {
-        for (int i = 0; i < 4; i++)
+        int rounds = Math.Max(warmup, 8);
+        for (int i = 0; i < rounds; i++)
             await action().ConfigureAwait(false);
         long min = long.MaxValue;
-        for (int sample = 0; sample < 3; sample++)
+        for (int sample = 0; sample < 10; sample++)
         {
-            long before = GC.GetTotalAllocatedBytes(precise: true);
-            await action().ConfigureAwait(false);
-            long delta = GC.GetTotalAllocatedBytes(precise: true) - before;
+            int startThread = Environment.CurrentManagedThreadId;
+            long beforeThread = GC.GetAllocatedBytesForCurrentThread();
+            long beforeTotal = GC.GetTotalAllocatedBytes(precise: true);
+            Task task = action();
+            bool completedSync = task.IsCompleted;
+            await task.ConfigureAwait(false);
+            long delta = completedSync && Environment.CurrentManagedThreadId == startThread
+                ? GC.GetAllocatedBytesForCurrentThread() - beforeThread
+                : GC.GetTotalAllocatedBytes(precise: true) - beforeTotal;
             if (delta < min) min = delta;
         }
         return min;

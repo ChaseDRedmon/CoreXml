@@ -246,6 +246,143 @@ public sealed class FirelyFhirXmlParityTests
         fromXml.IsExactly(org).ShouldBeTrue();
     }
 
+    [Test]
+    public void FormatDateTimeOffsetUtf8_MatchesInvariantToStringAcrossOffsetsAndFractionalDigits()
+    {
+        DateTimeOffset[] samples =
+        [
+            new DateTimeOffset(2025, 1, 15, 8, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2025, 12, 31, 23, 59, 59, TimeSpan.Zero).AddTicks(1_234_567),
+            new DateTimeOffset(2025, 6, 15, 10, 30, 0, TimeSpan.FromHours(5) + TimeSpan.FromMinutes(30)).AddTicks(1_250_000),
+            new DateTimeOffset(1974, 12, 25, 14, 35, 45, TimeSpan.FromHours(-5)).AddTicks(500_000),
+            new DateTimeOffset(2025, 8, 20, 6, 45, 12, new TimeSpan(-3, -30, 0)).AddTicks(750_000),
+            new DateTimeOffset(1, 1, 1, 0, 0, 0, TimeSpan.Zero).AddTicks(1),
+            new DateTimeOffset(9999, 12, 31, 23, 59, 59, TimeSpan.Zero).AddTicks(9_000_000),
+        ];
+
+        byte[] buf = new byte[64];
+        foreach (DateTimeOffset dto in samples)
+        {
+            foreach (bool useZ in new[] { true, false })
+            {
+                int written = CoreXmlFirelyXmlEngine.FormatDateTimeOffsetUtf8(dto, useZ, buf);
+                string actual = Encoding.UTF8.GetString(buf, 0, written);
+                string expected = useZ && dto.Offset == TimeSpan.Zero
+                    ? dto.ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", System.Globalization.CultureInfo.InvariantCulture)
+                    : dto.ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFFzzz", System.Globalization.CultureInfo.InvariantCulture);
+                actual.ShouldBe(expected, $"Mismatch for dto={dto:O}, useZ={useZ}");
+            }
+        }
+    }
+
+    [Test]
+    public void DirectUtf8FastPath_PrimitivesBase64AndLargeValues_ParityWithFirely()
+    {
+        // Decimal edge cases: negative, scientific notation, escaped entity, rejected leading '+' and whitespace.
+        {
+            string xml = $"<Observation xmlns=\"{FhirR4Ns.Fhir}\"><status value=\"final\"/><code><text value=\"d\"/></code><valueQuantity><value value=\"-12.3400\"/></valueQuantity></Observation>";
+            Observation obs = CoreXmlFirelyXmlEngine.Deserialize<Observation>(Encoding.UTF8.GetBytes(xml));
+            ((Quantity)obs.Value!).Value!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture).ShouldBe("-12.3400");
+            obs.IsExactly(s_firelyXmlDeser.Deserialize<Observation>(xml)).ShouldBeTrue();
+        }
+        {
+            string xml = $"<Observation xmlns=\"{FhirR4Ns.Fhir}\"><status value=\"final\"/><code><text value=\"d\"/></code><valueQuantity><value value=\"1.5e2\"/></valueQuantity></Observation>";
+            Observation obs = CoreXmlFirelyXmlEngine.Deserialize<Observation>(Encoding.UTF8.GetBytes(xml));
+            ((Quantity)obs.Value!).Value.ShouldBe(150m);
+        }
+        {
+            string xml = $"<Observation xmlns=\"{FhirR4Ns.Fhir}\"><status value=\"final\"/><code><text value=\"d\"/></code><valueQuantity><value value=\"1&#x2E;50\"/></valueQuantity></Observation>";
+            Observation obs = CoreXmlFirelyXmlEngine.Deserialize<Observation>(Encoding.UTF8.GetBytes(xml));
+            ((Quantity)obs.Value!).Value!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture).ShouldBe("1.50");
+        }
+        foreach (string badDec in new[] { "+1.5", " 1.5", "1.5 ", "NaN" })
+        {
+            string xml = $"<Observation xmlns=\"{FhirR4Ns.Fhir}\"><status value=\"final\"/><code><text value=\"d\"/></code><valueQuantity><value value=\"{badDec}\"/></valueQuantity></Observation>";
+            Should.Throw<FormatException>(() => CoreXmlFirelyXmlEngine.Deserialize<Observation>(Encoding.UTF8.GetBytes(xml)));
+        }
+
+        // Escaped boolean (falls back to string decode path and still succeeds).
+        {
+            string xml = $"<Patient xmlns=\"{FhirR4Ns.Fhir}\"><active value=\"&#x74;rue\"/></Patient>";
+            Patient p = CoreXmlFirelyXmlEngine.Deserialize<Patient>(Encoding.UTF8.GetBytes(xml));
+            p.Active.ShouldBe(true);
+        }
+
+        // Integer, UnsignedInt (Bundle.total), and PositiveInt (Patient.multipleBirth / Observation.valueInteger / Attachment.size).
+        {
+            string xml = $"<Bundle xmlns=\"{FhirR4Ns.Fhir}\"><type value=\"collection\"/><total value=\"0\"/></Bundle>";
+            Bundle b = CoreXmlFirelyXmlEngine.Deserialize<Bundle>(Encoding.UTF8.GetBytes(xml));
+            b.Total.ShouldBe(0);
+            b.IsExactly(s_firelyXmlDeser.Deserialize<Bundle>(xml)).ShouldBeTrue();
+        }
+        foreach (string badUint in new[] { "-1", "+1", " 1" })
+        {
+            string xml = $"<Bundle xmlns=\"{FhirR4Ns.Fhir}\"><type value=\"collection\"/><total value=\"{badUint}\"/></Bundle>";
+            Should.Throw<FormatException>(() => CoreXmlFirelyXmlEngine.Deserialize<Bundle>(Encoding.UTF8.GetBytes(xml)));
+        }
+        {
+            string xml = $"<Patient xmlns=\"{FhirR4Ns.Fhir}\"><telecom><rank value=\"2\"/></telecom></Patient>";
+            Patient p = CoreXmlFirelyXmlEngine.Deserialize<Patient>(Encoding.UTF8.GetBytes(xml));
+            p.Telecom[0].Rank.ShouldBe(2);
+            p.IsExactly(s_firelyXmlDeser.Deserialize<Patient>(xml)).ShouldBeTrue();
+        }
+        foreach (string badPos in new[] { "0", "-1", "+1" })
+        {
+            string xml = $"<Patient xmlns=\"{FhirR4Ns.Fhir}\"><telecom><rank value=\"{badPos}\"/></telecom></Patient>";
+            Should.Throw<FormatException>(() => CoreXmlFirelyXmlEngine.Deserialize<Patient>(Encoding.UTF8.GetBytes(xml)));
+        }
+
+        // Non-canonical resource element casing must fail closed (FHIR XML resource names are case-sensitive).
+        Should.Throw<InvalidDataException>(() =>
+            CoreXmlFirelyXmlEngine.DeserializeResource(Encoding.UTF8.GetBytes($"<patient xmlns=\"{FhirR4Ns.Fhir}\"/>")));
+
+        // Integer edge cases: positive, negative, leading '+', and overflow.
+        foreach ((string raw, int expected) in new[] { ("42", 42), ("-7", -7), ("+15", 15) })
+        {
+            string xml = $"<Observation xmlns=\"{FhirR4Ns.Fhir}\"><status value=\"final\"/><code><text value=\"i\"/></code><valueInteger value=\"{raw}\"/></Observation>";
+            Observation obs = CoreXmlFirelyXmlEngine.Deserialize<Observation>(Encoding.UTF8.GetBytes(xml));
+            ((Integer)obs.Value!).Value.ShouldBe(expected);
+        }
+        {
+            string xml = $"<Observation xmlns=\"{FhirR4Ns.Fhir}\"><status value=\"final\"/><code><text value=\"i\"/></code><valueInteger value=\"999999999999\"/></Observation>";
+            Should.Throw<OverflowException>(() => CoreXmlFirelyXmlEngine.Deserialize<Observation>(Encoding.UTF8.GetBytes(xml)));
+        }
+
+        // Empty Base64Binary round-trip.
+        {
+            var emptyBin = new Binary { Id = "bin-empty", ContentType = "application/octet-stream", Data = [] };
+            byte[] emptyBinBytes = CoreXmlFirelyXmlEngine.SerializeToUtf8Bytes(emptyBin);
+            Encoding.UTF8.GetString(emptyBinBytes).ShouldContain("value=\"\"");
+        }
+
+        // Base64Binary (small + >64 KiB ArrayPool fallback) and large >64 KiB string attribute round-trip.
+        byte[] largeRaw = new byte[70 * 1024];
+        for (int i = 0; i < largeRaw.Length; i++) largeRaw[i] = (byte)(i * 31);
+        string largeNote = new string('A', 70 * 1024) + "&amp;tail";
+
+        var binary = new Binary
+        {
+            Id = "bin-large",
+            Meta = new Meta { LastUpdated = new DateTimeOffset(2025, 3, 10, 14, 22, 33, TimeSpan.FromHours(-4)).AddTicks(450_000) },
+            ContentType = "application/octet-stream",
+            Data = largeRaw,
+        };
+        byte[] binBytes = CoreXmlFirelyXmlEngine.SerializeToUtf8Bytes(binary);
+        Binary binBack = CoreXmlFirelyXmlEngine.Deserialize<Binary>(binBytes);
+        binBack.IsExactly(binary).ShouldBeTrue();
+        s_firelyXmlDeser.Deserialize<Binary>(Encoding.UTF8.GetString(binBytes)).IsExactly(binary).ShouldBeTrue();
+
+        var patLarge = new Patient
+        {
+            Id = "pat-large-attr",
+            Name = [new HumanName { Family = largeNote }],
+        };
+        byte[] patLargeBytes = CoreXmlFirelyXmlEngine.SerializeToUtf8Bytes(patLarge);
+        Patient patLargeBack = CoreXmlFirelyXmlEngine.Deserialize<Patient>(patLargeBytes);
+        patLargeBack.IsExactly(patLarge).ShouldBeTrue();
+        s_firelyXmlDeser.Deserialize<Patient>(Encoding.UTF8.GetString(patLargeBytes)).IsExactly(patLarge).ShouldBeTrue();
+    }
+
     private static Patient CreatePatient()
     {
         var p = new Patient
@@ -437,4 +574,37 @@ public sealed class FirelyFhirXmlParityTests
             },
         ],
     };
+
+    [Test]
+    public void TypedCoreXmlModels_HitTier1FastWriteAndFastRead_OnSourceGenContext()
+    {
+        FhirR4Bundle bundle = CreateTypedBundle();
+        FhirR4Patient patient = bundle.Entry![0].Resource!.Patient!;
+        patient.Text ??= new FhirR4Narrative
+        {
+            Status = new FhirR4String { Value = "generated" },
+            Div = XmlElementNode.Parse("<div xmlns=\"http://www.w3.org/1999/xhtml\"><p><b>Tier-1</b> narrative</p></div>"u8),
+        };
+        FhirR4Observation observation = bundle.Entry[1].Resource!.Observation!;
+
+        CoreXmlFhirR4Context ctx = CoreXmlFhirR4Context.Default;
+
+        ctx.TrySerialize(typeof(FhirR4Patient), patient, out byte[]? patBytes).ShouldBeTrue();
+        ctx.TryDeserialize(typeof(FhirR4Patient), patBytes, out object? patObj).ShouldBeTrue();
+        ((FhirR4Patient)patObj!).Text!.Div!.ToXmlString().ShouldContain("<div xmlns=\"http://www.w3.org/1999/xhtml\">", Case.Sensitive);
+
+        ctx.TrySerialize(typeof(FhirR4Observation), observation, out byte[]? obsBytes).ShouldBeTrue();
+        ctx.TryDeserialize(typeof(FhirR4Observation), obsBytes, out object? obsObj).ShouldBeTrue();
+        ((FhirR4Observation)obsObj!).ValueQuantity!.Value!.Value.ShouldBe(120.50m);
+
+        ctx.TrySerialize(typeof(FhirR4Bundle), bundle, out byte[]? bundleBytes).ShouldBeTrue();
+        ctx.TryDeserialize(typeof(FhirR4Bundle), bundleBytes, out object? bundleObj).ShouldBeTrue();
+        ((FhirR4Bundle)bundleObj!).Entry!.Count.ShouldBe(5);
+
+        using var ms = new MemoryStream(bundleBytes!);
+        using CoreXmlReader cr = ctx.Options.CreateReader(ms);
+        cr.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+        ctx.TryDeserialize(typeof(FhirR4Bundle), cr, out object? coreObj).ShouldBeTrue();
+        ((FhirR4Bundle)coreObj!).Entry!.Count.ShouldBe(5);
+    }
 }

@@ -85,28 +85,49 @@ public sealed partial class XmlElementNode
 
         string? first = null;
         StringBuilder? sb = null;
-        var stack = new Stack<WalkFrame>();
+        var stack = new InlineStack<WalkFrame>();
         stack.Push(new WalkFrame(this, 0));
         while (stack.Count > 0)
         {
-            WalkFrame frame = stack.Pop();
+            ref WalkFrame frame = ref stack.PeekRef();
             XmlElementNode node = frame.Node;
-            if (frame.NextChild >= node.ChildCount) continue;
-            XmlNode child = node.GetChildAt(frame.NextChild);
-            stack.Push(new WalkFrame(node, frame.NextChild + 1));
-            switch (child)
+            int childCount = node.ChildCount;
+            bool descended = false;
+            while (frame.NextChild < childCount)
             {
-                case XmlElementNode childElem:
-                    if (childElem._children is not null)
-                        stack.Push(new WalkFrame(childElem, 0));
-                    break;
-                case XmlTextNode text:
-                    AppendTextPiece(text.Value, ref first, ref sb);
-                    break;
-                case XmlCDataNode cdata:
-                    AppendTextPiece(cdata.Value, ref first, ref sb);
+                XmlNode child = node.GetChildAt(frame.NextChild++);
+                switch (child)
+                {
+                    case XmlElementNode childElem:
+                        switch (childElem._children)
+                        {
+                            case null:
+                            case XmlCommentNode or XmlProcessingInstructionNode:
+                                break;
+                            case XmlTextNode leafText:
+                                AppendTextPiece(leafText.Value, ref first, ref sb);
+                                break;
+                            case XmlCDataNode leafCData:
+                                AppendTextPiece(leafCData.Value, ref first, ref sb);
+                                break;
+                            default:
+                                stack.Push(new WalkFrame(childElem, 0));
+                                descended = true;
+                                break;
+                        }
+                        break;
+                    case XmlTextNode text:
+                        AppendTextPiece(text.Value, ref first, ref sb);
+                        break;
+                    case XmlCDataNode cdata:
+                        AppendTextPiece(cdata.Value, ref first, ref sb);
+                        break;
+                }
+                if (descended)
                     break;
             }
+            if (!descended)
+                stack.Pop();
         }
         return sb is not null ? sb.ToString() : first ?? string.Empty;
     }
@@ -241,6 +262,13 @@ public sealed partial class XmlElementNode
         return false;
     }
 
+    private struct CloneFrame(XmlElementNode source, XmlElementNode target, int nextChild)
+    {
+        internal readonly XmlElementNode Source = source;
+        internal readonly XmlElementNode Target = target;
+        internal int NextChild = nextChild;
+    }
+
     /// <summary>Creates an independent deep copy of this element subtree, including its effective namespace bindings.</summary>
     public XmlElementNode Clone()
     {
@@ -251,33 +279,42 @@ public sealed partial class XmlElementNode
 
         if (_children is null) return cloneRoot;
 
-        var stack = new Stack<(XmlElementNode Source, XmlElementNode Target, int NextChild)>();
-        stack.Push((this, cloneRoot, 0));
+        var stack = new InlineStack<CloneFrame>();
+        stack.Push(new CloneFrame(this, cloneRoot, 0));
         while (stack.Count > 0)
         {
-            (XmlElementNode src, XmlElementNode dst, int next) = stack.Pop();
+            ref CloneFrame frame = ref stack.PeekRef();
+            XmlElementNode src = frame.Source;
+            XmlElementNode dst = frame.Target;
             int count = src.ChildCount;
-            if (next >= count)
+            bool descended = false;
+            while (frame.NextChild < count)
+            {
+                XmlNode child = src.GetChildAt(frame.NextChild++);
+                if (child is XmlElementNode childElem)
+                {
+                    var childClone = new XmlElementNode(childElem._localName, childElem._namespaceUri, childElem._prefix, dst);
+                    if (childElem._declarations is { } decls)
+                        childClone._declarations = [.. decls];
+                    CopyAttributesTo(childElem, childClone);
+                    dst.AddChildUnchecked(childClone);
+                    if (childElem._children is not null)
+                    {
+                        stack.Push(new CloneFrame(childElem, childClone, 0));
+                        descended = true;
+                        break;
+                    }
+                }
+                else
+                {
+                    // Leaf nodes (XmlTextNode, XmlCDataNode, XmlCommentNode, XmlProcessingInstructionNode) are immutable.
+                    dst.AddChildUnchecked(child);
+                }
+            }
+            if (!descended)
             {
                 dst._maxRelativeDepth = src._maxRelativeDepth;
-                continue;
-            }
-            XmlNode child = src.GetChildAt(next);
-            stack.Push((src, dst, next + 1));
-            if (child is XmlElementNode childElem)
-            {
-                var childClone = new XmlElementNode(childElem._localName, childElem._namespaceUri, childElem._prefix, dst);
-                if (childElem._declarations is { } decls)
-                    childClone._declarations = [.. decls];
-                CopyAttributesTo(childElem, childClone);
-                dst.AddChildUnchecked(childClone);
-                if (childElem._children is not null)
-                    stack.Push((childElem, childClone, 0));
-            }
-            else
-            {
-                // Leaf nodes (XmlTextNode, XmlCDataNode, XmlCommentNode, XmlProcessingInstructionNode) are immutable.
-                dst.AddChildUnchecked(child);
+                stack.Pop();
             }
         }
         return cloneRoot;
@@ -690,38 +727,47 @@ public sealed partial class XmlElementNode
         }
 
         int maxDepth = 1;
-        var stack = new Stack<(XmlElementNode Node, int Depth)>();
-        stack.Push((this, 1));
+        var stack = new InlineStack<WalkFrame>();
+        stack.Push(new WalkFrame(this, 0));
         while (stack.Count > 0)
         {
-            (XmlElementNode node, int depth) = stack.Pop();
-            if (depth > maxDepth)
-            {
-                maxDepth = depth;
-                if (maxDepth > limit) return maxDepth;
-            }
+            int currentDepth = stack.Count;
+            ref WalkFrame frame = ref stack.PeekRef();
+            XmlElementNode node = frame.Node;
             int count = node.ChildCount;
-            for (int i = 0; i < count; i++)
+            bool descended = false;
+            while (frame.NextChild < count)
             {
-                if (node.GetChildAt(i) is XmlElementNode childElem)
+                if (node.GetChildAt(frame.NextChild++) is not XmlElementNode childElem)
+                    continue;
+
+                if (childElem._maxRelativeDepth > 0)
                 {
-                    if (childElem._maxRelativeDepth > 0)
+                    int candidate = currentDepth + childElem._maxRelativeDepth;
+                    if (candidate > maxDepth)
                     {
-                        int candidate = depth + childElem._maxRelativeDepth;
-                        if (candidate > maxDepth)
-                        {
-                            maxDepth = candidate;
-                            if (maxDepth > limit) return maxDepth;
-                        }
+                        maxDepth = candidate;
+                        if (maxDepth > limit) return maxDepth;
                     }
-                    else
+                }
+                else
+                {
+                    int nextDepth = currentDepth + 1;
+                    if (nextDepth > maxDepth)
                     {
-                        int nextDepth = depth + 1;
-                        if (nextDepth > limit) return nextDepth;
-                        stack.Push((childElem, nextDepth));
+                        maxDepth = nextDepth;
+                        if (maxDepth > limit) return maxDepth;
+                    }
+                    if (childElem._children is XmlElementNode or List<XmlNode>)
+                    {
+                        stack.Push(new WalkFrame(childElem, 0));
+                        descended = true;
+                        break;
                     }
                 }
             }
+            if (!descended)
+                stack.Pop();
         }
         _maxRelativeDepth = maxDepth;
         return maxDepth;

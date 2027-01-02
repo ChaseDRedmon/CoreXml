@@ -39,7 +39,7 @@ internal static class RelaxNgXmlParser
         catch (XmlProcessingException ex)
         {
             throw new RelaxNgException(
-                $"Invalid RELAX NG XML schema: {ex.Message}",
+                "Invalid RELAX NG XML schema.",
                 RelaxNgErrorCode.XmlSyntaxError,
                 ex.SourceUri ?? baseUri,
                 ex.LineNumber,
@@ -49,7 +49,7 @@ internal static class RelaxNgXmlParser
         catch (Exception ex) when (ex is FormatException or InvalidOperationException or NotSupportedException)
         {
             throw new RelaxNgException(
-                $"Invalid RELAX NG XML schema: {ex.Message}",
+                "Invalid RELAX NG XML schema.",
                 RelaxNgErrorCode.XmlSyntaxError,
                 baseUri,
                 innerException: ex);

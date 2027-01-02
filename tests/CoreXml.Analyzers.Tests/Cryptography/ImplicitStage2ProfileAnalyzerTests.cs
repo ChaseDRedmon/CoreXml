@@ -98,14 +98,27 @@ public sealed class ImplicitStage2ProfileAnalyzerTests
             [
                 new ExpectedDiagnostic("CXML9001", Line: 9, Severity: DiagnosticSeverity.Warning, MessageContains: "Saml2EnvelopedRsaSha256V1"),
                 new ExpectedDiagnostic("CXML9001", Line: 10, Severity: DiagnosticSeverity.Warning, MessageContains: "Saml2EnvelopedRsaSha256V1"),
-                new ExpectedDiagnostic("CXML9001", Line: 11, Severity: DiagnosticSeverity.Warning, MessageContains: "ModernV1"),
                 new ExpectedDiagnostic("CXML9001", Line: 12, Severity: DiagnosticSeverity.Warning, MessageContains: "Soap12SignedBodyAndTimestampV1"),
                 new ExpectedDiagnostic("CXML9001", Line: 13, Severity: DiagnosticSeverity.Warning, MessageContains: "MtomXopBinarySignedV1"),
             ]);
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<XmlCryptoLifecycleAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("CXML9001", Line: 9, Severity: DiagnosticSeverity.Warning, MessageContains: "Saml2EnvelopedRsaSha256V1"),
+                new ExpectedDiagnostic("CXML9001", Line: 10, Severity: DiagnosticSeverity.Warning, MessageContains: "Saml2EnvelopedRsaSha256V1"),
+                new ExpectedDiagnostic("CXML9008", Line: 11, Severity: DiagnosticSeverity.Info, MessageContains: "ModernV1"),
+                new ExpectedDiagnostic("CXML9001", Line: 12, Severity: DiagnosticSeverity.Warning, MessageContains: "Soap12SignedBodyAndTimestampV1"),
+                new ExpectedDiagnostic("CXML9001", Line: 13, Severity: DiagnosticSeverity.Warning, MessageContains: "MtomXopBinarySignedV1"),
+            ],
+            specificDiagnosticOptions: new Dictionary<string, ReportDiagnostic>(StringComparer.Ordinal)
+            {
+                ["CXML9008"] = ReportDiagnostic.Info,
+            });
     }
 
     [Test]
-    public async Task STX9001_OmittedSaml2Profile_CodeFixAddsStrictClassicalInitializer()
+    public async Task STX9001_OmittedSaml2Profile_UsesModernV1_ZeroDefaultWarning_AndReportsCXML9008WhenEnabled()
     {
         string source = """
             using CoreXml.Saml2;
@@ -116,12 +129,35 @@ public sealed class ImplicitStage2ProfileAnalyzerTests
             }
             """ + "\n" + OptionStubs;
 
-        string expected = """
-            using CoreXml.Saml2;
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<XmlCryptoLifecycleAnalyzer>(source, []);
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<XmlCryptoLifecycleAnalyzer>(
+            source,
+            [new ExpectedDiagnostic("CXML9008", Line: 5, Severity: DiagnosticSeverity.Info, MessageContains: "StrictClassicalV1")],
+            specificDiagnosticOptions: new Dictionary<string, ReportDiagnostic>(StringComparer.Ordinal)
+            {
+                ["CXML9008"] = ReportDiagnostic.Info,
+            });
+    }
+
+    [Test]
+    public async Task STX9001_OmittedWsSecurityProfile_CodeFixAddsStrictClassicalInitializer()
+    {
+        string source = """
+            using CoreXml.CoreWCF.Security;
 
             public static class Demo
             {
-                public static Saml2VerificationOptions Create() => new Saml2VerificationOptions { SignatureProfile = Saml2SignatureProfiles.StrictClassicalV1 };
+                public static WsSecuritySoapValidationOptions Create() => new WsSecuritySoapValidationOptions();
+            }
+            """ + "\n" + OptionStubs;
+
+        string expected = """
+            using CoreXml.CoreWCF.Security;
+
+            public static class Demo
+            {
+                public static WsSecuritySoapValidationOptions Create() => new WsSecuritySoapValidationOptions { Profile = WsSecuritySoapProfile.Soap12SignedBodyAndTimestampStrictClassicalV1 };
             }
             """ + "\n" + OptionStubs;
 

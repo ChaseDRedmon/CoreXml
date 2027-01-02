@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using Shouldly;
 using CoreXml.TestSupport;
 
 namespace CoreXml.Schematron.Tests;
@@ -17,9 +18,13 @@ public sealed class High1StrictUtf8Tests
         var resolver = new DictionarySchematronIncludeResolver();
         ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => resolver.Add("inc.sch", "<assert xmlns='http://purl.oclc.org/dsdl/schematron' test='true()'>\uD800</assert>"));
 
-        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => SchematronSchema.Compile(ValidSchematron.Replace("ok", "\uD800", StringComparison.Ordinal)));
+        SchematronException compileEx = ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() => SchematronSchema.Compile(ValidSchematron.Replace("ok", "\uD800", StringComparison.Ordinal)));
+        compileEx.FailureCode.ShouldBe("CXML_SCH_XML_SYNTAX");
+        compileEx.InnerException.ShouldBeOfType<FormatException>();
 
         SchematronSchema schema = SchematronSchema.Compile(ValidSchematron);
-        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => schema.Validate("<r>bad\uDC00</r>"));
+        SchematronException valEx = ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() => schema.Validate("<r>bad\uDC00</r>"));
+        valEx.FailureCode.ShouldBe("CXML_SCH_XML_SYNTAX");
+        valEx.InnerException.ShouldBeOfType<FormatException>();
     }
 }

@@ -28,7 +28,7 @@ internal sealed class FhirJsonInput : JsonSource
         _header = new ByteStore(options.MaxBufferedBytes);
         _entry = new ByteStore(options.MaxBufferedBytes);
         _pending = new ByteStore(options.MaxBufferedBytes);
-        _mapper = new FhirObjectWriter(Output, options);
+        _mapper = new FhirObjectWriter(Output, options, BoundedSink);
         _starts = ArrayPool<int>.Shared.Rent(options.JsonDepth);
     }
 
@@ -51,6 +51,10 @@ internal sealed class FhirJsonInput : JsonSource
             }
             else State = reader.CurrentState;
             return checked((int)reader.BytesConsumed);
+        }
+        catch (Exception ex) when (IsNormalizedInputException(ex))
+        {
+            throw TranslateInputException(ex);
         }
         catch (Exception ex) when (IsWriterValidationException(ex))
         {
@@ -142,20 +146,49 @@ internal sealed class FhirJsonInput : JsonSource
         ReadOnlySpan<byte> pending = _pending.Written;
         while (!pending.IsEmpty)
             _mapper.Entry(FhirTokens.Take(ref pending));
-        _pending.Reset();
+        _pending.Release();
     }
 
     public override void Dispose()
     {
-        _mapper.Dispose();
-        if (_starts.Length != 0)
+        int[] starts = _starts;
+        _starts = [];
+        try
         {
-            ArrayPool<int>.Shared.Return(_starts, clearArray: true);
-            _starts = [];
+            _mapper.Dispose();
         }
-        _header.Dispose();
-        _entry.Dispose();
-        _pending.Dispose();
-        base.Dispose();
+        finally
+        {
+            try
+            {
+                if (starts.Length != 0)
+                    ArrayPool<int>.Shared.Return(starts, clearArray: true);
+            }
+            finally
+            {
+                try
+                {
+                    _header.Dispose();
+                }
+                finally
+                {
+                    try
+                    {
+                        _entry.Dispose();
+                    }
+                    finally
+                    {
+                        try
+                        {
+                            _pending.Dispose();
+                        }
+                        finally
+                        {
+                            base.Dispose();
+                        }
+                    }
+                }
+            }
+        }
     }
 }

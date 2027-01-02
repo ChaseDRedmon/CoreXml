@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using CoreXml.Internal;
 using CoreXml.Nodes;
 using System.Text;
@@ -327,9 +328,16 @@ public sealed class XmlDocument : IDisposable
             {
                 if (total == maxDocumentBytes)
                 {
-                    byte[] probe = new byte[1];
-                    if (await utf8Xml.ReadAsync(probe.AsMemory(), cancellationToken).ConfigureAwait(false) > 0)
-                        ThrowHelper.ThrowDocumentByteLimitExceeded();
+                    byte[] probe = ArrayPool<byte>.Shared.Rent(1);
+                    try
+                    {
+                        if (await utf8Xml.ReadAsync(probe.AsMemory(0, 1), cancellationToken).ConfigureAwait(false) > 0)
+                            ThrowHelper.ThrowDocumentByteLimitExceeded();
+                    }
+                    finally
+                    {
+                        ZeroingArrayPool.Return(probe);
+                    }
                     break;
                 }
                 if (total == rented.Length)
@@ -375,10 +383,15 @@ public sealed class XmlDocument : IDisposable
             {
                 ReadResult result = await utf8Xml.ReadAsync(cancellationToken).ConfigureAwait(false);
                 ReadOnlySequence<byte> buffer = result.Buffer;
+                bool advanced = false;
                 try
                 {
                     if (result.IsCanceled)
+                    {
+                        utf8Xml.AdvanceTo(buffer.Start);
+                        advanced = true;
                         ThrowHelper.ThrowOperationCanceledException(cancellationToken);
+                    }
                     if (buffer.Length > maxDocumentBytes - total)
                         ThrowHelper.ThrowDocumentByteLimitExceeded();
 
@@ -396,10 +409,14 @@ public sealed class XmlDocument : IDisposable
                         buffer.CopyTo(rented.AsSpan(total, chunkLen));
                         total += chunkLen;
                     }
+
+                    utf8Xml.AdvanceTo(buffer.End);
+                    advanced = true;
                 }
                 finally
                 {
-                    utf8Xml.AdvanceTo(buffer.End);
+                    if (!advanced)
+                        utf8Xml.AdvanceTo(buffer.Start);
                 }
 
                 if (result.IsCompleted)
@@ -421,15 +438,16 @@ public sealed class XmlDocument : IDisposable
         int maxRows = maxDocumentBytes <= DefaultMaxDocumentBytes
             ? DefaultMaxRows
             : (int)Math.Min(int.MaxValue / 28, Math.Max(DefaultMaxRows, (long)maxDocumentBytes / 16));
-        var document = new XmlDocument
-        {
-            _data = rented,
-            _baseUri = baseUri,
-            _edition = options.Edition,
-            _maxRows = maxRows,
-        };
+        XmlDocument? document = null;
         try
         {
+            document = new XmlDocument
+            {
+                _data = rented,
+                _baseUri = baseUri,
+                _edition = options.Edition,
+                _maxRows = maxRows,
+            };
             int initialRows = Math.Min(maxRows, Math.Max(16, length / 12));
             document._rows = ArrayPool<Row>.Shared.Rent(initialRows);
             document.Index(rented.AsSpan(0, length), options with { DeclarationMode = ByteDeclarationMode.Utf8Document });
@@ -439,7 +457,10 @@ public sealed class XmlDocument : IDisposable
         }
         catch
         {
-            document.Dispose();
+            if (document is not null)
+                document.Dispose();
+            else
+                ZeroingArrayPool.Return(rented);
             throw;
         }
     }
@@ -873,6 +894,7 @@ public sealed class XmlDocument : IDisposable
         finally
         {
             if (rented is not null) ZeroingArrayPool.Return(rented);
+            else CryptographicOperations.ZeroMemory(decoded);
         }
     }
 
@@ -1926,6 +1948,7 @@ public sealed class XmlDocument : IDisposable
         finally
         {
             if (rented is not null) ZeroingArrayPool.Return(rented);
+            else CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(buf));
         }
     }
 
@@ -1949,6 +1972,7 @@ public sealed class XmlDocument : IDisposable
         finally
         {
             if (rented is not null) ZeroingArrayPool.Return(rented);
+            else CryptographicOperations.ZeroMemory(buf);
         }
     }
 

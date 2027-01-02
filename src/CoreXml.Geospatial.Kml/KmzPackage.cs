@@ -59,9 +59,9 @@ public sealed class KmzPackageReader : IDisposable
         {
             zip = XmlZipPackageReader.Open(stream, effective.ZipLimits, leaveOpen);
         }
-        catch (XmlZipPackageException ex)
+        catch (XmlZipPackageException)
         {
-            throw new KmlException(KmlFailureKind.InvalidArchive, ex.Message, ex.EntryPath, ex);
+            throw new KmlException(KmlFailureKind.InvalidArchive, "Invalid or malformed KMZ archive.");
         }
 
         try
@@ -85,14 +85,28 @@ public sealed class KmzPackageReader : IDisposable
         {
             entryStream = _zip.OpenEntryStream(MainKmlEntryPath);
         }
-        catch (XmlZipPackageException ex)
+        catch (Exception ex) when (ex is XmlZipPackageException or InvalidDataException or IOException)
         {
-            throw new KmlException(KmlFailureKind.InvalidArchive, ex.Message, MainKmlEntryPath, ex);
+            throw new KmlException(KmlFailureKind.InvalidArchive, "Failed to open primary KML entry from KMZ archive.");
         }
-        return new KmlReader(new GuardedKmzEntryStream(entryStream, MainKmlEntryPath), _options.KmlOptions, leaveOpen: false);
+
+        GuardedKmzEntryStream? guarded = null;
+        try
+        {
+            guarded = new GuardedKmzEntryStream(entryStream);
+            return new KmlReader(guarded, _options.KmlOptions, leaveOpen: false);
+        }
+        catch
+        {
+            if (guarded is not null)
+                guarded.Dispose();
+            else
+                entryStream.Dispose();
+            throw;
+        }
     }
 
-    private sealed class GuardedKmzEntryStream(Stream inner, string entryPath) : Stream
+    private sealed class GuardedKmzEntryStream(Stream inner) : Stream
     {
         public override bool CanRead => inner.CanRead;
         public override bool CanSeek => inner.CanSeek;
@@ -109,9 +123,9 @@ public sealed class KmzPackageReader : IDisposable
             {
                 return inner.Read(buffer, offset, count);
             }
-            catch (XmlZipPackageException ex)
+            catch (Exception ex) when (ex is XmlZipPackageException or InvalidDataException)
             {
-                throw new KmlException(KmlFailureKind.InvalidArchive, ex.Message, entryPath, ex);
+                throw new KmlException(KmlFailureKind.InvalidArchive, "Failed to decompress KMZ entry stream.");
             }
         }
         protected override void Dispose(bool disposing)
@@ -138,9 +152,9 @@ public sealed class KmzPackageReader : IDisposable
         {
             return _zip.TryReadEntryBytes(normalizedPath);
         }
-        catch (XmlZipPackageException ex)
+        catch (Exception ex) when (ex is XmlZipPackageException or InvalidDataException or IOException)
         {
-            throw new KmlException(KmlFailureKind.InvalidArchive, ex.Message, normalizedPath, ex);
+            throw new KmlException(KmlFailureKind.InvalidArchive, "Failed to read resource entry from KMZ archive.");
         }
     }
 
@@ -167,7 +181,7 @@ public sealed class KmzPackageReader : IDisposable
             if (entry.NormalizedPath.IndexOf('/', StringComparison.Ordinal) < 0 && entry.NormalizedPath.EndsWith(".kml", StringComparison.OrdinalIgnoreCase))
             {
                 if (found is not null)
-                    throw new KmlException(KmlFailureKind.InvalidArchive, "KMZ archive contains multiple root-level '.kml' entries and no 'doc.kml'.", entry.NormalizedPath);
+                    throw new KmlException(KmlFailureKind.InvalidArchive, "KMZ archive contains multiple root-level '.kml' entries and no 'doc.kml'.");
                 found = entry.NormalizedPath;
             }
         }
@@ -185,6 +199,8 @@ public sealed class KmzPackageWriter : IDisposable
     private readonly XmlZipPackageWriter _zip;
     private readonly KmzPackageOptions _options;
     private bool _mainWritten;
+    private bool _finished;
+    private bool _faulted;
     private bool _disposed;
 
     private KmzPackageWriter(XmlZipPackageWriter zip, KmzPackageOptions options)
@@ -198,8 +214,17 @@ public sealed class KmzPackageWriter : IDisposable
     {
         ArgumentNullException.ThrowIfNull(stream);
         KmzPackageOptions effective = options ?? KmzPackageOptions.Default;
-        XmlZipPackageWriter zip = XmlZipPackageWriter.Create(stream, effective.ZipLimits, leaveOpen);
-        return new KmzPackageWriter(zip, effective);
+        try
+        {
+            XmlZipPackageWriter zip = XmlZipPackageWriter.Create(stream, effective.ZipLimits, leaveOpen);
+            return new KmzPackageWriter(zip, effective);
+        }
+        catch (XmlZipPackageException)
+        {
+            if (!leaveOpen)
+                stream.Dispose();
+            throw new KmlException(KmlFailureKind.InvalidArchive, "Failed to initialize KMZ archive writer.");
+        }
     }
 
     /// <summary>Writes the primary <c>doc.kml</c> document.</summary>
@@ -207,23 +232,64 @@ public sealed class KmzPackageWriter : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(document);
+        if (_faulted)
+            throw new InvalidOperationException("KMZ package writer is faulted and cannot accept further writes.");
+        if (_finished)
+            throw new InvalidOperationException("KMZ package writer has already been finished.");
         if (_mainWritten)
             throw new InvalidOperationException("doc.kml has already been written.");
 
-        using Stream entry = _zip.OpenEntryStream(KmlConstants.MainKmlEntryPath, compressionLevel);
-        KmlWriter.Write(entry, document, _options.KmlOptions, leaveOpen: true);
-        _mainWritten = true;
+        try
+        {
+            _options.KmlOptions.Validate();
+            int maxBytes = (int)Math.Min(_options.KmlOptions.MaxDocumentBytes, Array.MaxLength);
+            using var staged = new XmlPooledBufferWriter(initialCapacity: Math.Min(4096, Math.Max(1, maxBytes)), zeroBuffersOnDispose: true, maxBytes: maxBytes);
+            using (var kmlWriter = new KmlWriter(staged, _options.KmlOptions))
+            {
+                kmlWriter.WriteDocument(document);
+            }
+
+            _zip.AddEntry(KmlConstants.MainKmlEntryPath, staged.WrittenSpan, compressionLevel);
+            _mainWritten = true;
+        }
+        catch (XmlZipPackageException)
+        {
+            _faulted = true;
+            throw new KmlException(KmlFailureKind.InvalidArchive, "Failed to write primary KML entry to KMZ archive.");
+        }
+        catch
+        {
+            _faulted = true;
+            throw;
+        }
     }
 
     /// <summary>Writes raw UTF-8 bytes as the primary <c>doc.kml</c> entry.</summary>
     public void WriteMainKmlBytes(ReadOnlySpan<byte> utf8Kml, CompressionLevel compressionLevel = CompressionLevel.Fastest)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_faulted)
+            throw new InvalidOperationException("KMZ package writer is faulted and cannot accept further writes.");
+        if (_finished)
+            throw new InvalidOperationException("KMZ package writer has already been finished.");
         if (_mainWritten)
             throw new InvalidOperationException("doc.kml has already been written.");
 
-        _zip.AddEntry(KmlConstants.MainKmlEntryPath, utf8Kml, compressionLevel);
-        _mainWritten = true;
+        try
+        {
+            _zip.AddEntry(KmlConstants.MainKmlEntryPath, utf8Kml, compressionLevel);
+            _mainWritten = true;
+        }
+        catch (XmlZipPackageException)
+        {
+            _faulted = true;
+            throw new KmlException(KmlFailureKind.InvalidArchive, "Failed to write primary KML entry to KMZ archive.");
+        }
+        catch
+        {
+            _faulted = true;
+            throw;
+        }
     }
 
     /// <summary>Adds an auxiliary resource entry (for example <c>files/icon.png</c>) to the KMZ archive.</summary>
@@ -231,14 +297,51 @@ public sealed class KmzPackageWriter : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(entryPath);
-        _zip.AddEntry(entryPath, content, compressionLevel);
+        if (_faulted)
+            throw new InvalidOperationException("KMZ package writer is faulted and cannot accept further writes.");
+        if (_finished)
+            throw new InvalidOperationException("KMZ package writer has already been finished.");
+
+        try
+        {
+            _zip.AddEntry(entryPath, content, compressionLevel);
+        }
+        catch (XmlZipPackageException)
+        {
+            _faulted = true;
+            throw new KmlException(KmlFailureKind.InvalidArchive, "Failed to write auxiliary resource entry to KMZ archive.");
+        }
+        catch
+        {
+            _faulted = true;
+            throw;
+        }
     }
 
     /// <summary>Finalizes the central directory of the KMZ archive.</summary>
     public void Finish()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        _zip.Finish();
+        if (_faulted)
+            throw new InvalidOperationException("KMZ package writer is faulted and cannot be finalized.");
+        if (_finished)
+            return;
+
+        try
+        {
+            _zip.Finish();
+            _finished = true;
+        }
+        catch (XmlZipPackageException)
+        {
+            _faulted = true;
+            throw new KmlException(KmlFailureKind.InvalidArchive, "Failed to finalize KMZ archive.");
+        }
+        catch
+        {
+            _faulted = true;
+            throw;
+        }
     }
 
     /// <inheritdoc />

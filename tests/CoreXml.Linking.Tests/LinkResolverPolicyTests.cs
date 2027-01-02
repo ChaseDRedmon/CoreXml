@@ -158,12 +158,139 @@ public sealed class LinkResolverPolicyTests
     public void AllowlistedPolicy_RejectsCallerHandlerWithAutoRedirectEnabled()
     {
         using var socketsHandler = new SocketsHttpHandler { AllowAutoRedirect = true };
-        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() =>
+        ArgumentException ex1 = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() =>
             new AllowlistedLinkResolverPolicy(allowedHosts: ["docs.example.com"], httpMessageHandler: socketsHandler));
+        ex1.ParamName.ShouldBe("httpMessageHandler");
 
         using var clientHandler = new HttpClientHandler { AllowAutoRedirect = true };
-        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() =>
+        ArgumentException ex2 = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() =>
             new AllowlistedLinkResolverPolicy(allowedHosts: ["docs.example.com"], httpMessageHandler: clientHandler));
+        ex2.ParamName.ShouldBe("httpMessageHandler");
+    }
+
+    [TestCase("https://[64:ff9b:1::1]/")]
+    [TestCase("https://[64:ff9b:1::7f00:1]/")]
+    [TestCase("https://[::ffff:0:127.0.0.1]/")]
+    [TestCase("https://[::ffff:0:169.254.169.254]/")]
+    [TestCase("https://[2002:7f00:1::1]/")]
+    [TestCase("https://[2001:0:4136:e378:8000:63bf:3fff:fdd2]/")]
+    [TestCase("https://[fec0::1]/")]
+    [TestCase("https://[100::1]/")]
+    [TestCase("https://192.0.0.1/")]
+    [TestCase("https://[::ffff:192.0.0.1]/")]
+    public void Issue1568_AllowlistedPolicy_BlocksAdditionalReservedTranslationAndTunnelingRanges(string uri)
+    {
+        XmlIpNetwork[] networks =
+        [
+            XmlIpNetwork.Parse("64:ff9b:1::/48"),
+            XmlIpNetwork.Parse("::ffff:0:0:0/96"),
+            XmlIpNetwork.Parse("2002::/16"),
+            XmlIpNetwork.Parse("2001::/32"),
+            XmlIpNetwork.Parse("fec0::/10"),
+            XmlIpNetwork.Parse("100::/64"),
+            XmlIpNetwork.Parse("192.0.0.0/24"),
+        ];
+
+        using var defaultPolicy = new AllowlistedLinkResolverPolicy(allowedNetworks: networks);
+        XmlLinkUriDecision denied = defaultPolicy.EvaluateUri(new Uri(uri));
+        denied.IsAllowed.ShouldBeFalse($"Expected {uri} to be blocked by default.");
+        denied.ReasonCode.ShouldBe("CXML_LINK_PRIVATE_DENIED");
+
+        using var optInPolicy = new AllowlistedLinkResolverPolicy(
+            allowedNetworks: networks,
+            allowPrivateNetworks: true);
+        XmlLinkUriDecision allowed = optInPolicy.EvaluateUri(new Uri(uri));
+        allowed.IsAllowed.ShouldBeTrue($"Expected {uri} to be allowed when allowPrivateNetworks is true and explicitly allowlisted.");
+    }
+
+    [Test]
+    public void Issue1568_AllowlistedPolicy_WalksDelegatingHandlerChainForAutoRedirectCyclesAndDepth()
+    {
+        // Single-hop DelegatingHandler wrapping SocketsHttpHandler with AllowAutoRedirect = true
+        using (var innerSockets = new SocketsHttpHandler { AllowAutoRedirect = true })
+        using (var singleHop = new PassThroughDelegatingHandler(innerSockets))
+        {
+            ArgumentException ex = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() =>
+                new AllowlistedLinkResolverPolicy(allowedHosts: ["docs.example.com"], httpMessageHandler: singleHop));
+            ex.ParamName.ShouldBe("httpMessageHandler");
+        }
+
+        // Multi-hop DelegatingHandler wrapping HttpClientHandler with AllowAutoRedirect = true
+        using (var innerClient = new HttpClientHandler { AllowAutoRedirect = true })
+        using (var hop3 = new PassThroughDelegatingHandler(innerClient))
+        using (var hop2 = new PassThroughDelegatingHandler(hop3))
+        using (var hop1 = new PassThroughDelegatingHandler(hop2))
+        {
+            ArgumentException ex = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() =>
+                new AllowlistedLinkResolverPolicy(allowedHosts: ["docs.example.com"], httpMessageHandler: hop1));
+            ex.ParamName.ShouldBe("httpMessageHandler");
+        }
+
+        // Cyclic DelegatingHandler chain fails closed with ArgumentException
+        var cycleA = new PassThroughDelegatingHandler(null);
+        var cycleB = new PassThroughDelegatingHandler(cycleA);
+        cycleA.InnerHandler = cycleB;
+        try
+        {
+            ArgumentException ex = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() =>
+                new AllowlistedLinkResolverPolicy(allowedHosts: ["docs.example.com"], httpMessageHandler: cycleA));
+            ex.ParamName.ShouldBe("httpMessageHandler");
+        }
+        finally
+        {
+            // Break the cycle before disposing so DelegatingHandler.Dispose does not recurse.
+            using var breaker = new StubHandler(_ => new HttpResponseMessage());
+            cycleA.InnerHandler = breaker;
+            cycleB.Dispose();
+        }
+
+        // Chain of 32 hops is accepted; chain exceeding 32 hops (33 hops) fails closed with ArgumentException
+        using var deepBase = new SocketsHttpHandler { AllowAutoRedirect = false };
+        var deepChain = new List<PassThroughDelegatingHandler>(33);
+        try
+        {
+            HttpMessageHandler next = deepBase;
+            for (int i = 0; i < 32; i++)
+            {
+                var wrapper = new PassThroughDelegatingHandler(next);
+                deepChain.Add(wrapper);
+                next = wrapper;
+            }
+
+            using (var maxDepthPolicy = new AllowlistedLinkResolverPolicy(allowedHosts: ["docs.example.com"], httpMessageHandler: deepChain[^1]))
+            {
+                maxDepthPolicy.EvaluateUri(new Uri("https://docs.example.com/a.xml")).IsAllowed.ShouldBeTrue();
+            }
+
+            var hop33 = new PassThroughDelegatingHandler(deepChain[^1]);
+            deepChain.Add(hop33);
+
+            ArgumentException ex = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() =>
+                new AllowlistedLinkResolverPolicy(allowedHosts: ["docs.example.com"], httpMessageHandler: hop33));
+            ex.ParamName.ShouldBe("httpMessageHandler");
+        }
+        finally
+        {
+            if (deepChain.Count > 0)
+            {
+                deepChain[^1].Dispose();
+            }
+        }
+
+        // Valid DelegatingHandler with AllowAutoRedirect = false inner handler is accepted
+        using (var safeInner = new SocketsHttpHandler { AllowAutoRedirect = false })
+        using (var safeWrapper = new PassThroughDelegatingHandler(safeInner))
+        using (var policy = new AllowlistedLinkResolverPolicy(allowedHosts: ["docs.example.com"], httpMessageHandler: safeWrapper))
+        {
+            policy.EvaluateUri(new Uri("https://docs.example.com/a.xml")).IsAllowed.ShouldBeTrue();
+        }
+
+        // Valid DelegatingHandler with null InnerHandler is accepted cleanly
+        using (var terminalDelegating = new PassThroughDelegatingHandler(null))
+        using (var policy = new AllowlistedLinkResolverPolicy(allowedHosts: ["docs.example.com"], httpMessageHandler: terminalDelegating))
+        {
+            policy.EvaluateUri(new Uri("https://docs.example.com/a.xml")).IsAllowed.ShouldBeTrue();
+        }
     }
 
     [Test]
@@ -269,5 +396,14 @@ public sealed class LinkResolverPolicyTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(responder(request));
+    }
+
+    private sealed class PassThroughDelegatingHandler : DelegatingHandler
+    {
+        public PassThroughDelegatingHandler(HttpMessageHandler? innerHandler)
+        {
+            if (innerHandler is not null)
+                InnerHandler = innerHandler;
+        }
     }
 }

@@ -22,6 +22,7 @@ public sealed class OpcPackageTests
             writer.AddPartRelationship("xl/workbook.xml", "rId1", WorksheetRel, "worksheets/sheet1.xml");
             writer.AddPart("xl/workbook.xml", WorkbookCt, "<workbook/>"u8);
             writer.AddPart("xl/worksheets/sheet1.xml", WorksheetCt, "<worksheet/>"u8);
+            writer.Finish();
         }
 
         ms.Position = 0;
@@ -49,6 +50,7 @@ public sealed class OpcPackageTests
             writer.AddPackageRelationship("rId1", OfficeDocRel, "word/document.xml");
             writer.AddPartRelationship("word/document.xml", "rIdExt", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/attachedTemplate", "https://attacker.example/template.dotm", OpcTargetMode.External);
             writer.AddPart("word/document.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml", "<document/>"u8);
+            writer.Finish();
         }
 
         ms.Position = 0;
@@ -82,6 +84,7 @@ public sealed class OpcPackageTests
         {
             writer.AddPart("xl/worksheets/sheet1.xml/[0].piece", "application/octet-stream", "chunk0"u8);
             writer.AddPart("xl/worksheets/sheet1.xml/[1].last.piece", "application/octet-stream", "chunk1"u8);
+            writer.Finish();
         }
 
         ms.Position = 0;
@@ -102,6 +105,7 @@ public sealed class OpcPackageTests
             using (OpcPackageWriter writer = OpcPackageWriter.Create(ms, leaveOpen: true))
             {
                 writer.AddPart("xl/sheet1.xml", WorksheetCt, "<!DOCTYPE x [<!ENTITY e \"boom\">]><worksheet>&e;</worksheet>"u8);
+                writer.Finish();
             }
 
             ms.Position = 0;
@@ -119,6 +123,7 @@ public sealed class OpcPackageTests
             using (XmlZipPackageWriter writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
             {
                 writer.AddEntry(OpcContentTypes.PartPath, "<!DOCTYPE Types><Types/>"u8);
+                writer.Finish();
             }
 
             ms.Position = 0;
@@ -137,34 +142,38 @@ public sealed class OpcPackageTests
         using (OpcPackageWriter writer = OpcPackageWriter.Create(ms, leaveOpen: true))
         {
             writer.AddPackageRelationship("rId1", OfficeDocRel, "xl/workbook.xml");
-            using XmlZipXmlPartWriter ws = writer.OpenPartXmlWriter("xl/worksheets/sheet1.xml", WorksheetCt);
-            ws.XmlDeclaration();
-            ws.StartElement("worksheet");
-            ws.StartElement("sheetData");
-            for (int r = 1; r <= rowCount; r++)
+            using (XmlZipXmlPartWriter ws = writer.OpenPartXmlWriter("xl/worksheets/sheet1.xml", WorksheetCt))
             {
-                ws.StartElement("row");
-                ws.Attribute("r", r.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                ws.StartElement("c");
-                ws.Attribute("t", "inlineStr");
-                ws.StartElement("is");
-                ws.StartElement("t");
-                if (r % 100 == 0)
+                ws.XmlDeclaration();
+                ws.StartElement("worksheet");
+                ws.StartElement("sheetData");
+                for (int r = 1; r <= rowCount; r++)
                 {
-                    ws.Attribute("xml:space", "preserve");
-                    ws.Text(spacedValue);
+                    ws.StartElement("row");
+                    ws.Attribute("r", r.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    ws.StartElement("c");
+                    ws.Attribute("t", "inlineStr");
+                    ws.StartElement("is");
+                    ws.StartElement("t");
+                    if (r % 100 == 0)
+                    {
+                        ws.Attribute("xml:space", "preserve");
+                        ws.Text(spacedValue);
+                    }
+                    else
+                    {
+                        ws.Text("val");
+                    }
+                    ws.EndElement(); // t
+                    ws.EndElement(); // is
+                    ws.EndElement(); // c
+                    ws.EndElement(); // row
                 }
-                else
-                {
-                    ws.Text("val");
-                }
-                ws.EndElement(); // t
-                ws.EndElement(); // is
-                ws.EndElement(); // c
-                ws.EndElement(); // row
+                ws.EndElement(); // sheetData
+                ws.EndElement(); // worksheet
+                ws.Complete();
             }
-            ws.EndElement(); // sheetData
-            ws.EndElement(); // worksheet
+            writer.Finish();
         }
 
         ms.Position = 0;
@@ -191,6 +200,7 @@ public sealed class OpcPackageTests
         using (OpcPackageWriter writer = OpcPackageWriter.Create(ms, leaveOpen: true))
         {
             writer.AddPart("xl/my file.xml", WorksheetCt, "<ok/>"u8);
+            writer.Finish();
         }
 
         ms.Position = 0;
@@ -320,6 +330,7 @@ public sealed class OpcPackageTests
         using (XmlZipPackageWriter writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
         {
             writer.AddEntry(OpcContentTypes.PartPath, Encoding.UTF8.GetBytes(badContentTypesXml));
+            writer.Finish();
         }
 
         ms.Position = 0;
@@ -368,6 +379,7 @@ public sealed class OpcPackageTests
             {
                 writer.AddEntry(path, Encoding.UTF8.GetBytes(content));
             }
+            writer.Finish();
         }
         ms.Position = 0;
         return ms;

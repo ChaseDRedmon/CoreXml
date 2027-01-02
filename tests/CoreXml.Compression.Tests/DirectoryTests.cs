@@ -271,9 +271,67 @@ public sealed class DirectoryTests
         Encoding.UTF8.GetString(read.Buffer.ToArray()).ShouldBe("<Directory><Entry>value</Entry></Directory>");
         pipe.Reader.AdvanceTo(read.Buffer.End);
         await decode;
+        store.HasCompiledDictionary.ShouldBeFalse();
         await ShouldlyTestExtensions.ShouldThrowExactAsync<ObjectDisposedException>(async () => await store.WriteDecompressedAsync(pipe.Writer));
         await pipe.Reader.CompleteAsync();
         await pipe.Writer.CompleteAsync();
+    }
+
+    [Test]
+    public async Task Shared_dictionary_is_compiled_lazily_scales_pool_and_survives_concurrent_dispose()
+    {
+        ZstdXmlDirectoryStore<int>.MaxIdleDecoderCount.ShouldBe(Math.Clamp(Environment.ProcessorCount, 4, 64));
+
+        using var builder = Builder(s_raw);
+        for (int i = 0; i < 4; i++)
+            builder.Add(i, Encoding.UTF8.GetBytes($"<Entry>item-{i}</Entry>"));
+        using var store = builder.Build(1);
+
+        // Compressed-only frame copy must never compile the native ZstandardDictionary.
+        store.HasCompiledDictionary.ShouldBeFalse();
+        byte[] compressed = await Capture(store, null, decompress: false);
+        compressed.Length.ShouldBe((int)store.CompressedBytes);
+        store.HasCompiledDictionary.ShouldBeFalse();
+
+        // 16 concurrent decompressions share the single compiled dictionary.
+        const string expected = "<Directory><Entry>item-0</Entry><Entry>item-1</Entry><Entry>item-2</Entry><Entry>item-3</Entry></Directory>";
+        Task<byte[]>[] concurrent = Enumerable.Range(0, 16)
+            .Select(_ => Task.Run(() => Capture(store, null, decompress: true)))
+            .ToArray();
+        byte[][] results = await Task.WhenAll(concurrent);
+        store.HasCompiledDictionary.ShouldBeTrue();
+        (store.IdleDecoderCount <= ZstdXmlDirectoryStore<int>.MaxIdleDecoderCount).ShouldBeTrue();
+        foreach (byte[] r in results)
+            Encoding.UTF8.GetString(r).ShouldBe(expected);
+
+        // Multiple backpressured active decodes survive Dispose(); shared dictionary frees once final decode drains.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Pipe[] pipes = Enumerable.Range(0, 4)
+            .Select(_ => new Pipe(new PipeOptions(pauseWriterThreshold: 1, resumeWriterThreshold: 1)))
+            .ToArray();
+        ValueTask[] inFlight = pipes
+            .Select(p => store.WriteDecompressedAsync(p.Writer, timeout.Token))
+            .ToArray();
+        foreach (ValueTask vt in inFlight)
+            vt.IsCompleted.ShouldBeFalse();
+
+        store.Dispose();
+        store.HasCompiledDictionary.ShouldBeTrue();
+
+        for (int i = 0; i < pipes.Length; i++)
+        {
+            ReadResult rr = await pipes[i].Reader.ReadAsync(timeout.Token);
+            Encoding.UTF8.GetString(rr.Buffer.ToArray()).ShouldBe(expected);
+            pipes[i].Reader.AdvanceTo(rr.Buffer.End);
+            await inFlight[i];
+            await pipes[i].Reader.CompleteAsync();
+            await pipes[i].Writer.CompleteAsync();
+        }
+
+        store.HasCompiledDictionary.ShouldBeFalse();
+        var afterDisposeSink = new Counter();
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<ObjectDisposedException>(async () =>
+            await store.WriteDecompressedAsync(afterDisposeSink));
     }
     [TestCase(null,true,null)]
     [TestCase("",true,null)]

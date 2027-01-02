@@ -49,6 +49,8 @@ public sealed class XmlLegacyRsaSha1SignatureProvider : IXmlSignatureAlgorithmPr
         ArgumentNullException.ThrowIfNull(credentials);
         if (!Supports(algorithmUri))
             throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_SIGNATURE_ALG", "Unsupported legacy signature algorithm URI.");
+        if (credentials.Certificate is not null && !XmlSignatureCrypto.IsCertificateKeyCompatible(credentials.Certificate, XmlSignatureAlgorithm.RsaSha256))
+            throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_KEY_TYPE_MISMATCH", "Certificate public key OID is incompatible with PKCS#1 v1.5 RSA signing.");
         int minBits = Math.Max(_minimumRsaKeySizeBits, keyConstraints.MinimumRsaKeySizeBits);
         RSA? rsa = AcquireRsaPrivateKey(credentials, out bool dispose) ?? throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_SIGNING_KEY_UNAVAILABLE", "RSA signing key is unavailable.");
         try
@@ -69,6 +71,8 @@ public sealed class XmlLegacyRsaSha1SignatureProvider : IXmlSignatureAlgorithmPr
         ArgumentNullException.ThrowIfNull(certificate);
         if (!Supports(algorithmUri))
             return XmlTrustDecision.Untrusted("CXML_TRUST_ALGORITHM_UNSUPPORTED");
+        if (!XmlSignatureCrypto.IsCertificateKeyCompatible(certificate, XmlSignatureAlgorithm.RsaSha256))
+            return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_TYPE_MISMATCH");
         int minBits = Math.Max(_minimumRsaKeySizeBits, keyConstraints.MinimumRsaKeySizeBits);
         using RSA? rsa = certificate.GetRSAPublicKey();
         if (rsa is null)
@@ -88,6 +92,8 @@ public sealed class XmlLegacyRsaSha1SignatureProvider : IXmlSignatureAlgorithmPr
         ArgumentNullException.ThrowIfNull(credentials);
         if (!Supports(algorithmUri))
             throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_SIGNATURE_ALG", "Unsupported legacy signature algorithm URI.");
+        if (credentials.Certificate is not null && !XmlSignatureCrypto.IsCertificateKeyCompatible(credentials.Certificate, XmlSignatureAlgorithm.RsaSha256))
+            throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_KEY_TYPE_MISMATCH", "Certificate public key OID is incompatible with PKCS#1 v1.5 RSA signing.");
         RSA? rsa = AcquireRsaPrivateKey(credentials, out bool dispose) ?? throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_SIGNING_KEY_UNAVAILABLE", "RSA signing key is unavailable.");
         try
         {
@@ -112,6 +118,8 @@ public sealed class XmlLegacyRsaSha1SignatureProvider : IXmlSignatureAlgorithmPr
     {
         ArgumentNullException.ThrowIfNull(signerCertificate);
         if (!Supports(algorithmUri))
+            return false;
+        if (!XmlSignatureCrypto.IsCertificateKeyCompatible(signerCertificate, XmlSignatureAlgorithm.RsaSha256))
             return false;
         using RSA? rsa = signerCertificate.GetRSAPublicKey();
         if (rsa is null || rsa.KeySize < _minimumRsaKeySizeBits)
@@ -201,6 +209,8 @@ public sealed class XmlStage2ClassicalSignatureProvider : IXmlSignatureAlgorithm
         ArgumentNullException.ThrowIfNull(credentials);
         if (string.Equals(algorithmUri, XmlLegacyAlgorithmUris.Stage2RsaSha256, StringComparison.Ordinal))
         {
+            if (credentials.Certificate is not null && !XmlSignatureCrypto.IsCertificateKeyCompatible(credentials.Certificate, XmlSignatureAlgorithm.RsaSha256))
+                throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_KEY_TYPE_MISMATCH", "Certificate public key OID is incompatible with PKCS#1 v1.5 RSA signing.");
             using RSA? owned = credentials.RsaPrivateKey is null ? credentials.Certificate?.GetRSAPrivateKey() : null;
             RSA rsa = credentials.RsaPrivateKey ?? owned ?? throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_SIGNING_KEY_UNAVAILABLE", "RSA signing key is unavailable.");
             int minBits = Math.Max(2048, keyConstraints.MinimumRsaKeySizeBits);
@@ -210,6 +220,8 @@ public sealed class XmlStage2ClassicalSignatureProvider : IXmlSignatureAlgorithm
         }
         if (string.Equals(algorithmUri, XmlLegacyAlgorithmUris.Stage2EcdsaSha256, StringComparison.Ordinal))
         {
+            if (credentials.Certificate is not null && !XmlSignatureCrypto.IsCertificateKeyCompatible(credentials.Certificate, XmlSignatureAlgorithm.EcdsaSha256))
+                throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_KEY_TYPE_MISMATCH", "Certificate public key OID is incompatible with ECDSA signing.");
             using ECDsa? owned = credentials.EcdsaPrivateKey is null ? credentials.Certificate?.GetECDsaPrivateKey() : null;
             ECDsa ec = credentials.EcdsaPrivateKey ?? owned ?? throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_SIGNING_KEY_UNAVAILABLE", "ECDSA signing key is unavailable.");
             if (!IsNistP256(ec, out string? curveOid))
@@ -227,6 +239,8 @@ public sealed class XmlStage2ClassicalSignatureProvider : IXmlSignatureAlgorithm
         ArgumentNullException.ThrowIfNull(certificate);
         if (string.Equals(algorithmUri, XmlLegacyAlgorithmUris.Stage2RsaSha256, StringComparison.Ordinal))
         {
+            if (!XmlSignatureCrypto.IsCertificateKeyCompatible(certificate, XmlSignatureAlgorithm.RsaSha256))
+                return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_TYPE_MISMATCH");
             using RSA? rsa = certificate.GetRSAPublicKey();
             if (rsa is null)
                 return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_TYPE_MISMATCH");
@@ -237,6 +251,8 @@ public sealed class XmlStage2ClassicalSignatureProvider : IXmlSignatureAlgorithm
         }
         if (string.Equals(algorithmUri, XmlLegacyAlgorithmUris.Stage2EcdsaSha256, StringComparison.Ordinal))
         {
+            if (!XmlSignatureCrypto.IsCertificateKeyCompatible(certificate, XmlSignatureAlgorithm.EcdsaSha256))
+                return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_TYPE_MISMATCH");
             using ECDsa? ec = certificate.GetECDsaPublicKey();
             if (ec is null)
                 return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_TYPE_MISMATCH");
@@ -257,6 +273,8 @@ public sealed class XmlStage2ClassicalSignatureProvider : IXmlSignatureAlgorithm
         ArgumentNullException.ThrowIfNull(credentials);
         if (string.Equals(algorithmUri, XmlLegacyAlgorithmUris.Stage2RsaSha256, StringComparison.Ordinal))
         {
+            if (credentials.Certificate is not null && !XmlSignatureCrypto.IsCertificateKeyCompatible(credentials.Certificate, XmlSignatureAlgorithm.RsaSha256))
+                throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_KEY_TYPE_MISMATCH", "Certificate public key OID is incompatible with PKCS#1 v1.5 RSA signing.");
             using RSA? owned = credentials.RsaPrivateKey is null ? credentials.Certificate?.GetRSAPrivateKey() : null;
             RSA rsa = credentials.RsaPrivateKey ?? owned ?? throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_SIGNING_KEY_UNAVAILABLE", "RSA signing key is unavailable.");
             if (rsa.KeySize < 2048)
@@ -265,6 +283,8 @@ public sealed class XmlStage2ClassicalSignatureProvider : IXmlSignatureAlgorithm
         }
         if (string.Equals(algorithmUri, XmlLegacyAlgorithmUris.Stage2EcdsaSha256, StringComparison.Ordinal))
         {
+            if (credentials.Certificate is not null && !XmlSignatureCrypto.IsCertificateKeyCompatible(credentials.Certificate, XmlSignatureAlgorithm.EcdsaSha256))
+                throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_KEY_TYPE_MISMATCH", "Certificate public key OID is incompatible with ECDSA signing.");
             using ECDsa? owned = credentials.EcdsaPrivateKey is null ? credentials.Certificate?.GetECDsaPrivateKey() : null;
             ECDsa ec = credentials.EcdsaPrivateKey ?? owned ?? throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_SIGNING_KEY_UNAVAILABLE", "ECDSA signing key is unavailable.");
             if (!IsNistP256(ec, out _))
@@ -285,6 +305,8 @@ public sealed class XmlStage2ClassicalSignatureProvider : IXmlSignatureAlgorithm
         ArgumentNullException.ThrowIfNull(signerCertificate);
         if (string.Equals(algorithmUri, XmlLegacyAlgorithmUris.Stage2RsaSha256, StringComparison.Ordinal))
         {
+            if (!XmlSignatureCrypto.IsCertificateKeyCompatible(signerCertificate, XmlSignatureAlgorithm.RsaSha256))
+                return false;
             using RSA? rsa = signerCertificate.GetRSAPublicKey();
             if (rsa is null || rsa.KeySize < 2048 || signatureBytes.Length != (rsa.KeySize + 7) >> 3)
                 return false;
@@ -292,6 +314,8 @@ public sealed class XmlStage2ClassicalSignatureProvider : IXmlSignatureAlgorithm
         }
         if (string.Equals(algorithmUri, XmlLegacyAlgorithmUris.Stage2EcdsaSha256, StringComparison.Ordinal))
         {
+            if (!XmlSignatureCrypto.IsCertificateKeyCompatible(signerCertificate, XmlSignatureAlgorithm.EcdsaSha256))
+                return false;
             using ECDsa? ec = signerCertificate.GetECDsaPublicKey();
             if (ec is null || !IsNistP256(ec, out _) || signatureBytes.Length != 64)
                 return false;

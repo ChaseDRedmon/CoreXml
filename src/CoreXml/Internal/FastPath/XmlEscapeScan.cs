@@ -20,7 +20,21 @@ internal static class XmlEscapeScan
     {
         internal static readonly SearchValues<byte> Text = SearchValues.Create("&<>\r"u8);
         internal static readonly SearchValues<byte> Attribute = SearchValues.Create("&<>\r\"\n\t"u8);
+        internal static readonly SearchValues<byte> PlainTextAscii = CreatePlainTextAscii();
         internal static readonly SearchValues<byte> PlainAttributeAscii = CreatePlainAttributeAscii();
+
+        private static SearchValues<byte> CreatePlainTextAscii()
+        {
+            StackBuffer128<byte> plainStorage = default;
+            Span<byte> plain = plainStorage.AsSpan(2 + 0x80 - 0x20 - 3);
+            plain[0] = (byte)'\t';
+            plain[1] = (byte)'\n';
+            int n = 2;
+            for (int b = 0x20; b <= 0x7F; b++)
+                if (b is not ('&' or '<' or '>'))
+                    plain[n++] = (byte)b;
+            return SearchValues.Create(plain);
+        }
 
         private static SearchValues<byte> CreatePlainAttributeAscii()
         {
@@ -41,6 +55,10 @@ internal static class XmlEscapeScan
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static int IndexOf(ReadOnlySpan<byte> value, bool attribute) =>
         value.IndexOfAny(attribute ? Bytes.Attribute : Bytes.Text);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static int IndexOfNonPlainTextAscii(ReadOnlySpan<byte> value) =>
+        value.IndexOfAnyExcept(Bytes.PlainTextAscii);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static int IndexOfNonPlainAttributeAscii(ReadOnlySpan<byte> value) =>

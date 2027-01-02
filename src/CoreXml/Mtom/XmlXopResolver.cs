@@ -86,11 +86,11 @@ public sealed class XmlInMemoryXopResolver : XmlXopResolver
         string normalized = XmlXopCid.NormalizeHeaderContentId(contentId);
         ArgumentNullException.ThrowIfNull(contentType);
         if (_attachments.ContainsKey(normalized))
-            throw new XmlProcessingException($"Duplicate XOP attachment Content-ID '{normalized}'.");
+            throw new XmlProcessingException("Duplicate XOP attachment Content-ID.");
         if (_attachments.Count + 1 >= _limits.MaxParts)
             throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XOP attachment count exceeds MaxParts limit ({_limits.MaxParts})."));
         if (data.Length > _limits.MaxPartBytes)
-            throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XOP attachment '{normalized}' exceeds MaxPartBytes limit ({_limits.MaxPartBytes})."));
+            throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XOP attachment exceeds MaxPartBytes limit ({_limits.MaxPartBytes})."));
         if (_totalBytes + data.Length > _limits.MaxTotalAttachmentBytes)
             throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total XOP attachment bytes exceed MaxTotalAttachmentBytes limit ({_limits.MaxTotalAttachmentBytes})."));
 

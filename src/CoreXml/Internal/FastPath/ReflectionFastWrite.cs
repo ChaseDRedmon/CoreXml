@@ -498,7 +498,7 @@ internal static partial class ReflectionFastWrite
         internal readonly string BodyDefaultNamespace;
         internal bool ValidForFourthEdition;
         internal int RequiredMaxDepth;
-        internal readonly bool HasAttributes;
+        internal bool HasAttributes;
         internal bool HasNamespaces;
         internal bool HasNestedChildren;
         internal bool HasCollections;
@@ -531,9 +531,9 @@ internal static partial class ReflectionFastWrite
         internal bool HasNonScalarMembers => HasNestedChildren || HasCollections || HasDictionaries || HasChoiceOrArrayItemRules;
         internal readonly PrefixBindingTable? ActiveRootPrefixes;
         internal bool CanPrecompute => AllAutoProperties && !HasRequiredAttributes && !HasLeafConverters && !IsCyclicGraph;
-        internal readonly WeakReference<XmlSerializerContext>? ContextOwner;
-        internal readonly FastWriteAttr? TextProp;
-        internal readonly FastWriteProp[] StringElements;
+        internal WeakReference<XmlSerializerContext>? ContextOwner;
+        internal FastWriteAttr? TextProp;
+        internal FastWriteProp[] StringElements;
         internal readonly byte[] RootOpenTag;         // "<Root>" or "<a:Root xmlns:b=\"...\" xmlns:a=\"...\">"
         internal readonly byte[] RootOpenPrefix;      // "<Root" or "<a:Root"
         internal readonly byte[] RootHoistedNsPrefix; // "" or " xmlns:b=\"...\"" (emitted before user attributes)
@@ -541,10 +541,10 @@ internal static partial class ReflectionFastWrite
         internal readonly byte[] RootCloseTag;        // "</Root>" or "</a:Root>"
         internal readonly byte[] RootSelfCloseTag;    // "<Root />" or "<a:Root ... />"
         internal readonly byte[] RootNilTag;          // "<Root xsi:nil=\"true\" xmlns:xsi=\"...\" />"
-        internal readonly FastWriteAttr[] Attributes;
-        internal readonly FastWriteProp[] Elements;
-        internal readonly byte[][] Literals;          // Indexed by compiled IL
-        internal readonly FastWritePlan?[] ChildPlans;
+        internal FastWriteAttr[] Attributes;
+        internal FastWriteProp[] Elements;
+        internal byte[][] Literals;          // Indexed by compiled IL
+        internal FastWritePlan?[] ChildPlans;
         internal int HitCount;
         internal volatile CompiledBodyWriter? CompiledBody;
         internal int CompilationState; // 0 = CompilationUncompiled, 1 = CompilationInProgress, 2 = CompilationCompleted
@@ -728,6 +728,74 @@ internal static partial class ReflectionFastWrite
             HasPolymorphismInGraph = hasPolymorphismInGraph;
             IsCyclicGraph |= isCyclicGraph;
             HasDiscriminatorCaseInsensitiveCollision = hasDiscriminatorCiCollision;
+        }
+
+        internal void FinalizeConcretePlan(
+            bool valid4e,
+            int requiredMaxDepth,
+            bool hasNamespaces,
+            bool hasNestedChildren,
+            bool hasCollections,
+            bool hasDictionaries,
+            bool hasTextProp,
+            bool allAutoProperties,
+            bool hasRequiredAttributes,
+            bool hasExplicitNeverIgnoreCondition,
+            bool hasDateTimeOffset,
+            bool hasEnums,
+            bool hasIsReference,
+            bool hasImmutableArray,
+            bool hasNonNullableStructProperty,
+            bool hasLeafConverters,
+            bool hasDefaultValues,
+            bool hasQNameAttributes,
+            bool hasNonEmptyChildElementNamespaces,
+            bool hasPolymorphismInGraph,
+            bool isCyclicGraph,
+            bool hasDiscriminatorCiCollision,
+            bool hasUnionInGraph,
+            bool hasChoiceOrArrayItemRules,
+            XmlSerializerOptions options,
+            FastWriteAttr? textProp,
+            FastWriteAttr[] attributes,
+            FastWriteProp[] elements,
+            FastWriteProp[] stringElements,
+            byte[][] literals,
+            FastWritePlan?[] childPlans)
+        {
+            ValidForFourthEdition = valid4e;
+            RequiredMaxDepth = requiredMaxDepth;
+            HasAttributes = attributes.Length > 0;
+            HasNamespaces = hasNamespaces;
+            HasNestedChildren = hasNestedChildren;
+            HasCollections = hasCollections;
+            HasDictionaries = hasDictionaries;
+            HasTextProp = hasTextProp;
+            AllAutoProperties = allAutoProperties;
+            HasRequiredAttributes = hasRequiredAttributes;
+            HasExplicitNeverIgnoreCondition = hasExplicitNeverIgnoreCondition;
+            HasDateTimeOffset = hasDateTimeOffset;
+            HasEnums = hasEnums;
+            HasIsReference = hasIsReference;
+            HasImmutableArray = hasImmutableArray;
+            HasNonNullableStructProperty = hasNonNullableStructProperty;
+            HasLeafConverters = hasLeafConverters;
+            HasDefaultValues = hasDefaultValues;
+            HasQNameAttributes = hasQNameAttributes;
+            HasNonEmptyChildElementNamespaces = hasNonEmptyChildElementNamespaces;
+            HasPolymorphismInGraph = hasPolymorphismInGraph;
+            IsCyclicGraph |= isCyclicGraph;
+            HasDiscriminatorCaseInsensitiveCollision = hasDiscriminatorCiCollision;
+            HasUnionInGraph = hasUnionInGraph;
+            HasChoiceOrArrayItemRules = hasChoiceOrArrayItemRules;
+            if (hasNestedChildren && options.TypeInfoResolver is XmlSerializerContext ctxOwner)
+                ContextOwner = new WeakReference<XmlSerializerContext>(ctxOwner);
+            TextProp = textProp;
+            Attributes = attributes;
+            Elements = elements;
+            StringElements = stringElements;
+            Literals = literals;
+            ChildPlans = childPlans;
         }
     }
 
@@ -1111,7 +1179,7 @@ internal static partial class ReflectionFastWrite
 
         StackBuffer512<byte> initStorage = default;
         Span<byte> init = initStorage.AsSpan();
-        var sb = new FastUtf8Buffer(init);
+        var sb = new FastUtf8Buffer(init, zeroInitialBufferOnDispose: true);
         try
         {
             if (!TryWriteRootTyped(plan!, in value, ReflectionFastCommon.TypedStructInfo<T>.IsNullable, options, ref sb))
@@ -1157,7 +1225,7 @@ internal static partial class ReflectionFastWrite
         }
         StackBuffer512<byte> initStorage = default;
         Span<byte> init = initStorage.AsSpan();
-        var sb = new FastUtf8Buffer(init);
+        var sb = new FastUtf8Buffer(init, zeroInitialBufferOnDispose: true);
         try
         {
             if (!TryWriteRoot(plan!, value!, options, ref sb))
@@ -1199,7 +1267,7 @@ internal static partial class ReflectionFastWrite
 
         StackBuffer512<byte> initStorage = default;
         Span<byte> init = initStorage.AsSpan();
-        var sb = new FastUtf8Buffer(init);
+        var sb = new FastUtf8Buffer(init, zeroInitialBufferOnDispose: true);
         try
         {
             if (!TryWriteRootTyped(plan!, in value, ReflectionFastCommon.TypedStructInfo<T>.IsNullable, options, ref sb))
@@ -1243,7 +1311,7 @@ internal static partial class ReflectionFastWrite
         }
         StackBuffer512<byte> initStorage = default;
         Span<byte> init = initStorage.AsSpan();
-        var sb = new FastUtf8Buffer(init);
+        var sb = new FastUtf8Buffer(init, zeroInitialBufferOnDispose: true);
         try
         {
             if (!TryWriteRoot(plan!, value!, options, ref sb))
@@ -1296,7 +1364,7 @@ internal static partial class ReflectionFastWrite
 
         StackBuffer512<byte> initStorage = default;
         Span<byte> init = initStorage.AsSpan();
-        var sb = new FastUtf8Buffer(init);
+        var sb = new FastUtf8Buffer(init, zeroInitialBufferOnDispose: true);
         try
         {
             if (!TryWriteRootTyped(plan, in value, ReflectionFastCommon.TypedStructInfo<T>.IsNullable, options, ref sb))
@@ -1352,7 +1420,7 @@ internal static partial class ReflectionFastWrite
             return false;
         StackBuffer512<byte> initStorage = default;
         Span<byte> init = initStorage.AsSpan();
-        var sb = new FastUtf8Buffer(init);
+        var sb = new FastUtf8Buffer(init, zeroInitialBufferOnDispose: true);
         try
         {
             if (!TryWriteRoot(plan, value!, options, ref sb))
@@ -1373,6 +1441,7 @@ internal static partial class ReflectionFastWrite
     internal static bool TryGetStreamingPlan(object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out FastWritePlan? plan)
     {
         if (!TryGetEligiblePlan(value, type, options, rootInfo, out plan) || plan!.HasTextProp ||
+            (plan.HasRequiredAttributes && !plan.AllAutoProperties) ||
             (plan.HasQNameAttributes && plan.HasNonEmptyChildElementNamespaces) ||
             plan.HasDeclinableCollisionRisk)
         {
@@ -1400,6 +1469,7 @@ internal static partial class ReflectionFastWrite
         if (destination is XmlPooledBufferWriter { ZeroBuffersOnDispose: true } pooled)
             pooled.RecordScratchExtent(destSpan.Length);
         var sb = new FastUtf8Buffer(destSpan);
+        bool committed = false;
         try
         {
             if (!TryWriteRoot(plan, value, options, ref sb))
@@ -1411,11 +1481,13 @@ internal static partial class ReflectionFastWrite
                 destination.Advance(len);
             else
                 sb.CopyTo(destination);
+            committed = true;
             return true;
         }
         finally
         {
-            sb.Dispose();
+            if (committed) sb.Dispose();
+            else sb.AbortAndDispose();
         }
     }
 
@@ -1424,7 +1496,7 @@ internal static partial class ReflectionFastWrite
         FastWritePlan plan, object value, XmlSerializerOptions options, IBufferWriter<byte> destination, int maxBytes)
     {
         StackBuffer512<byte> fallbackStorage = default;
-        var sb = new FastUtf8Buffer(fallbackStorage.AsSpan());
+        var sb = new FastUtf8Buffer(fallbackStorage.AsSpan(), zeroInitialBufferOnDispose: true);
         try
         {
             if (!TryWriteRoot(plan, value, options, ref sb))
@@ -1471,6 +1543,7 @@ internal static partial class ReflectionFastWrite
         if (destination is XmlPooledBufferWriter { ZeroBuffersOnDispose: true } pooled)
             pooled.RecordScratchExtent(destSpan.Length);
         var sb = new FastUtf8Buffer(destSpan);
+        bool committed = false;
         try
         {
             if (!TryWriteRootWithOverride(plan, value!, rootName, rootNs, options, ref sb))
@@ -1479,11 +1552,13 @@ internal static partial class ReflectionFastWrite
                 destination.Advance(sb.Length);
             else
                 sb.CopyTo(destination);
+            committed = true;
             return true;
         }
         finally
         {
-            sb.Dispose();
+            if (committed) sb.Dispose();
+            else sb.AbortAndDispose();
         }
     }
 
@@ -1492,7 +1567,7 @@ internal static partial class ReflectionFastWrite
         FastWritePlan plan, object value, string rootName, string rootNs, XmlSerializerOptions options, IBufferWriter<byte> destination)
     {
         StackBuffer512<byte> fallbackStorage = default;
-        var sb = new FastUtf8Buffer(fallbackStorage.AsSpan());
+        var sb = new FastUtf8Buffer(fallbackStorage.AsSpan(), zeroInitialBufferOnDispose: true);
         try
         {
             if (!TryWriteRootWithOverride(plan, value, rootName, rootNs, options, ref sb))
@@ -1620,6 +1695,7 @@ internal static partial class ReflectionFastWrite
         if (destination is XmlPooledBufferWriter { ZeroBuffersOnDispose: true } pooled)
             pooled.RecordScratchExtent(destSpan.Length);
         var sb = new FastUtf8Buffer(destSpan);
+        bool committed = false;
         try
         {
             if (!TryWriteRootTyped(plan, in value, ReflectionFastCommon.TypedStructInfo<T>.IsNullable, options, ref sb))
@@ -1629,11 +1705,13 @@ internal static partial class ReflectionFastWrite
                 destination.Advance(len);
             else
                 sb.CopyTo(destination);
+            committed = true;
             return true;
         }
         finally
         {
-            sb.Dispose();
+            if (committed) sb.Dispose();
+            else sb.AbortAndDispose();
         }
     }
 
@@ -1642,7 +1720,7 @@ internal static partial class ReflectionFastWrite
         FastWritePlan plan, in T value, bool isNullable, XmlSerializerOptions options, IBufferWriter<byte> destination)
     {
         StackBuffer512<byte> fallbackStorage = default;
-        var sb = new FastUtf8Buffer(fallbackStorage.AsSpan());
+        var sb = new FastUtf8Buffer(fallbackStorage.AsSpan(), zeroInitialBufferOnDispose: true);
         try
         {
             if (!TryWriteRootTyped(plan, in value, isNullable, options, ref sb))
@@ -2404,7 +2482,11 @@ internal static partial class ReflectionFastWrite
         if (root is not null)
         {
             if (session.HasCycles)
+            {
                 session.PropagateCycles();
+                if (!root.AllAutoProperties && root.HasQNameAttributes && root.HasNonEmptyChildElementNamespaces)
+                    return null;
+            }
             if (root.HasPolymorphismInGraph || root.HasUnionInGraph || root.HasQNameAttributes)
                 root.HasDeclinableCollisionRisk = HasPolymorphicDeclinableCollisionRisk(root);
         }
@@ -2447,7 +2529,7 @@ internal static partial class ReflectionFastWrite
         {
             if (session.InProgress.TryGetValue(memoKey, out FastWritePlan? active))
             {
-                if (active is not null && session.PolymorphicDepth > 0)
+                if (active is not null)
                 {
                     session.HasCycles = true;
                     active.IsCyclicGraph = true;
@@ -2470,18 +2552,29 @@ internal static partial class ReflectionFastWrite
         if (prefixes is not null)
             valid4e &= prefixes.ValidForFourthEdition;
 
-        // Track non-polymorphic cycles via a sentinel placeholder in InProgress when registerInSession is true.
+        bool effectiveXsiPrebound = xsiPrebound || (prefixes is not null && prefixes.XsiPrebound);
+        var placeholder = new FastWritePlan(
+            type, rootName, rootNs, bodyDefaultNs, valid4e, requiredMaxDepth: 1,
+            hasNamespaces: rootNs.Length != 0 || prefixes is not null,
+            hasNestedChildren: false, hasCollections: false, hasDictionaries: false, hasTextProp: false,
+            allAutoProperties: true, hasRequiredAttributes: false, hasExplicitNeverIgnoreCondition: false,
+            hasDateTimeOffset: false, useDataContractDateTimeOffset: useDataContractDateTimeOffset,
+            hasEnums: false, useDataContractEnums: useDataContractEnums, hasIsReference: info.IsReference,
+            hasImmutableArray: false, hasNonNullableStructProperty: false, hasLeafConverters: false,
+            hasDefaultValues: false, hasQNameAttributes: false, hasNonEmptyChildElementNamespaces: false,
+            options, textProp: null, attributes: [], elements: [], stringElements: [], literals: [], childPlans: [],
+            rootPrefixes: isRoot ? prefixes : null, activeRootPrefixes: prefixes,
+            xsiPrebound: effectiveXsiPrebound);
+
         bool registeredPlaceholder = false;
         if (registerInSession)
         {
-            // Keep non-polymorphic direct cycles failing closed, while polymorphic cycles resolve to the polymorphic placeholder.
-            if (!session.InProgress.TryAdd(memoKey, null!))
+            if (!session.InProgress.TryAdd(memoKey, placeholder))
                 return null;
             registeredPlaceholder = true;
         }
         try
         {
-            bool effectiveXsiPrebound = xsiPrebound || (prefixes is not null && prefixes.XsiPrebound);
             bool usePropNameAsItem = options.UseCollectionPropertyNameAsItemName;
             bool hasNamespaces = rootNs.Length != 0 || prefixes is not null;
             bool hasNestedChildren = false;
@@ -2489,7 +2582,9 @@ internal static partial class ReflectionFastWrite
             bool hasDictionaries = false;
             bool hasTextProp = false;
             bool allAutoProps = true;
+            bool ownAllAutoProps = true;
             bool hasRequiredAttributes = false;
+            bool ownHasRequiredAttributes = false;
             bool hasExplicitNeverIgnoreCondition = false;
             bool hasDateTimeOffset = false;
             bool hasEnums = false;
@@ -2528,6 +2623,7 @@ internal static partial class ReflectionFastWrite
                         if ((p.ClrProperty is null && p.ClrField is null) || options.TypeInfoResolver is not (null or ReflectionXmlTypeInfoResolver))
                             return null;
                         hasRequiredAttributes = true;
+                        ownHasRequiredAttributes = true;
                     }
                     else if (p.Kind == XmlMemberKind.Element && (!p.IsUnwrappedCollection || p.ChoiceInfo is not null))
                     {
@@ -2553,7 +2649,11 @@ internal static partial class ReflectionFastWrite
                 FieldInfo? clrField = null;
                 if (RuntimeFeature.IsDynamicCodeSupported)
                     ResolvePureMemberGetter(type, p, out autoProp, out clrField);
-                if (autoProp is null && clrField is null) allAutoProps = false;
+                if (autoProp is null && clrField is null)
+                {
+                    allAutoProps = false;
+                    ownAllAutoProps = false;
+                }
 
                 if (p.Kind == XmlMemberKind.Attribute)
                 {
@@ -2662,7 +2762,7 @@ internal static partial class ReflectionFastWrite
                         return null;
                     if (leafConverter is not null)
                     {
-                        if (p.IsUnwrappedCollection || !ReflectionFastCommon.IsEligibleLeafConverter(leafConverter))
+                        if (p.IsUnwrappedCollection || !ReflectionFastCommon.IsEligibleLeafConverter(leafConverter, allowElementNode: true))
                             return null;
                         hasLeafConverters = true;
                         if (requiredMaxDepth < 2) requiredMaxDepth = 2;
@@ -2879,26 +2979,21 @@ internal static partial class ReflectionFastWrite
             if (textProp is not null && elems.Count > 0) return null;
             // Custom getters can cancel or throw between attributes. Preserve the
             // general writer's ordering and cancellation checks for those graphs.
-            if (hasRequiredAttributes && !allAutoProps) return null;
+            if (ownHasRequiredAttributes && !ownAllAutoProps) return null;
             if (!allAutoProps && hasQNameAttributes && hasNonEmptyChildElementNamespaces) return null;
 
-            var result = new FastWritePlan(type, rootName, rootNs, bodyDefaultNs, valid4e, requiredMaxDepth, hasNamespaces,
+            placeholder.FinalizeConcretePlan(
+                valid4e, requiredMaxDepth, hasNamespaces,
                 hasNestedChildren, hasCollections, hasDictionaries, hasTextProp, allAutoProps, hasRequiredAttributes,
-                hasExplicitNeverIgnoreCondition, hasDateTimeOffset, useDataContractDateTimeOffset, hasEnums, useDataContractEnums, hasIsReference, hasImmutableArray, hasNonNullableStructProp,
-                hasLeafConverters, hasDefaultValues, hasQNameAttributes, hasNonEmptyChildElementNamespaces, options,
-                textProp, [.. attrs], [.. elems],
-                stringElems.Count == 0 ? [] : [.. stringElems], [.. literals], [.. childPlans],
-                isRoot ? prefixes : null, activeRootPrefixes: prefixes,
-                xsiPrebound: effectiveXsiPrebound,
-                hasPolymorphismInGraph: hasPolymorphismInGraph,
-                isCyclicGraph: isCyclicGraph,
-                hasDiscriminatorCaseInsensitiveCollision: hasDiscriminatorCiCollision,
-                hasUnionInGraph: hasUnionInGraph,
-                hasChoiceOrArrayItemRules: hasChoiceOrArrayItemRules);
+                hasExplicitNeverIgnoreCondition, hasDateTimeOffset, hasEnums, hasIsReference, hasImmutableArray, hasNonNullableStructProp,
+                hasLeafConverters, hasDefaultValues, hasQNameAttributes, hasNonEmptyChildElementNamespaces,
+                hasPolymorphismInGraph, isCyclicGraph, hasDiscriminatorCiCollision, hasUnionInGraph, hasChoiceOrArrayItemRules,
+                options, textProp, [.. attrs], [.. elems],
+                stringElems.Count == 0 ? [] : [.. stringElems], [.. literals], [.. childPlans]);
             if (registerInSession && !isRoot)
-                session.Completed[memoKey] = result;
-            session.AllPlans.Add(result);
-            return result;
+                session.Completed[memoKey] = placeholder;
+            session.AllPlans.Add(placeholder);
+            return placeholder;
         }
         finally
         {

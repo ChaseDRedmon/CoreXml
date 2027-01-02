@@ -752,7 +752,9 @@ public sealed class Iso20022CatalogSchemaCompilerTests
 
         var requestedKeys = new List<string>();
         XmlCatalog catalog = XmlCatalog.Parse(fallbackCatalogXml);
-        XmlCatalogException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() =>
+
+        // Default (catalogOptions: null) is privacy-safe: omits CatalogUri and raw target URI.
+        XmlCatalogException defaultEx = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() =>
             Iso20022CatalogSchemaCompiler.CompileFromVirtualCatalog(
                 catalog,
                 key =>
@@ -762,9 +764,26 @@ public sealed class Iso20022CatalogSchemaCompilerTests
                 },
                 EnvelopeRootUri));
 
+        defaultEx.FailureKind.ShouldBe(XmlCatalogFailureKind.ResourceNotFound);
+        defaultEx.CatalogUri.ShouldBeNull();
+        defaultEx.Message.ShouldNotContain(EnvelopeRootUri, Shouldly.Case.Sensitive);
+        requestedKeys.ShouldBe(["schemas/missing-uri-target.xsd"]);
+
+        requestedKeys.Clear();
+        XmlCatalogException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() =>
+            Iso20022CatalogSchemaCompiler.CompileFromVirtualCatalog(
+                catalog,
+                key =>
+                {
+                    requestedKeys.Add(key);
+                    return virtualFiles.TryGetValue(key, out ReadOnlyMemory<byte> bytes) ? (ReadOnlyMemory<byte>?)bytes : null;
+                },
+                EnvelopeRootUri,
+                catalogOptions: new XmlCatalogOptions { PrivacySafeDiagnostics = false }));
+
         ex.FailureKind.ShouldBe(XmlCatalogFailureKind.ResourceNotFound);
         ex.CatalogUri.ShouldBe(EnvelopeRootUri);
-        ex.Message.ShouldContain("Catalog-mapped resource",Shouldly.Case.Sensitive);
+        ex.Message.ShouldContain("Catalog-mapped resource", Shouldly.Case.Sensitive);
         requestedKeys.ShouldBe(["schemas/missing-uri-target.xsd"]);
     }
     [TestCase(false)]

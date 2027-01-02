@@ -32,7 +32,7 @@ internal static class StreamingValidationRunner
             while (!state.ShouldStopEarly && reader.Read())
                 state.ConsumeToken(ref reader, utf8Xml, baseOffset: 0);
         }
-        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException or OverflowException)
         {
             (XmlSchemaErrorCode code, string rule) = ClassifyReaderError(ex);
             state.RecordFatalSyntaxOrLimitError(code, ex.Message, reader.BytesConsumed, rule, utf8Xml);
@@ -55,7 +55,7 @@ internal static class StreamingValidationRunner
             while (!state.ShouldStopEarly && reader.Read())
                 state.ConsumeToken(ref reader, [], baseOffset: 0);
         }
-        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException or OverflowException)
         {
             (XmlSchemaErrorCode code, string rule) = ClassifyReaderError(ex);
             state.RecordFatalSyntaxOrLimitError(code, ex.Message, reader.BytesConsumed, rule, []);
@@ -72,70 +72,59 @@ internal static class StreamingValidationRunner
         using var state = new StreamingValidationState(schema, options);
         state.MarkHasByteSource();
         var readerState = new Utf8XmlReaderState(options.ReaderOptions);
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(DefaultBufferSize);
-        int buffered = 0;
+        int maxBuf = (int)Math.Min(options.MaxDocumentBytes, Array.MaxLength);
+        int initialBuf = Math.Min(DefaultBufferSize, maxBuf);
+        using var streamBuffer = new Utf8XmlStreamBuffer(
+            utf8Xml,
+            initialBufferSize: initialBuf,
+            maxBufferBytes: maxBuf,
+            leaveOpen: true,
+            zeroBuffersOnDispose: true,
+            maxTotalBytes: options.MaxDocumentBytes);
         long totalConsumed = 0;
-        XmlStreamingRetryState retryState = default;
 
-        try
+        while (!state.ShouldStopEarly)
         {
-            while (!state.ShouldStopEarly)
+            if (!streamBuffer.TryFill())
             {
-                if (buffered == buffer.Length)
-                {
-                    long maxBuffer = Math.Min(options.MaxDocumentBytes, Array.MaxLength);
-                    if (buffer.Length >= maxBuffer)
-                    {
-                        string limitMessage = buffer.Length >= options.MaxDocumentBytes
-                            ? "Single XML token exceeds MaxDocumentBytes."
-                            : "Single XML token exceeds maximum supported buffer size.";
-                        state.RecordFatalSyntaxOrLimitError(XmlSchemaErrorCode.LimitExceeded, limitMessage, totalConsumed, "stx-limit-max-document-bytes", buffer.AsSpan(0, buffered));
-                        break;
-                    }
-                    int nextSize = (int)Math.Min(maxBuffer, (long)buffer.Length * 2);
-                    byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
-                    buffer.AsSpan(0, buffered).CopyTo(grown);
-                    ZeroingArrayPool.Return(buffer);
-                    buffer = grown;
-                }
-
-                int read = utf8Xml.Read(buffer, buffered, buffer.Length - buffered);
-                bool isFinal = read == 0;
-                buffered += read;
-
-                if (totalConsumed + buffered > options.MaxDocumentBytes)
+                if (streamBuffer.IsTotalBytesLimitReached)
                 {
                     state.RecordFatalSyntaxOrLimitError(
                         XmlSchemaErrorCode.LimitExceeded,
                         string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."),
-                        totalConsumed + buffered,
+                        streamBuffer.BytesRead + 1,
                         "stx-limit-max-document-bytes",
-                        buffer.AsSpan(0, buffered));
+                        streamBuffer.Buffer);
                     break;
                 }
-
-                if (retryState.ShouldDefer(buffer.AsSpan(0, buffered), isFinal))
-                    continue;
-
-                int consumed = ProcessChunk(buffer.AsSpan(0, buffered), isFinal, totalConsumed, ref readerState, state);
-                if (consumed > 0)
+                if (streamBuffer.IsBufferLimitReached)
                 {
-                    state.AdvanceChunkLineInfo(buffer.AsSpan(0, consumed));
-                    totalConsumed += consumed;
-                    int leftover = buffered - consumed;
-                    if (leftover > 0)
-                        buffer.AsSpan(consumed, leftover).CopyTo(buffer);
-                    buffered = leftover;
-                }
-                retryState.UpdateAfterPass(buffer.AsSpan(0, buffered), madeProgress: consumed > 0, isFinal, options.MaxDocumentBytes - totalConsumed);
-
-                if (isFinal)
+                    string limitMessage = options.MaxDocumentBytes <= Array.MaxLength
+                        ? "Single XML token exceeds MaxDocumentBytes."
+                        : "Single XML token exceeds maximum supported buffer size.";
+                    state.RecordFatalSyntaxOrLimitError(
+                        XmlSchemaErrorCode.LimitExceeded,
+                        limitMessage,
+                        totalConsumed,
+                        "stx-limit-max-document-bytes",
+                        streamBuffer.Buffer);
                     break;
+                }
             }
-        }
-        finally
-        {
-            ZeroingArrayPool.Return(buffer);
+
+            ReadOnlySpan<byte> window = streamBuffer.Buffer;
+            bool isFinal = streamBuffer.IsEndOfStream;
+
+            int consumed = ProcessChunk(window, isFinal, totalConsumed, ref readerState, state);
+            if (consumed > 0)
+            {
+                state.AdvanceChunkLineInfo(window[..consumed]);
+                totalConsumed += consumed;
+                streamBuffer.Advance(consumed);
+            }
+
+            if (isFinal)
+                break;
         }
 
         return state.Complete();
@@ -151,70 +140,59 @@ internal static class StreamingValidationRunner
         using var state = new StreamingValidationState(schema, options);
         state.MarkHasByteSource();
         var readerState = new Utf8XmlReaderState(options.ReaderOptions);
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(DefaultBufferSize);
-        int buffered = 0;
+        int maxBuf = (int)Math.Min(options.MaxDocumentBytes, Array.MaxLength);
+        int initialBuf = Math.Min(DefaultBufferSize, maxBuf);
+        using var streamBuffer = new Utf8XmlStreamBuffer(
+            utf8Xml,
+            initialBufferSize: initialBuf,
+            maxBufferBytes: maxBuf,
+            leaveOpen: true,
+            zeroBuffersOnDispose: true,
+            maxTotalBytes: options.MaxDocumentBytes);
         long totalConsumed = 0;
-        XmlStreamingRetryState retryState = default;
 
-        try
+        while (!state.ShouldStopEarly)
         {
-            while (!state.ShouldStopEarly)
+            if (!await streamBuffer.TryFillAsync(cancellationToken).ConfigureAwait(false))
             {
-                if (buffered == buffer.Length)
-                {
-                    long maxBuffer = Math.Min(options.MaxDocumentBytes, Array.MaxLength);
-                    if (buffer.Length >= maxBuffer)
-                    {
-                        string limitMessage = buffer.Length >= options.MaxDocumentBytes
-                            ? "Single XML token exceeds MaxDocumentBytes."
-                            : "Single XML token exceeds maximum supported buffer size.";
-                        state.RecordFatalSyntaxOrLimitError(XmlSchemaErrorCode.LimitExceeded, limitMessage, totalConsumed, "stx-limit-max-document-bytes", buffer.AsSpan(0, buffered));
-                        break;
-                    }
-                    int nextSize = (int)Math.Min(maxBuffer, (long)buffer.Length * 2);
-                    byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
-                    buffer.AsSpan(0, buffered).CopyTo(grown);
-                    ZeroingArrayPool.Return(buffer);
-                    buffer = grown;
-                }
-
-                int read = await utf8Xml.ReadAsync(buffer.AsMemory(buffered, buffer.Length - buffered), cancellationToken).ConfigureAwait(false);
-                bool isFinal = read == 0;
-                buffered += read;
-
-                if (totalConsumed + buffered > options.MaxDocumentBytes)
+                if (streamBuffer.IsTotalBytesLimitReached)
                 {
                     state.RecordFatalSyntaxOrLimitError(
                         XmlSchemaErrorCode.LimitExceeded,
                         string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."),
-                        totalConsumed + buffered,
+                        streamBuffer.BytesRead + 1,
                         "stx-limit-max-document-bytes",
-                        buffer.AsSpan(0, buffered));
+                        streamBuffer.Buffer);
                     break;
                 }
-
-                if (retryState.ShouldDefer(buffer.AsSpan(0, buffered), isFinal))
-                    continue;
-
-                int consumed = ProcessChunk(buffer.AsSpan(0, buffered), isFinal, totalConsumed, ref readerState, state);
-                if (consumed > 0)
+                if (streamBuffer.IsBufferLimitReached)
                 {
-                    state.AdvanceChunkLineInfo(buffer.AsSpan(0, consumed));
-                    totalConsumed += consumed;
-                    int leftover = buffered - consumed;
-                    if (leftover > 0)
-                        buffer.AsSpan(consumed, leftover).CopyTo(buffer);
-                    buffered = leftover;
-                }
-                retryState.UpdateAfterPass(buffer.AsSpan(0, buffered), madeProgress: consumed > 0, isFinal, options.MaxDocumentBytes - totalConsumed);
-
-                if (isFinal)
+                    string limitMessage = options.MaxDocumentBytes <= Array.MaxLength
+                        ? "Single XML token exceeds MaxDocumentBytes."
+                        : "Single XML token exceeds maximum supported buffer size.";
+                    state.RecordFatalSyntaxOrLimitError(
+                        XmlSchemaErrorCode.LimitExceeded,
+                        limitMessage,
+                        totalConsumed,
+                        "stx-limit-max-document-bytes",
+                        streamBuffer.Buffer);
                     break;
+                }
             }
-        }
-        finally
-        {
-            ZeroingArrayPool.Return(buffer);
+
+            ReadOnlySpan<byte> window = streamBuffer.Buffer;
+            bool isFinal = streamBuffer.IsEndOfStream;
+
+            int consumed = ProcessChunk(window, isFinal, totalConsumed, ref readerState, state, cancellationToken);
+            if (consumed > 0)
+            {
+                state.AdvanceChunkLineInfo(window[..consumed]);
+                totalConsumed += consumed;
+                streamBuffer.Advance(consumed);
+            }
+
+            if (isFinal)
+                break;
         }
 
         return state.Complete();
@@ -269,7 +247,7 @@ internal static class StreamingValidationRunner
                     continue;
                 }
 
-                long consumed = ProcessSequenceChunk(buffer, isFinal, totalConsumed, ref readerState, state);
+                long consumed = ProcessSequenceChunk(buffer, isFinal, totalConsumed, ref readerState, state, cancellationToken);
                 SequencePosition consumedPos = buffer.GetPosition(consumed);
                 if (consumed > 0)
                 {
@@ -300,15 +278,20 @@ internal static class StreamingValidationRunner
         bool isFinal,
         long baseOffset,
         ref Utf8XmlReaderState readerState,
-        StreamingValidationState state)
+        StreamingValidationState state,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var reader = new Utf8XmlReader(span, isFinal, readerState);
         try
         {
             while (!state.ShouldStopEarly && reader.Read())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
                 state.ConsumeToken(ref reader, span, baseOffset);
+            }
         }
-        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException or OverflowException)
         {
             (XmlSchemaErrorCode code, string rule) = ClassifyReaderError(ex);
             state.RecordFatalSyntaxOrLimitError(code, ex.Message, baseOffset + reader.BytesConsumed, rule, span);
@@ -322,16 +305,21 @@ internal static class StreamingValidationRunner
         bool isFinal,
         long baseOffset,
         ref Utf8XmlReaderState readerState,
-        StreamingValidationState state)
+        StreamingValidationState state,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         ReadOnlySpan<byte> singleSpan = sequence.IsSingleSegment ? sequence.FirstSpan : [];
         var reader = new Utf8XmlReader(sequence, isFinal, readerState);
         try
         {
             while (!state.ShouldStopEarly && reader.Read())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
                 state.ConsumeToken(ref reader, singleSpan, baseOffset);
+            }
         }
-        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or OverflowException)
         {
             (XmlSchemaErrorCode code, string rule) = ClassifyReaderError(ex);
             state.RecordFatalSyntaxOrLimitError(code, ex.Message, baseOffset + reader.BytesConsumed, rule, singleSpan);

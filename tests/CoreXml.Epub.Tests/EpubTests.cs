@@ -853,6 +853,320 @@ public sealed class EpubTests
         }
     }
 
+    [Test]
+    public void PrivacySafeDiagnostics_DefaultTrue_SuppressesAllWireValuesPathsAndExceptions_VerboseFalseRevealsThem()
+    {
+        const string canaryPrefix = "CANARY_EPUB_";
+        const string opfPath = "CANARY_EPUB_DIR/CANARY_EPUB_PKG.opf";
+        const string containerXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <container version="CANARY_EPUB_CVER" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+              <rootfiles>
+                <rootfile full-path="CANARY_EPUB_DIR/CANARY_EPUB_ALT.xml" media-type="CANARY_EPUB_ALT_MT"/>
+                <rootfile full-path="CANARY_EPUB_DIR/CANARY_EPUB_PKG.opf" media-type="application/oebps-package+xml"/>
+              </rootfiles>
+            </container>
+            """;
+
+        const string canaryOpf = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <?xml-stylesheet type="application/CANARY_EPUB_XSL" href="CANARY_EPUB_STYLE.xsl"?>
+            <package xmlns="http://www.idpf.org/2007/opf" version="CANARY_EPUB_VER" unique-identifier="CANARY_EPUB_UID">
+              <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:identifier id="CANARY_EPUB_UID">urn:uuid:a</dc:identifier>
+                <dc:identifier id="CANARY_EPUB_UID">urn:uuid:b</dc:identifier>
+                <meta property="dcterms:modified">CANARY_EPUB_BAD_DATE</meta>
+              </metadata>
+              <metadata/>
+              <manifest>
+                <item id="CANARY_EPUB_NAV" href="CANARY_EPUB_NAV.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+                <item id="CANARY_EPUB_CH1" href="CANARY_EPUB_CH1.xhtml" media-type="application/xhtml+xml" media-overlay="CANARY_EPUB_MISSING_MO"/>
+                <item id="CANARY_EPUB_CH1" href="CANARY_EPUB_DUPID.xhtml" media-type="application/xhtml+xml"/>
+                <item id="CANARY_EPUB_NOMT" href="CANARY_EPUB_NOMT.xhtml" media-type=""/>
+                <item id="CANARY_EPUB_DUPHREF" href="CANARY_EPUB_CH1.xhtml" media-type="application/xhtml+xml"/>
+                <item id="CANARY_EPUB_MISSING" href="CANARY_EPUB_ABSENT.xhtml" media-type="application/xhtml+xml"/>
+                <item id="CANARY_EPUB_BADHREF" href="../CANARY_EPUB_ESCAPE.xhtml" media-type="application/xhtml+xml"/>
+                <item id="CANARY_EPUB_EXT" href="https://CANARY_EPUB_HOST.example/ext" media-type="application/xhtml+xml"/>
+                <item id="CANARY_EPUB_BADMO_REF" href="CANARY_EPUB_CH2.xhtml" media-type="application/xhtml+xml" media-overlay="CANARY_EPUB_BADMO"/>
+                <item id="CANARY_EPUB_BADMO" href="CANARY_EPUB_BADMO.txt" media-type="CANARY_EPUB_NOT_SMIL"/>
+                <item id="CANARY_EPUB_SMIL" href="CANARY_EPUB_MO.smil" media-type="application/smil+xml"/>
+                <item id="CANARY_EPUB_SMIL_BADXML" href="CANARY_EPUB_BAD.smil" media-type="application/smil+xml"/>
+                <item id="CANARY_EPUB_FB1" href="CANARY_EPUB_FB1.bin" media-type="CANARY_EPUB_CUSTOM_MT" fallback="CANARY_EPUB_FB2"/>
+                <item id="CANARY_EPUB_FB2" href="CANARY_EPUB_FB2.bin" media-type="CANARY_EPUB_CUSTOM_MT2" fallback="CANARY_EPUB_FB1"/>
+                <item id="CANARY_EPUB_FBMISS" href="CANARY_EPUB_FBMISS.bin" media-type="CANARY_EPUB_CUSTOM_MT3" fallback="CANARY_EPUB_NOFB"/>
+                <item id="CANARY_EPUB_NONCORE" href="CANARY_EPUB_NC.bin" media-type="CANARY_EPUB_NC_MT"/>
+                <item id="CANARY_EPUB_MATH" href="CANARY_EPUB_MATH.mml" media-type="application/mathml+xml"/>
+                <item id="CANARY_EPUB_SVG_BAD" href="CANARY_EPUB_BAD.svg" media-type="image/svg+xml"/>
+                <item id="CANARY_EPUB_SVG_UNSAFE" href="CANARY_EPUB_UNSAFE.svg" media-type="image/svg+xml"/>
+                <item id="CANARY_EPUB_XHTML_BAD" href="CANARY_EPUB_BAD.xhtml" media-type="application/xhtml+xml"/>
+              </manifest>
+              <manifest/>
+              <spine>
+                <itemref idref="CANARY_EPUB_CH1"/>
+                <itemref idref="CANARY_EPUB_CH1"/>
+                <itemref idref="CANARY_EPUB_UNKNOWN_SPINE"/>
+                <itemref idref="CANARY_EPUB_NONCORE"/>
+              </spine>
+              <spine/>
+            </package>
+            """;
+
+        const string canaryNav = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="en">
+              <head><title>Nav</title></head>
+              <body>
+                <nav epub:type="toc">
+                  <ol>
+                    <li><a href="CANARY_EPUB_NOENTRY.xhtml">Missing</a></li>
+                    <li><a href="../CANARY_EPUB_NAV_TRAVERSE.xhtml">Traverse</a></li>
+                    <li><a href="https://CANARY_EPUB_NAV_EXT.example/p">External</a></li>
+                  </ol>
+                </nav>
+              </body>
+            </html>
+            """;
+
+        const string canaryChapter = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en">
+              <head><title>Ch1</title></head>
+              <body>
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">
+                  <script>alert('CANARY_EPUB_SCRIPT')</script>
+                  <circle cx="5" cy="5" r="4"/>
+                </svg>
+              </body>
+            </html>
+            """;
+
+        const string canarySmil = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <smil xmlns="http://www.w3.org/ns/SMIL" xmlns:epub="http://www.idpf.org/2007/ops" version="CANARY_EPUB_SMILVER">
+              <body>
+                <seq id="s1" epub:textref="#CANARY_EPUB_FRAG">
+                  <par id="p1">
+                    <text src="CANARY_EPUB_SMIL_MISS.xhtml"/>
+                    <audio src="https://CANARY_EPUB_SSRF.example/a.mp3" clipBegin="CANARY_EPUB_BEGIN" clipEnd="CANARY_EPUB_END"/>
+                  </par>
+                  <par id="p2">
+                    <audio clipBegin="10s" clipEnd="2s"/>
+                  </par>
+                </seq>
+              </body>
+            </smil>
+            """;
+
+        const string canaryEncryptionXml = """
+            <encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+              <EncryptedData xmlns="http://www.w3.org/2001/04/xmlenc#">
+                <EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes128-cbc"/>
+                <CipherData><CipherReference URI="../CANARY_EPUB_BAD_CIPHER"/></CipherData>
+              </EncryptedData>
+              <EncryptedData xmlns="http://www.w3.org/2001/04/xmlenc#">
+                <EncryptionMethod Algorithm="https://CANARY_EPUB_ALG.example/content"/>
+                <KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#">
+                  <EncryptedKey xmlns="http://www.w3.org/2001/04/xmlenc#">
+                    <EncryptionMethod Algorithm="https://CANARY_EPUB_ALG.example/key"/>
+                    <DigestMethod xmlns="http://www.w3.org/2000/09/xmldsig#" Algorithm="https://CANARY_EPUB_ALG.example/digest"/>
+                  </EncryptedKey>
+                </KeyInfo>
+                <CipherData><CipherReference URI="CANARY_EPUB_DIR/CANARY_EPUB_CH1.xhtml"/></CipherData>
+              </EncryptedData>
+              <EncryptedData xmlns="http://www.w3.org/2001/04/xmlenc#">
+                <EncryptionMethod Algorithm="http://www.idpf.org/2008/embedding"/>
+                <CipherData><CipherReference URI="CANARY_EPUB_DIR/CANARY_EPUB_CH1.xhtml"/></CipherData>
+              </EncryptedData>
+              <EncryptedData xmlns="http://www.w3.org/2001/04/xmlenc#">
+                <EncryptionMethod Algorithm="http://www.w3.org/2009/xmlenc11#aes256-gcm"/>
+                <CipherData><CipherReference URI="MiMeTyPe"/></CipherData>
+              </EncryptedData>
+              <EncryptedData xmlns="http://www.w3.org/2001/04/xmlenc#">
+                <CipherData><CipherReference URI="CANARY_EPUB_DIR/CANARY_EPUB_CH2.xhtml"/></CipherData>
+              </EncryptedData>
+              <EncryptedData xmlns="http://www.w3.org/2001/04/xmlenc#">
+                <EncryptionMethod Algorithm="https://CANARY_EPUB_ALG.example/dup1"/>
+                <EncryptionMethod Algorithm="https://CANARY_EPUB_ALG.example/dup2"/>
+                <CipherData><CipherReference URI="CANARY_EPUB_DIR/CANARY_EPUB_BADMO.txt"/></CipherData>
+              </EncryptedData>
+            </encryption>
+            """;
+
+        const string canarySignaturesXml = """
+            <signatures xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+              <Signature xmlns="http://www.w3.org/2000/09/xmldsig#">
+                <SignedInfo>
+                  <CanonicalizationMethod Algorithm="https://CANARY_EPUB_ALG.example/c14n"/>
+                  <SignatureMethod Algorithm="https://CANARY_EPUB_ALG.example/sig"/>
+                  <Reference URI="../CANARY_EPUB_SIG_INVALID">
+                    <Transforms>
+                      <Transform Algorithm="http://www.w3.org/2000/09/xmldsig#rsa-sha1#CANARY_EPUB_XFORM"/>
+                    </Transforms>
+                    <DigestMethod Algorithm="https://CANARY_EPUB_ALG.example/sigdigest"/>
+                    <DigestValue>AAAA</DigestValue>
+                  </Reference>
+                  <Reference URI="CANARY_EPUB_DIR/CANARY_EPUB_CH1.xhtml">
+                    <DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
+                    <DigestValue>AAAA</DigestValue>
+                  </Reference>
+                  <Reference URI="CANARY_EPUB_DIR/CANARY_EPUB_CH1.xhtml">
+                    <DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
+                    <DigestValue>AAAA</DigestValue>
+                  </Reference>
+                  <Reference URI="CANARY_EPUB_DIR/CANARY_EPUB_MISSING_SIG_TARGET.xhtml">
+                    <DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
+                    <DigestValue>AAAA</DigestValue>
+                  </Reference>
+                </SignedInfo>
+                <SignatureValue>AAAA</SignatureValue>
+              </Signature>
+            </signatures>
+            """;
+
+        const string unsafeSvg = """
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">
+              <script>alert('CANARY_EPUB_SVG')</script>
+              <rect width="10" height="10"/>
+            </svg>
+            """;
+
+        using MemoryStream epubStream = BuildEpub(entries =>
+        {
+            entries["META-INF/container.xml"] = Encoding.UTF8.GetBytes(containerXml);
+            entries["META-INF/encryption.xml"] = Encoding.UTF8.GetBytes(canaryEncryptionXml);
+            entries["META-INF/signatures.xml"] = Encoding.UTF8.GetBytes(canarySignaturesXml);
+            entries[opfPath] = Encoding.UTF8.GetBytes(canaryOpf);
+            entries["CANARY_EPUB_DIR/CANARY_EPUB_NAV.xhtml"] = Encoding.UTF8.GetBytes(canaryNav);
+            entries["CANARY_EPUB_DIR/CANARY_EPUB_CH1.xhtml"] = Encoding.UTF8.GetBytes(canaryChapter);
+            entries["CANARY_EPUB_DIR/CANARY_EPUB_CH2.xhtml"] = Encoding.UTF8.GetBytes(DefaultChapter);
+            entries["CANARY_EPUB_DIR/CANARY_EPUB_BADMO.txt"] = Encoding.UTF8.GetBytes("not smil");
+            entries["CANARY_EPUB_DIR/CANARY_EPUB_MO.smil"] = Encoding.UTF8.GetBytes(canarySmil);
+            entries["CANARY_EPUB_DIR/CANARY_EPUB_BAD.smil"] = Encoding.UTF8.GetBytes("<smil><broken");
+            entries["CANARY_EPUB_DIR/CANARY_EPUB_FB1.bin"] = [1];
+            entries["CANARY_EPUB_DIR/CANARY_EPUB_FB2.bin"] = [2];
+            entries["CANARY_EPUB_DIR/CANARY_EPUB_FBMISS.bin"] = [3];
+            entries["CANARY_EPUB_DIR/CANARY_EPUB_NC.bin"] = [4];
+            entries["CANARY_EPUB_DIR/CANARY_EPUB_MATH.mml"] = Encoding.UTF8.GetBytes("<math><broken");
+            entries["CANARY_EPUB_DIR/CANARY_EPUB_BAD.svg"] = Encoding.UTF8.GetBytes("<svg><broken");
+            entries["CANARY_EPUB_DIR/CANARY_EPUB_UNSAFE.svg"] = Encoding.UTF8.GetBytes(unsafeSvg);
+            entries["CANARY_EPUB_DIR/CANARY_EPUB_BAD.xhtml"] = Encoding.UTF8.GetBytes("<html><broken");
+        });
+
+        using var ssrfPolicy = new AllowlistedLinkResolverPolicy(allowedHosts: ["allowed.example"]);
+
+        // 1. Default PrivacySafeDiagnostics = true must leak ZERO canary tokens or non-OCF paths.
+        using (EpubPackage safePkg = EpubPackage.Open(epubStream, limits: null, leaveOpen: true))
+        {
+            EpubValidationResult safeRes = EpubValidator.Validate(safePkg, new EpubValidationOptions
+            {
+                LinkPolicy = ssrfPolicy,
+                RequireAccessibilityMetadata = true,
+            });
+            safeRes.IsValid.ShouldBeFalse();
+            safeRes.Diagnostics.Count.ShouldBeGreaterThan(25);
+
+            // Structured SanitizedSvgs dictionary keys remain intact even in privacy-safe mode.
+            safeRes.SanitizedSvgs.ContainsKey("CANARY_EPUB_DIR/CANARY_EPUB_CH1.xhtml#svg1").ShouldBeTrue();
+            safeRes.SanitizedSvgs.ContainsKey("CANARY_EPUB_DIR/CANARY_EPUB_UNSAFE.svg").ShouldBeTrue();
+
+            foreach (EpubDiagnostic d in safeRes.Diagnostics)
+            {
+                d.Message.Contains(canaryPrefix, StringComparison.OrdinalIgnoreCase).ShouldBeFalse($"Diagnostic {d.Code} leaked canary in Message: {d.Message}");
+                d.Message.Contains("MiMeTyPe", StringComparison.Ordinal).ShouldBeFalse($"Diagnostic {d.Code} leaked mixed-case target in Message: {d.Message}");
+                if (d.EntryPath is not null)
+                {
+                    bool isFixedOcfPath = d.EntryPath is "mimetype" or "META-INF/container.xml" or "META-INF/encryption.xml" or "META-INF/signatures.xml";
+                    isFixedOcfPath.ShouldBeTrue($"Diagnostic {d.Code} leaked untrusted EntryPath: {d.EntryPath}");
+                }
+            }
+
+            // Fixed OCF control paths remain reported where applicable.
+            safeRes.Diagnostics.Any(static d => string.Equals(d.EntryPath, "META-INF/container.xml", StringComparison.Ordinal)).ShouldBeTrue();
+            safeRes.Diagnostics.Any(static d => string.Equals(d.EntryPath, "META-INF/encryption.xml", StringComparison.Ordinal)).ShouldBeTrue();
+            safeRes.Diagnostics.Any(static d => string.Equals(d.EntryPath, "META-INF/signatures.xml", StringComparison.Ordinal)).ShouldBeTrue();
+        }
+
+        // 2. Opting out via PrivacySafeDiagnostics = false on both package and validator reveals detailed wire values and paths.
+        epubStream.Position = 0;
+        using (EpubPackage verbosePkg = EpubPackage.Open(epubStream, new EpubPackageLimits { PrivacySafeDiagnostics = false }, leaveOpen: true))
+        {
+            EpubValidationResult verboseRes = EpubValidator.Validate(verbosePkg, new EpubValidationOptions
+            {
+                LinkPolicy = ssrfPolicy,
+                RequireAccessibilityMetadata = true,
+                PrivacySafeDiagnostics = false,
+            });
+            verboseRes.IsValid.ShouldBeFalse();
+            verboseRes.Diagnostics.Any(static d => d.Message.Contains("CANARY_EPUB_VER", StringComparison.Ordinal)).ShouldBeTrue();
+            verboseRes.Diagnostics.Any(static d => d.Message.Contains("MiMeTyPe", StringComparison.Ordinal)).ShouldBeTrue();
+            verboseRes.Diagnostics.Any(static d => string.Equals(d.EntryPath, opfPath, StringComparison.Ordinal)).ShouldBeTrue();
+            verboseRes.Diagnostics.Any(static d => string.Equals(d.EntryPath, "CANARY_EPUB_DIR/CANARY_EPUB_CH1.xhtml#svg1", StringComparison.Ordinal)).ShouldBeTrue();
+        }
+    }
+
+    [Test]
+    public void PrivacySafeDiagnostics_CrossOptionGuard_PackageFalseValidatorTrue_ScrubsAllLeaks()
+    {
+        const string canaryPrefix = "CANARY_CROSS_";
+        const string opfPath = "CANARY_CROSS_DIR/CANARY_CROSS_PKG.opf";
+        const string containerXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <container version="CANARY_CROSS_CVER" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+              <rootfiles>
+                <rootfile full-path="CANARY_CROSS_DIR/CANARY_CROSS_ALT.xml" media-type="CANARY_CROSS_ALT_MT"/>
+                <rootfile full-path="CANARY_CROSS_DIR/CANARY_CROSS_PKG.opf" media-type="application/oebps-package+xml"/>
+              </rootfiles>
+            </container>
+            """;
+
+        const string opfXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="CANARY_CROSS_UID">
+              <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:identifier id="CANARY_CROSS_UID">urn:uuid:1</dc:identifier>
+                <dc:identifier id="CANARY_CROSS_UID">urn:uuid:2</dc:identifier>
+                <dc:title>Cross</dc:title>
+                <dc:language>en</dc:language>
+              </metadata>
+              <manifest>
+                <item id="nav" href="CANARY_CROSS_NAV.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+                <item id="badhref" href="../../CANARY_CROSS_ESC.xhtml" media-type="application/xhtml+xml"/>
+                <item id="ch1" href="CANARY_CROSS_BAD.xhtml" media-type="application/xhtml+xml"/>
+              </manifest>
+              <spine><itemref idref="ch1"/></spine>
+            </package>
+            """;
+
+        using MemoryStream stream = BuildEpub(entries =>
+        {
+            entries["META-INF/container.xml"] = Encoding.UTF8.GetBytes(containerXml);
+            entries[opfPath] = Encoding.UTF8.GetBytes(opfXml);
+            entries["CANARY_CROSS_DIR/CANARY_CROSS_NAV.xhtml"] = Encoding.UTF8.GetBytes("<html xmlns=\"http://www.w3.org/1999/xhtml\"><broken");
+            entries["CANARY_CROSS_DIR/CANARY_CROSS_BAD.xhtml"] = Encoding.UTF8.GetBytes("<html xmlns=\"http://www.w3.org/1999/xhtml\"><broken");
+        });
+
+        // Open package with PrivacySafeDiagnostics = false, validate with default PrivacySafeDiagnostics = true.
+        using EpubPackage pkg = EpubPackage.Open(stream, new EpubPackageLimits { PrivacySafeDiagnostics = false });
+        EpubValidationResult result = EpubValidator.Validate(pkg);
+        result.IsValid.ShouldBeFalse();
+        result.Diagnostics.Any(static d => string.Equals(d.Code, "EPUB_CONTAINER_VERSION", StringComparison.Ordinal)).ShouldBeTrue();
+        result.Diagnostics.Any(static d => string.Equals(d.Code, "EPUB_CONTAINER_ROOTFILE_MEDIATYPE", StringComparison.Ordinal)).ShouldBeTrue();
+        result.Diagnostics.Any(static d => string.Equals(d.Code, "EPUB_OPF_DUPLICATE_UNIQUE_ID", StringComparison.Ordinal)).ShouldBeTrue();
+        result.Diagnostics.Any(static d => string.Equals(d.Code, "EPUB_MANIFEST_INVALID_HREF", StringComparison.Ordinal)).ShouldBeTrue();
+        result.Diagnostics.Any(static d => string.Equals(d.Code, "EPUB_NAV_INVALID_XML", StringComparison.Ordinal)).ShouldBeTrue();
+        result.Diagnostics.Any(static d => string.Equals(d.Code, "EPUB_XHTML_INVALID_XML", StringComparison.Ordinal)).ShouldBeTrue();
+
+        foreach (EpubDiagnostic d in result.Diagnostics)
+        {
+            d.Message.Contains(canaryPrefix, StringComparison.OrdinalIgnoreCase).ShouldBeFalse($"Diagnostic {d.Code} leaked canary in Message: {d.Message}");
+            if (d.EntryPath is not null)
+            {
+                bool isFixedOcfPath = d.EntryPath is "mimetype" or "META-INF/container.xml" or "META-INF/encryption.xml" or "META-INF/signatures.xml";
+                isFixedOcfPath.ShouldBeTrue($"Diagnostic {d.Code} leaked untrusted EntryPath: {d.EntryPath}");
+            }
+        }
+    }
+
     private static MemoryStream BuildBasicEpub(
         string? opfOverride = null,
         string? smilOverride = null,
@@ -886,6 +1200,7 @@ public sealed class EpubTests
             writer.WriteStoredFirstEntry("application/epub+zip");
             foreach (KeyValuePair<string, byte[]> kv in entries)
                 writer.AddEntry(kv.Key, kv.Value, level);
+            writer.Finish();
         }
         ms.Position = 0;
         return ms;

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using CoreXml.Cryptography;
 
 namespace CoreXml.Saml2;
@@ -37,7 +38,10 @@ public static class Saml2HttpPostBinding
 
         byte[] decoded = Saml2HttpRedirectBinding.DecodeStrictBase64(base64Message, effective.MaxPostBase64Bytes);
         if (decoded.Length > effective.MaxXmlBytes)
+        {
+            CryptographicOperations.ZeroMemory(decoded);
             throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_XML_BYTES");
+        }
         return decoded;
     }
 
@@ -49,11 +53,18 @@ public static class Saml2HttpPostBinding
     {
         Saml2VerificationOptions effective = options ?? Saml2VerificationOptions.Default;
         byte[] xml = DecodeMessage(base64Response, effective.Limits);
-        return Saml2ProtocolVerifier.VerifyResponse(xml, trustPolicy, effective);
+        try
+        {
+            return Saml2ProtocolVerifier.VerifyResponse(xml, trustPolicy, effective);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(xml);
+        }
     }
 
-    /// <summary>Decodes a Base64 HTTP-POST <c>SAMLResponse</c> and verifies it asynchronously via <see cref="Saml2ProtocolVerifier.VerifyResponseAsync"/>.</summary>
-    public static ValueTask<Saml2VerifiedResponse> DecodeAndVerifyResponseAsync(
+    /// <summary>Decodes a Base64 HTTP-POST <c>SAMLResponse</c> and verifies it asynchronously via <see cref="Saml2ProtocolVerifier.VerifyResponseAsync(ReadOnlyMemory{byte}, IXmlSignerTrustPolicy, Saml2VerificationOptions?, CancellationToken)"/>.</summary>
+    public static async ValueTask<Saml2VerifiedResponse> DecodeAndVerifyResponseAsync(
         string base64Response,
         IXmlSignerTrustPolicy trustPolicy,
         Saml2VerificationOptions? options = null,
@@ -62,7 +73,14 @@ public static class Saml2HttpPostBinding
         cancellationToken.ThrowIfCancellationRequested();
         Saml2VerificationOptions effective = options ?? Saml2VerificationOptions.Default;
         byte[] xml = DecodeMessage(base64Response, effective.Limits);
-        return Saml2ProtocolVerifier.VerifyResponseAsync(xml, trustPolicy, effective, cancellationToken);
+        try
+        {
+            return await Saml2ProtocolVerifier.VerifyResponseAsync(xml, trustPolicy, effective, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(xml);
+        }
     }
 
     /// <summary>Decodes a Base64 HTTP-POST <c>SAMLRequest</c> and verifies it via <see cref="Saml2ProtocolVerifier.VerifyAuthnRequest"/>.</summary>
@@ -73,7 +91,14 @@ public static class Saml2HttpPostBinding
     {
         Saml2VerificationOptions effective = options ?? Saml2VerificationOptions.Default;
         byte[] xml = DecodeMessage(base64Request, effective.Limits);
-        return Saml2ProtocolVerifier.VerifyAuthnRequest(xml, trustPolicy, effective);
+        try
+        {
+            return Saml2ProtocolVerifier.VerifyAuthnRequest(xml, trustPolicy, effective);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(xml);
+        }
     }
 
     /// <summary>Decodes a Base64 HTTP-POST <c>LogoutRequest</c> and verifies it via <see cref="Saml2ProtocolVerifier.VerifyLogoutRequest"/>.</summary>
@@ -84,7 +109,14 @@ public static class Saml2HttpPostBinding
     {
         Saml2VerificationOptions effective = options ?? Saml2VerificationOptions.Default;
         byte[] xml = DecodeMessage(base64Request, effective.Limits);
-        return Saml2ProtocolVerifier.VerifyLogoutRequest(xml, trustPolicy, effective);
+        try
+        {
+            return Saml2ProtocolVerifier.VerifyLogoutRequest(xml, trustPolicy, effective);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(xml);
+        }
     }
 
     /// <summary>Decodes a Base64 HTTP-POST <c>LogoutResponse</c> and verifies it via <see cref="Saml2ProtocolVerifier.VerifyLogoutResponse"/>.</summary>
@@ -95,7 +127,14 @@ public static class Saml2HttpPostBinding
     {
         Saml2VerificationOptions effective = options ?? Saml2VerificationOptions.Default;
         byte[] xml = DecodeMessage(base64Response, effective.Limits);
-        return Saml2ProtocolVerifier.VerifyLogoutResponse(xml, trustPolicy, effective);
+        try
+        {
+            return Saml2ProtocolVerifier.VerifyLogoutResponse(xml, trustPolicy, effective);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(xml);
+        }
     }
 
     private static Saml2HttpPostPayload EncodeCore(string fieldName, ReadOnlySpan<byte> utf8Xml, string? relayState, Saml2Limits? limits)

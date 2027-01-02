@@ -127,18 +127,18 @@ public sealed class DitavalFilter
         }
         catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
         {
-            throw new PublishingException(PublishingFailureKind.DtdProhibited, $"Invalid DITAVAL XML: {ex.Message}", innerException: ex);
+            throw new PublishingException(PublishingFailureKind.DtdProhibited, "DTD declarations are prohibited in DITAVAL XML.", innerException: ex);
         }
         catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
-            throw new PublishingException(PublishingFailureKind.InvalidXml, $"Invalid DITAVAL XML: {ex.Message}", innerException: ex);
+            throw new PublishingException(PublishingFailureKind.InvalidXml, "Invalid DITAVAL XML document.", innerException: ex);
         }
 
         using (doc)
         {
             XmlElementView root = doc.RootElement;
             if (!root.LocalNameEquals("val"u8))
-                throw new PublishingException(PublishingFailureKind.InvalidXml, $"Expected DITAVAL root <val>, found '{root.LocalName}'.");
+                throw new PublishingException(PublishingFailureKind.InvalidXml, "Expected DITAVAL root <val> element.");
 
             var specific = new Dictionary<string, Dictionary<string, DitavalAction>>(StringComparer.Ordinal);
             var defaultByAtt = new Dictionary<string, DitavalAction>(StringComparer.Ordinal);
@@ -160,7 +160,7 @@ public sealed class DitavalFilter
                     "exclude" => DitavalAction.Exclude,
                     "passthrough" => DitavalAction.Passthrough,
                     "flag" => DitavalAction.Flag,
-                    _ => throw new PublishingException(PublishingFailureKind.InvalidXml, $"Invalid DITAVAL action '{actionText ?? "<missing>"}'."),
+                    _ => throw new PublishingException(PublishingFailureKind.InvalidXml, "Invalid or missing DITAVAL action."),
                 };
 
                 if (string.IsNullOrEmpty(att))
@@ -177,14 +177,14 @@ public sealed class DitavalFilter
                 if (string.IsNullOrEmpty(val))
                 {
                     if (!defaultByAtt.TryAdd(att, action))
-                        throw new PublishingException(PublishingFailureKind.DuplicateDefinition, $"Duplicate default DITAVAL <prop> rule for attribute '{att}'.");
+                        throw new PublishingException(PublishingFailureKind.DuplicateDefinition, "Duplicate default DITAVAL <prop> rule for attribute.");
                 }
                 else
                 {
                     ref Dictionary<string, DitavalAction>? byVal = ref CollectionsMarshal.GetValueRefOrAddDefault(specific, att, out _);
                     byVal ??= [with(StringComparer.Ordinal)];
                     if (!byVal.TryAdd(val, action))
-                        throw new PublishingException(PublishingFailureKind.DuplicateDefinition, $"Duplicate DITAVAL <prop> rule for '{att}={val}'.");
+                        throw new PublishingException(PublishingFailureKind.DuplicateDefinition, "Duplicate DITAVAL <prop> rule for attribute value.");
                 }
             }
 
@@ -203,7 +203,7 @@ public sealed class DitavalFilter
         }
         catch (EncoderFallbackException ex)
         {
-            throw new PublishingException(PublishingFailureKind.InvalidXml, $"Invalid DITAVAL XML: {ex.Message}", innerException: ex);
+            throw new PublishingException(PublishingFailureKind.InvalidXml, "Invalid UTF-16 characters in DITAVAL XML.", innerException: ex);
         }
 
         return Parse(utf8, maxBytes);
@@ -304,6 +304,9 @@ public sealed class DitaMapOptions
     /// <summary>Gets or sets whether the resolver runs in pre-release DITA 2.0 compatibility mode (default <see langword="false"/> for DITA 1.3).</summary>
     public bool IsPreReleaseDita20 { get; set; }
 
+    /// <summary>Gets or sets whether exceptions and diagnostics suppress untrusted wire values, URIs, and raw inner exceptions. Defaults to <see langword="true"/>.</summary>
+    public bool PrivacySafeDiagnostics { get; set; } = true;
+
     internal DitaMapOptions ValidateAndClone()
     {
         if (MaxDepth is <= 0 or > 1024) throw new InvalidOperationException("MaxDepth must be between 1 and 1024.");
@@ -330,6 +333,7 @@ public sealed class DitaMapOptions
             NamedEntityTable = NamedEntityTable,
             DitavalFilter = DitavalFilter,
             IsPreReleaseDita20 = IsPreReleaseDita20,
+            PrivacySafeDiagnostics = PrivacySafeDiagnostics,
         };
     }
 }
@@ -429,7 +433,12 @@ public sealed class DitaMapResolver
         ArgumentException.ThrowIfNullOrEmpty(mapUri);
 
         if (!PublishingPathGuard.TryResolveVirtualReference(null, mapUri, 1024, out string? normMapUri, out _, out string? reason, out PublishingFailureKind fk))
-            throw new PublishingException(fk, $"Invalid DITA map URI '{mapUri}': {reason}", mapUri);
+        {
+            throw new PublishingException(
+                fk,
+                _options.PrivacySafeDiagnostics ? "Invalid DITA map URI." : $"Invalid DITA map URI '{mapUri}': {reason}",
+                _options.PrivacySafeDiagnostics ? null : mapUri);
+        }
 
         var ctx = new ResolutionContext(_resourceProvider, _options);
         byte[] mapBytes = ctx.LoadDocumentBytes(normMapUri);
@@ -440,7 +449,12 @@ public sealed class DitaMapResolver
             XmlElementView root = doc.RootElement;
             string rootClass = root.GetAttribute("class") ?? string.Empty;
             if (!DitaElementClassifier.HasClass(rootClass, "map/map") && !root.LocalNameEquals("map"u8))
-                throw new PublishingException(PublishingFailureKind.InvalidXml, $"Expected DITA map root (class 'map/map' or <map>), found '{root.LocalName}'.", normMapUri);
+            {
+                throw new PublishingException(
+                    PublishingFailureKind.InvalidXml,
+                    _options.PrivacySafeDiagnostics ? "Expected DITA map root (class 'map/map' or <map>)." : $"Expected DITA map root (class 'map/map' or <map>), found '{root.LocalName}'.",
+                    _options.PrivacySafeDiagnostics ? null : normMapUri);
+            }
 
             string? mapTitle = root.GetAttribute("title");
             if (string.IsNullOrWhiteSpace(mapTitle))
@@ -607,14 +621,48 @@ public sealed class DitaMapResolver
             if (_docByteCache.TryGetValue(normalizedUri, out byte[]? cached))
                 return cached;
 
-            ReadOnlyMemory<byte>? raw = _provider(normalizedUri) ?? throw new PublishingException(PublishingFailureKind.UnresolvedReference, $"Offline DITA resource '{normalizedUri}' was not found.", normalizedUri);
+            ReadOnlyMemory<byte>? raw;
+            try
+            {
+                raw = _provider(normalizedUri);
+            }
+            catch (XmlCatalogException ex)
+            {
+                PublishingFailureKind fk = ex.FailureKind switch
+                {
+                    XmlCatalogFailureKind.NetworkSchemeProhibited => PublishingFailureKind.NetworkSchemeProhibited,
+                    XmlCatalogFailureKind.PathTraversal or XmlCatalogFailureKind.SymlinkEscape or XmlCatalogFailureKind.UncPathProhibited => PublishingFailureKind.PathTraversal,
+                    XmlCatalogFailureKind.DtdProhibited => PublishingFailureKind.DtdProhibited,
+                    _ => PublishingFailureKind.UnresolvedReference,
+                };
+                throw CreateDitaException(fk, "DITA catalog resolution rejected resource.", normalizedUri, ex);
+            }
+
+            if (raw is null)
+            {
+                throw new PublishingException(
+                    PublishingFailureKind.UnresolvedReference,
+                    _options.PrivacySafeDiagnostics ? "Offline DITA resource was not found." : $"Offline DITA resource '{normalizedUri}' was not found.",
+                    _options.PrivacySafeDiagnostics ? null : normalizedUri);
+            }
+
             if (raw.Value.Length > _options.MaxDocumentBytes)
-                throw new PublishingException(PublishingFailureKind.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"DITA resource '{normalizedUri}' exceeds MaxDocumentBytes ({_options.MaxDocumentBytes})."), normalizedUri);
+            {
+                throw new PublishingException(
+                    PublishingFailureKind.LimitExceeded,
+                    _options.PrivacySafeDiagnostics
+                        ? string.Create(CultureInfo.InvariantCulture, $"DITA resource exceeds MaxDocumentBytes ({_options.MaxDocumentBytes}).")
+                        : string.Create(CultureInfo.InvariantCulture, $"DITA resource '{normalizedUri}' exceeds MaxDocumentBytes ({_options.MaxDocumentBytes})."),
+                    _options.PrivacySafeDiagnostics ? null : normalizedUri);
+            }
 
             byte[] bytes = raw.Value.ToArray();
             _docByteCache[normalizedUri] = bytes;
             return bytes;
         }
+
+        private PublishingException CreateDitaException(PublishingFailureKind kind, string safeMessage, string uri, Exception ex) =>
+            new(kind, _options.PrivacySafeDiagnostics ? safeMessage : $"{safeMessage} ('{uri}'): {ex.Message}", _options.PrivacySafeDiagnostics ? null : uri, _options.PrivacySafeDiagnostics ? null : ex);
 
         public (XmlDocument Document, DtdInfosetDocument? DtdDocument) ParseDocument(byte[] utf8Bytes, string uri)
         {
@@ -647,19 +695,23 @@ public sealed class DitaMapResolver
                         XmlCatalogFailureKind.DtdProhibited => PublishingFailureKind.DtdProhibited,
                         _ => PublishingFailureKind.UnresolvedReference,
                     };
-                    throw new PublishingException(fk, $"Rejected DITA DTD resource for '{uri}': {ex.Message}", uri, ex);
+                    throw CreateDitaException(fk, "Rejected DITA DTD catalog resource.", uri, ex);
                 }
                 catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
                 {
-                    throw new PublishingException(PublishingFailureKind.DtdProhibited, $"Failed to parse DITA document '{uri}' with DTD Infoset: {ex.Message}", uri, ex);
+                    throw CreateDitaException(PublishingFailureKind.DtdProhibited, "Prohibited DTD construct in DITA document.", uri, ex);
+                }
+                catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxDepthExceeded)
+                {
+                    throw CreateDitaException(PublishingFailureKind.InvalidXml, "DITA document exceeded MaxXmlDepth.", uri, ex);
                 }
                 catch (Exception ex) when (ex is XmlProcessingException or FormatException)
                 {
-                    throw new PublishingException(PublishingFailureKind.InvalidXml, $"Failed to parse DITA document '{uri}' with DTD Infoset: {ex.Message}", uri, ex);
+                    throw CreateDitaException(PublishingFailureKind.InvalidXml, "Failed to parse DITA document with DTD Infoset.", uri, ex);
                 }
                 catch (InvalidOperationException ex)
                 {
-                    throw new PublishingException(PublishingFailureKind.LimitExceeded, $"Rejected DITA document '{uri}': {ex.Message}", uri, ex);
+                    throw CreateDitaException(PublishingFailureKind.LimitExceeded, "Rejected DITA document.", uri, ex);
                 }
             }
 
@@ -674,11 +726,15 @@ public sealed class DitaMapResolver
             }
             catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
             {
-                throw new PublishingException(PublishingFailureKind.DtdProhibited, $"Failed to parse DITA document '{uri}': {ex.Message}", uri, ex);
+                throw CreateDitaException(PublishingFailureKind.DtdProhibited, "DTD declarations are prohibited in DITA document.", uri, ex);
             }
-            catch (Exception ex) when (ex is XmlProcessingException or FormatException)
+            catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxDepthExceeded)
             {
-                throw new PublishingException(PublishingFailureKind.InvalidXml, $"Failed to parse DITA document '{uri}': {ex.Message}", uri, ex);
+                throw CreateDitaException(PublishingFailureKind.InvalidXml, "DITA document exceeded MaxXmlDepth.", uri, ex);
+            }
+            catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+            {
+                throw CreateDitaException(PublishingFailureKind.InvalidXml, "Failed to parse DITA document.", uri, ex);
             }
         }
 
@@ -691,7 +747,7 @@ public sealed class DitaMapResolver
             HashSet<string> activeMaps)
         {
             if (mapDepth > _options.MaxDepth)
-                throw new PublishingException(PublishingFailureKind.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"DITA map depth exceeded MaxDepth ({_options.MaxDepth})."), currentDocUri);
+                throw new PublishingException(PublishingFailureKind.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"DITA map depth exceeded MaxDepth ({_options.MaxDepth})."), _options.PrivacySafeDiagnostics ? null : currentDocUri);
 
             foreach (XmlElementView el in parent.EnumerateElements())
             {
@@ -705,7 +761,7 @@ public sealed class DitaMapResolver
                 {
                     nextScopeDepth++;
                     if (nextScopeDepth > _options.MaxKeyscopeDepth)
-                        throw new PublishingException(PublishingFailureKind.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"DITA keyscope nesting exceeded MaxKeyscopeDepth ({_options.MaxKeyscopeDepth})."), currentDocUri);
+                        throw new PublishingException(PublishingFailureKind.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"DITA keyscope nesting exceeded MaxKeyscopeDepth ({_options.MaxKeyscopeDepth})."), _options.PrivacySafeDiagnostics ? null : currentDocUri);
 
                     childScope = activeScope.GetOrCreateChild(currentDocUri, el.DocumentOrder, FirstScopeToken(ksAttr));
                 }
@@ -728,7 +784,10 @@ public sealed class DitaMapResolver
                         }
                         else
                         {
-                            throw new PublishingException(fk, $"Invalid keydef href '{href}': {err}", currentDocUri);
+                            throw new PublishingException(
+                                fk,
+                                _options.PrivacySafeDiagnostics ? "Invalid DITA keydef href." : $"Invalid keydef href '{href}': {err}",
+                                _options.PrivacySafeDiagnostics ? null : currentDocUri);
                         }
                     }
 
@@ -760,10 +819,16 @@ public sealed class DitaMapResolver
                 if (IsTopicRefElement(el) && string.Equals(format, "ditamap", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(refHref))
                 {
                     if (!PublishingPathGuard.TryResolveVirtualReference(currentDocUri, refHref, 1024, out string? subMapUri, out _, out string? err, out PublishingFailureKind fk))
-                        throw new PublishingException(fk, $"Invalid submap href '{refHref}': {err}", currentDocUri);
+                        throw new PublishingException(
+                            fk,
+                            _options.PrivacySafeDiagnostics ? "Invalid DITA submap href." : $"Invalid submap href '{refHref}': {err}",
+                            _options.PrivacySafeDiagnostics ? null : currentDocUri);
 
                     if (!activeMaps.Add(subMapUri))
-                        throw new PublishingException(PublishingFailureKind.CycleDetected, $"Cyclic submap reference detected involving '{subMapUri}'.", currentDocUri);
+                        throw new PublishingException(
+                            PublishingFailureKind.CycleDetected,
+                            _options.PrivacySafeDiagnostics ? "Cyclic DITA submap reference detected." : $"Cyclic submap reference detected involving '{subMapUri}'.",
+                            _options.PrivacySafeDiagnostics ? null : currentDocUri);
 
                     try
                     {
@@ -794,7 +859,7 @@ public sealed class DitaMapResolver
             List<DitaResolvedTopic> topics)
         {
             if (mapDepth > _options.MaxDepth)
-                throw new PublishingException(PublishingFailureKind.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"DITA map depth exceeded MaxDepth ({_options.MaxDepth})."), currentDocUri);
+                throw new PublishingException(PublishingFailureKind.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"DITA map depth exceeded MaxDepth ({_options.MaxDepth})."), _options.PrivacySafeDiagnostics ? null : currentDocUri);
 
             foreach (XmlElementView el in parent.EnumerateElements())
             {
@@ -837,7 +902,11 @@ public sealed class DitaMapResolver
                     }
                     else
                     {
-                        Diagnostics.Add(new PublishingDiagnostic(PublishingDiagnosticSeverity.Warning, "DITA_UNRESOLVED_KEYREF", $"Unresolved keyref '{keyref}'.", currentDocUri));
+                        Diagnostics.Add(new PublishingDiagnostic(
+                            PublishingDiagnosticSeverity.Warning,
+                            "DITA_UNRESOLVED_KEYREF",
+                            _options.PrivacySafeDiagnostics ? "Unresolved DITA keyref." : $"Unresolved keyref '{keyref}'.",
+                            _options.PrivacySafeDiagnostics ? null : currentDocUri));
                     }
                 }
 
@@ -849,10 +918,16 @@ public sealed class DitaMapResolver
                 {
                     string? refBase = hrefIsNormalized ? null : currentDocUri;
                     if (!PublishingPathGuard.TryResolveVirtualReference(refBase, href, 1024, out string? subMapUri, out _, out string? err, out PublishingFailureKind fk))
-                        throw new PublishingException(fk, $"Invalid submap href '{href}': {err}", currentDocUri);
+                        throw new PublishingException(
+                            fk,
+                            _options.PrivacySafeDiagnostics ? "Invalid DITA submap href." : $"Invalid submap href '{href}': {err}",
+                            _options.PrivacySafeDiagnostics ? null : currentDocUri);
 
                     if (!activeMaps.Add(subMapUri))
-                        throw new PublishingException(PublishingFailureKind.CycleDetected, $"Cyclic submap reference detected involving '{subMapUri}'.", currentDocUri);
+                        throw new PublishingException(
+                            PublishingFailureKind.CycleDetected,
+                            _options.PrivacySafeDiagnostics ? "Cyclic DITA submap reference detected." : $"Cyclic submap reference detected involving '{subMapUri}'.",
+                            _options.PrivacySafeDiagnostics ? null : currentDocUri);
 
                     try
                     {
@@ -874,11 +949,14 @@ public sealed class DitaMapResolver
                 if (!string.IsNullOrEmpty(href))
                 {
                     if (topics.Count >= _options.MaxTopics)
-                        throw new PublishingException(PublishingFailureKind.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"Resolved topic count exceeded MaxTopics ({_options.MaxTopics})."), currentDocUri);
+                        throw new PublishingException(PublishingFailureKind.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"Resolved topic count exceeded MaxTopics ({_options.MaxTopics})."), _options.PrivacySafeDiagnostics ? null : currentDocUri);
 
                     string? refBase = hrefIsNormalized ? null : currentDocUri;
                     if (!PublishingPathGuard.TryResolveVirtualReference(refBase, href, 1024, out string? topicUri, out _, out string? err, out PublishingFailureKind fk))
-                        throw new PublishingException(fk, $"Invalid topic href '{href}': {err}", currentDocUri);
+                        throw new PublishingException(
+                            fk,
+                            _options.PrivacySafeDiagnostics ? "Invalid DITA topic href." : $"Invalid topic href '{href}': {err}",
+                            _options.PrivacySafeDiagnostics ? null : currentDocUri);
 
                     int beforeExpansions = ConrefExpansions;
                     (string? title, string resolvedText, bool topicExcluded) = ResolveTopicDocument(topicUri, childScope);
@@ -927,7 +1005,7 @@ public sealed class DitaMapResolver
             StringBuilder output)
         {
             if (depth > _options.MaxDepth)
-                throw new PublishingException(PublishingFailureKind.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"DITA conref/content depth exceeded MaxDepth ({_options.MaxDepth})."), currentUri);
+                throw new PublishingException(PublishingFailureKind.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"DITA conref/content depth exceeded MaxDepth ({_options.MaxDepth})."), _options.PrivacySafeDiagnostics ? null : currentUri);
 
             if (_options.DitavalFilter is not null && !_options.DitavalFilter.ShouldInclude(element))
                 return;
@@ -946,7 +1024,10 @@ public sealed class DitaMapResolver
                     string? elementId = slash >= 0 ? conkeyref[(slash + 1)..] : null;
                     if (!activeScope.TryResolve(keyName, out DitaKeyDefinition? kdef) || kdef?.ResolvedUri is null)
                     {
-                        throw new PublishingException(PublishingFailureKind.UnresolvedReference, $"Unresolved DITA conkeyref key '{keyName}'.", currentUri);
+                        throw new PublishingException(
+                            PublishingFailureKind.UnresolvedReference,
+                            _options.PrivacySafeDiagnostics ? "Unresolved DITA conkeyref key." : $"Unresolved DITA conkeyref key '{keyName}'.",
+                            _options.PrivacySafeDiagnostics ? null : currentUri);
                     }
 
                     int hash = kdef.ResolvedUri.IndexOf('#', StringComparison.Ordinal);
@@ -1012,19 +1093,25 @@ public sealed class DitaMapResolver
             bool targetIsNormalized = false)
         {
             if (depth > _options.MaxDepth)
-                throw new PublishingException(PublishingFailureKind.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"DITA conref recursion depth exceeded MaxDepth ({_options.MaxDepth})."), currentUri);
+                throw new PublishingException(PublishingFailureKind.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"DITA conref recursion depth exceeded MaxDepth ({_options.MaxDepth})."), _options.PrivacySafeDiagnostics ? null : currentUri);
 
             ConrefExpansions++;
             if (ConrefExpansions > _options.MaxConrefExpansions)
-                throw new PublishingException(PublishingFailureKind.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"DITA conref expansion count exceeded MaxConrefExpansions ({_options.MaxConrefExpansions})."), currentUri);
+                throw new PublishingException(PublishingFailureKind.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"DITA conref expansion count exceeded MaxConrefExpansions ({_options.MaxConrefExpansions})."), _options.PrivacySafeDiagnostics ? null : currentUri);
 
             string? refBase = targetIsNormalized ? null : currentUri;
             if (!PublishingPathGuard.TryResolveVirtualReference(refBase, targetRef, 1024, out string? targetUri, out string? fragment, out string? err, out PublishingFailureKind fk))
-                throw new PublishingException(fk, $"Invalid DITA conref target '{targetRef}': {err}", currentUri);
+                throw new PublishingException(
+                    fk,
+                    _options.PrivacySafeDiagnostics ? "Invalid DITA conref target." : $"Invalid DITA conref target '{targetRef}': {err}",
+                    _options.PrivacySafeDiagnostics ? null : currentUri);
 
             string canonicalRefKey = $"{targetUri}#{fragment ?? string.Empty}";
             if (!activeRefs.Add(canonicalRefKey))
-                throw new PublishingException(PublishingFailureKind.CycleDetected, $"Cyclic DITA conref/conkeyref detected involving '{canonicalRefKey}'.", currentUri);
+                throw new PublishingException(
+                    PublishingFailureKind.CycleDetected,
+                    _options.PrivacySafeDiagnostics ? "Cyclic DITA conref/conkeyref detected." : $"Cyclic DITA conref/conkeyref detected involving '{canonicalRefKey}'.",
+                    _options.PrivacySafeDiagnostics ? null : currentUri);
 
             try
             {
@@ -1033,7 +1120,10 @@ public sealed class DitaMapResolver
                 using (targetDtd)
                 using (targetDoc)
                 {
-                    XmlElementView? resolved = FindConrefTarget(targetDoc.RootElement, fragment) ?? throw new PublishingException(PublishingFailureKind.UnresolvedReference, $"DITA conref target '{canonicalRefKey}' was not found.", currentUri);
+                    XmlElementView? resolved = FindConrefTarget(targetDoc.RootElement, fragment) ?? throw new PublishingException(
+                        PublishingFailureKind.UnresolvedReference,
+                        _options.PrivacySafeDiagnostics ? "DITA conref target was not found." : $"DITA conref target '{canonicalRefKey}' was not found.",
+                        _options.PrivacySafeDiagnostics ? null : currentUri);
                     ExtractAndExpandContent(resolved.Value, targetUri, activeScope, depth, activeRefs, ref title, output);
                 }
             }

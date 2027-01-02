@@ -144,21 +144,16 @@ public sealed class OpcPackageWriter : IDisposable
         _finished = true;
     }
 
-    /// <summary>Finishes the OPC package if not already finished and disposes the underlying ZIP writer.</summary>
+    /// <summary>
+    /// Disposes the underlying ZIP writer. Unfinished OPC packages are aborted without emitting
+    /// <c>[Content_Types].xml</c>, relationships, or the ZIP central directory; call <see cref="Finish"/> explicitly to finalize.
+    /// </summary>
     public void Dispose()
     {
         if (!_disposed)
         {
             _disposed = true;
-            try
-            {
-                if (!_finished)
-                    FinishCore();
-            }
-            finally
-            {
-                _zip.Dispose();
-            }
+            _zip.Dispose();
         }
     }
 

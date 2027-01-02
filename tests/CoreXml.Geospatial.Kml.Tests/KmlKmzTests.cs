@@ -432,12 +432,12 @@ public sealed class KmlKmzTests
             borrowedFlush.DisposeCalls.ShouldBe(0);
         }
 
-        // Write throws IOException with leaveOpen: false -> still returns pooled buffer and closes stream.
+        // Write throws IOException with leaveOpen: false -> aborts buffer without flushing, returns pooled buffer, and closes stream.
         using (var ownedWrite = new FaultingWriteStream(throwOnWrite: true))
         {
             var writer = new KmlWriter(ownedWrite, leaveOpen: false);
             ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => writer.WriteDocument(doc));
-            ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => writer.Dispose());
+            writer.Dispose();
             ownedWrite.Disposed.ShouldBeTrue();
             ownedWrite.DisposeCalls.ShouldBe(1);
             writer.Dispose();

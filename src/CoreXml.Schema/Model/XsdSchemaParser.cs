@@ -81,9 +81,9 @@ internal static class XsdSchemaParser
                 }
                 return HasCurrent;
             }
-            catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+            catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException)
             {
-                throw new XmlSchemaException($"Malformed XSD schema XML: {ex.Message}", XmlSchemaErrorCode.XmlSyntaxError, Location, innerException: ex);
+                throw new XmlSchemaException("Malformed XSD schema XML.", XmlSchemaErrorCode.XmlSyntaxError, Location, innerException: ex);
             }
         }
     }
@@ -1028,15 +1028,22 @@ internal static class XsdSchemaParser
                     _ = ns.DeclareAttributeValue(declaredPrefix, ref stream.Reader);
                     stream.IncrementNsVersion();
                 }
-                catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+                catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException)
                 {
-                    throw new XmlSchemaException($"Invalid XML namespace declaration in schema: {ex.Message}", XmlSchemaErrorCode.XmlSyntaxError, stream.Location, innerException: ex);
+                    throw new XmlSchemaException("Invalid XML namespace declaration in schema.", XmlSchemaErrorCode.XmlSyntaxError, stream.Location, innerException: ex);
                 }
             }
             else if (prefixUtf8.IsEmpty)
             {
-                string attrName = DecodeKnownAttributeName(localUtf8);
-                attrs[attrName] = stream.Reader.GetString();
+                try
+                {
+                    string attrName = DecodeKnownAttributeName(localUtf8);
+                    attrs[attrName] = stream.Reader.GetString();
+                }
+                catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException)
+                {
+                    throw new XmlSchemaException("Malformed XSD schema attribute.", XmlSchemaErrorCode.XmlSyntaxError, stream.Location, innerException: ex);
+                }
             }
         }
     }

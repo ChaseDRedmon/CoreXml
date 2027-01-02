@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using CoreXml.RelaxNg.Nvdl;
 using NUnit.Framework;
@@ -252,6 +253,149 @@ public sealed class RelaxNgSecurityAndBoundsTests
         valid.IsValid.ShouldBeTrue();
         RelaxNgValidationResult invalid = wideChoice.Validate("<r><a/><missing/></r>", wideOpts);
         invalid.IsValid.ShouldBeFalse();
+    }
+
+    [Test]
+    public void Issue1568_WideAmbiguousChoice_BalancedFold_SucceedsForXmlAndCompactSyntax()
+    {
+        const int branches = 2_500;
+
+        var rng = new StringBuilder(
+            "<element name='r' xmlns='http://relaxng.org/ns/structure/1.0' xmlns:a='http://relaxng.org/ns/compatibility/annotations/1.0'><choice>");
+        for (int i = 0; i < branches; i++)
+        {
+            rng.Append(
+                CultureInfo.InvariantCulture,
+                $"<group><element name='a'><optional><attribute name='k' a:defaultValue='v{i}'><text/></attribute></optional><text/></element><element name='b{i}'><empty/></element></group>");
+        }
+        rng.Append("</choice></element>");
+
+        var compileOpts = new RelaxNgCompilationOptions
+        {
+            DetectAmbiguity = false,
+            MaxPatterns = 64_000,
+            MaxPatternExpansionSteps = 500_000,
+        };
+        var valOpts = new RelaxNgValidationOptions
+        {
+            MaxActiveDerivativeStates = 262_144,
+            MaxDerivativeSteps = 4_000_000,
+            CollectInfosetAnnotations = true,
+        };
+
+        RelaxNgSchema xmlSchema = RelaxNgSchema.CompileXml(rng.ToString(), compileOpts);
+        RelaxNgValidationResult xmlValid = xmlSchema.Validate("<r><a k='ok'>hello</a><b2499/></r>", valOpts);
+        xmlValid.IsValid.ShouldBeTrue();
+        RelaxNgValidationResult xmlDefaulted = xmlSchema.Validate("<r><a>hello</a><b2499/></r>", valOpts);
+        xmlDefaulted.IsValid.ShouldBeTrue();
+        xmlDefaulted.DefaultedAttributes.Count.ShouldBeGreaterThan(0);
+        RelaxNgValidationResult xmlInvalid = xmlSchema.Validate("<r><a k='ok'>hello</a><missing/></r>", valOpts);
+        xmlInvalid.IsValid.ShouldBeFalse();
+
+        var rnc = new StringBuilder("start = element r { ");
+        for (int i = 0; i < branches; i++)
+        {
+            if (i > 0)
+                rnc.Append(" | ");
+            rnc.Append(
+                CultureInfo.InvariantCulture,
+                $"(element a {{ attribute k {{ text }}?, text }}, element b{i} {{ empty }})");
+        }
+        rnc.Append(" }");
+
+        RelaxNgSchema compactSchema = RelaxNgSchema.CompileCompact(rnc.ToString(), compileOpts);
+        RelaxNgValidationResult compactValid = compactSchema.Validate("<r><a k='ok'>hello</a><b2499/></r>", valOpts);
+        compactValid.IsValid.ShouldBeTrue();
+        RelaxNgValidationResult compactInvalid = compactSchema.Validate("<r><a k='ok'>hello</a><missing/></r>", valOpts);
+        compactInvalid.IsValid.ShouldBeFalse();
+    }
+
+    [Test]
+    public void Issue1568_DeepNestingUpToMaxDepth1024_AndConstrainedStack_FailClosedCleanly()
+    {
+        const string rng = """
+            <grammar xmlns="http://relaxng.org/ns/structure/1.0"
+                     xmlns:a="http://relaxng.org/ns/compatibility/annotations/1.0">
+              <start><ref name="node"/></start>
+              <define name="node">
+                <element name="n">
+                  <optional>
+                    <attribute name="id"><text/></attribute>
+                  </optional>
+                  <optional>
+                    <attribute name="def" a:defaultValue="1"><text/></attribute>
+                  </optional>
+                  <choice>
+                    <ref name="node"/>
+                    <text/>
+                  </choice>
+                </element>
+              </define>
+            </grammar>
+            """;
+
+        RelaxNgSchema schema = RelaxNgSchema.CompileXml(rng);
+
+        const int depth = 1024;
+        var deepXml = new StringBuilder(depth * 16);
+        for (int i = 0; i < depth; i++)
+            deepXml.Append(CultureInfo.InvariantCulture, $"<n id='{i}'>");
+        deepXml.Append("leaf");
+        for (int i = 0; i < depth; i++)
+            deepXml.Append("</n>");
+
+        var deepOpts = new RelaxNgValidationOptions
+        {
+            MaxDepth = 1024,
+            MaxActiveDerivativeStates = 16_384,
+            MaxDerivativeSteps = 2_000_000,
+            CollectInfosetAnnotations = true,
+            ReaderOptions = new Utf8XmlReaderOptions { MaxDepth = 1024 },
+        };
+
+        RelaxNgValidationResult deepResult = schema.Validate(deepXml.ToString(), deepOpts);
+        deepResult.IsValid.ShouldBeTrue();
+        deepResult.DefaultedAttributes.Count.ShouldBe(depth);
+
+        // On a small-stack thread (256 KiB), verify RuntimeHelpers.TryEnsureSufficientExecutionStack
+        // surfaces RelaxNgErrorCode.LimitExceeded + Truncated = true instead of crashing the process.
+        RelaxNgValidationResult? smallStackResult = null;
+        Exception? threadError = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                smallStackResult = ValidateNearStackLimit(schema, "<n id='0'><n id='1'>leaf</n></n>", deepOpts);
+            }
+            catch (Exception ex)
+            {
+                threadError = ex;
+            }
+        }, maxStackSize: 256 * 1024);
+
+        thread.Start();
+        thread.Join();
+
+        threadError.ShouldBeNull();
+        smallStackResult.ShouldNotBeNull();
+        smallStackResult!.IsValid.ShouldBeFalse();
+        smallStackResult.Truncated.ShouldBeTrue();
+        smallStackResult.Diagnostics.Any(d => d.ErrorCode == RelaxNgErrorCode.LimitExceeded).ShouldBeTrue();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static RelaxNgValidationResult ValidateNearStackLimit(
+        RelaxNgSchema schema,
+        string xml,
+        RelaxNgValidationOptions options,
+        int depth = 0)
+    {
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack() || depth >= 16_384)
+            return schema.Validate(xml, options);
+
+        RelaxNgValidationResult result = ValidateNearStackLimit(schema, xml, options, depth + 1);
+        GC.KeepAlive(xml);
+        return result;
     }
 
     private sealed class DripStream(byte[] data, int chunk) : Stream

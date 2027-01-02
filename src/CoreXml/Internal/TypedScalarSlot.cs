@@ -383,7 +383,7 @@ internal abstract class TypedScalarSlot
 
         StackBuffer128<byte> sbInitStorage = default;
         Span<byte> sbInit = sbInitStorage.AsSpan();
-        var sb = new FastUtf8Buffer(sbInit);
+        var sb = new FastUtf8Buffer(sbInit, zeroInitialBufferOnDispose: true);
         try
         {
             WriteScalarUtf8ToBuffer(ref sb, value);
@@ -423,7 +423,7 @@ internal abstract class TypedScalarSlot
 
         StackBuffer128<byte> sbInitStorage = default;
         Span<byte> sbInit = sbInitStorage.AsSpan();
-        var sb = new FastUtf8Buffer(sbInit);
+        var sb = new FastUtf8Buffer(sbInit, zeroInitialBufferOnDispose: true);
         try
         {
             WriteScalarUtf8ToBuffer(ref sb, value);

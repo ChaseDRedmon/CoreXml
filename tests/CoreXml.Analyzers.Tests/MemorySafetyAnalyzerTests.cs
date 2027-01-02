@@ -460,15 +460,15 @@ public sealed class MemorySafetyAnalyzerTests
     }
 
     [Test]
-    public async Task CXMS001_allows_clearArray_false_only_inside_CoreXml_Internal_ZeroingArrayPool_after_ZeroMemory()
+    public async Task CXMS001_allows_clearArray_false_only_inside_CoreXml_XmlZeroingArrayPool_after_ZeroMemory()
     {
         const string validSource = """
             using System.Buffers;
             using System.Security.Cryptography;
 
-            namespace CoreXml.Internal;
+            namespace CoreXml;
 
-            internal static class ZeroingArrayPool
+            internal static class XmlZeroingArrayPool
             {
                 public static void ReturnUnconditional(byte[] array, ArrayPool<byte> pool)
                 {
@@ -497,14 +497,37 @@ public sealed class MemorySafetyAnalyzerTests
             d.Severity.ShouldBe(DiagnosticSeverity.Error);
         });
 
+        // Legacy CoreXml.Internal.ZeroingArrayPool must no longer call ArrayPool.Return(..., clearArray: false) directly.
+        const string legacyHelperDirectReturn = """
+            using System.Buffers;
+            using System.Security.Cryptography;
+
+            namespace CoreXml.Internal;
+
+            internal static class ZeroingArrayPool
+            {
+                public static void ReturnUnconditional(byte[] array, ArrayPool<byte> pool)
+                {
+                    if (array.Length > 0)
+                        CryptographicOperations.ZeroMemory(array);
+                    pool.Return(array, clearArray: false);
+                }
+            }
+            """;
+
+        ImmutableArray<Diagnostic> legacyDiags = await AnalyzeAsync(legacyHelperDirectReturn, assemblyName: "CoreXml");
+        legacyDiags.Length.ShouldBe(1);
+        legacyDiags[0].Id.ShouldBe(MemorySafetyAnalyzer.ArrayPoolReturnMustClearId);
+        legacyDiags[0].Severity.ShouldBe(DiagnosticSeverity.Error);
+
         const string invalidInHelperSource = """
             using System;
             using System.Buffers;
             using System.Security.Cryptography;
 
-            namespace CoreXml.Internal
+            namespace CoreXml
             {
-            internal static class ZeroingArrayPool
+            internal static class XmlZeroingArrayPool
             {
                 public static void NoZeroMemory(byte[] array, ArrayPool<byte> pool)
                 {
@@ -594,7 +617,7 @@ public sealed class MemorySafetyAnalyzerTests
 
             internal static class Outer
             {
-                internal static class ZeroingArrayPool
+                internal static class XmlZeroingArrayPool
                 {
                     public static void Nested(byte[] array, ArrayPool<byte> pool)
                     {
@@ -606,9 +629,9 @@ public sealed class MemorySafetyAnalyzerTests
 
             }
 
-            namespace CoreXml.Internal.Sub
+            namespace CoreXml.Sub
             {
-                internal static class ZeroingArrayPool
+                internal static class XmlZeroingArrayPool
                 {
                     public static void SubNamespace(byte[] array, ArrayPool<byte> pool)
                     {
@@ -629,7 +652,7 @@ public sealed class MemorySafetyAnalyzerTests
     }
 
     [Test]
-    public async Task CXMS001_allows_char_array_clearArray_false_only_inside_CoreXml_Internal_ZeroingArrayPool_with_full_MemoryMarshal_AsBytes()
+    public async Task CXMS001_allows_char_array_clearArray_false_only_inside_CoreXml_XmlZeroingArrayPool_with_full_MemoryMarshal_AsBytes()
     {
         const string validSource = """
             using System;
@@ -637,9 +660,9 @@ public sealed class MemorySafetyAnalyzerTests
             using System.Runtime.InteropServices;
             using System.Security.Cryptography;
 
-            namespace CoreXml.Internal;
+            namespace CoreXml;
 
-            internal static class ZeroingArrayPool
+            internal static class XmlZeroingArrayPool
             {
                 public static void ReturnCharSpan(char[] array, ArrayPool<char> pool)
                 {
@@ -663,16 +686,16 @@ public sealed class MemorySafetyAnalyzerTests
         wrongAsmDiags.Length.ShouldBe(2);
         wrongAsmDiags.ShouldAllMatch(static d => d.Id.ShouldBe(MemorySafetyAnalyzer.ArrayPoolReturnMustClearId));
 
-        // Partial slice or missing ZeroMemory or different symbol must fail CXMS001 even inside CoreXml.Internal.ZeroingArrayPool.
+        // Partial slice or missing ZeroMemory or different symbol must fail CXMS001 even inside CoreXml.XmlZeroingArrayPool.
         const string invalidSource = """
             using System;
             using System.Buffers;
             using System.Runtime.InteropServices;
             using System.Security.Cryptography;
 
-            namespace CoreXml.Internal;
+            namespace CoreXml;
 
-            internal static class ZeroingArrayPool
+            internal static class XmlZeroingArrayPool
             {
                 public static void SlicedCharSpan(char[] array, ArrayPool<char> pool)
                 {
@@ -716,6 +739,638 @@ public sealed class MemorySafetyAnalyzerTests
             d.Id.ShouldBe(MemorySafetyAnalyzer.ArrayPoolReturnMustClearId);
             d.Severity.ShouldBe(DiagnosticSeverity.Error);
         });
+    }
+
+    [Test]
+    public async Task CXMS005_tracks_XmlZeroingMemoryPool_Rent_and_static_factory_helpers()
+    {
+        const string badSource = """
+            using System;
+            using System.Buffers;
+            using CoreXml;
+
+            internal static class PooledFactory
+            {
+                internal static XmlPooledBufferWriter CreateWriter() => new XmlPooledBufferWriter(64);
+                internal static XmlPooledBufferWriter RentWriter() => new XmlPooledBufferWriter(64);
+            }
+
+            internal static class BadCallers
+            {
+                internal static void UndisposedRentLease()
+                {
+                    IMemoryOwner<byte> lease = XmlZeroingMemoryPool.Shared.Rent(32);
+                    _ = lease.Memory.Length;
+                }
+
+                internal static void UndisposedFactoryResult()
+                {
+                    var w1 = PooledFactory.CreateWriter();
+                    var w2 = PooledFactory.RentWriter();
+                    _ = w1.WrittenCount + w2.WrittenCount;
+                }
+            }
+            """;
+
+        ImmutableArray<Diagnostic> badDiags = await AnalyzeAsync(badSource);
+        badDiags.Length.ShouldBe(3);
+        badDiags.ShouldAllMatch(static d =>
+        {
+            d.Id.ShouldBe(MemorySafetyAnalyzer.PooledDisposableMustBeDisposedId);
+            d.Severity.ShouldBe(DiagnosticSeverity.Error);
+        });
+
+        const string goodSource = """
+            using System;
+            using System.Buffers;
+            using CoreXml;
+
+            internal static class PooledFactory
+            {
+                internal static XmlPooledBufferWriter CreateWriter() => new XmlPooledBufferWriter(64);
+            }
+
+            internal static class GoodCallers
+            {
+                internal static void ProperlyDisposed()
+                {
+                    using IMemoryOwner<byte> lease = XmlZeroingMemoryPool.Shared.Rent(32);
+                    using var w = PooledFactory.CreateWriter();
+                    _ = lease.Memory.Length + w.WrittenCount;
+                }
+            }
+            """;
+
+        (await AnalyzeAsync(goodSource)).ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task CXMS005_tracks_XmlEncryptedSpillBuffer_and_XmlMultipartWriter()
+    {
+        const string badSource = """
+            using System.IO;
+            using CoreXml;
+            using CoreXml.Mtom;
+
+            internal static class BadNewPrimitives
+            {
+                internal static void UndisposedSpillAndMultipart(Stream dest)
+                {
+                    var spill = new XmlEncryptedSpillBuffer(64, 1024);
+                    _ = spill.Length;
+
+                    var writer = new XmlMultipartWriter(dest);
+                    _ = writer.Boundary;
+                }
+            }
+            """;
+
+        ImmutableArray<Diagnostic> badDiags = await AnalyzeAsync(badSource);
+        badDiags.Length.ShouldBe(2);
+        badDiags.ShouldAllMatch(static d =>
+        {
+            d.Id.ShouldBe(MemorySafetyAnalyzer.PooledDisposableMustBeDisposedId);
+            d.Severity.ShouldBe(DiagnosticSeverity.Error);
+        });
+
+        const string goodSource = """
+            using System.IO;
+            using System.Threading.Tasks;
+            using CoreXml;
+            using CoreXml.Mtom;
+
+            internal static class GoodNewPrimitives
+            {
+                internal static async Task ProperlyDisposedAsync(Stream dest)
+                {
+                    await using var spill = new XmlEncryptedSpillBuffer(64, 1024);
+                    using var writer = new XmlMultipartWriter(dest);
+                    _ = spill.Length + writer.PartCount;
+                }
+            }
+            """;
+
+        (await AnalyzeAsync(goodSource)).ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task CXMS006_flags_direct_mutable_field_in_pool_Return_and_allows_local_swap_or_readonly_field()
+    {
+        const string badSource = """
+            using System.Buffers;
+            using CoreXml;
+            using CoreXml.Internal;
+
+            internal sealed class BadPoolOwner
+            {
+                private byte[]? _bytes;
+                private byte[]? _publicBytes;
+                private int[]? _ints;
+
+                internal void ReturnDirectly()
+                {
+                    if (_bytes is not null)
+                    {
+                        ZeroingArrayPool.Return(_bytes);
+                        _bytes = null;
+                    }
+
+                    if (_publicBytes is not null)
+                    {
+                        XmlZeroingArrayPool.Return(_publicBytes);
+                        _publicBytes = null;
+                    }
+
+                    if (_ints is not null)
+                    {
+                        ArrayPool<int>.Shared.Return(_ints, clearArray: true);
+                        _ints = null;
+                    }
+                }
+            }
+            """;
+
+        ImmutableArray<Diagnostic> badDiags = await AnalyzeAsync(badSource);
+        badDiags.Length.ShouldBe(3);
+        badDiags.ShouldAllMatch(static d =>
+        {
+            d.Id.ShouldBe(MemorySafetyAnalyzer.PoolReturnMustClearFieldFirstId);
+            d.Severity.ShouldBe(DiagnosticSeverity.Error);
+        });
+
+        const string goodSource = """
+            using System.Buffers;
+            using CoreXml;
+            using CoreXml.Internal;
+
+            internal sealed class GoodPoolOwner
+            {
+                private readonly int[] _fixed = ArrayPool<int>.Shared.Rent(8);
+                private byte[]? _bytes;
+                private byte[]? _publicBytes;
+                private int[]? _ints;
+
+                internal void ReturnSafely()
+                {
+                    byte[]? bytes = _bytes;
+                    _bytes = null;
+                    if (bytes is not null)
+                        ZeroingArrayPool.Return(bytes);
+
+                    byte[]? publicBytes = _publicBytes;
+                    _publicBytes = null;
+                    if (publicBytes is not null)
+                        XmlZeroingArrayPool.Return(publicBytes);
+
+                    int[]? ints = _ints;
+                    _ints = null;
+                    if (ints is not null)
+                        ArrayPool<int>.Shared.Return(ints, clearArray: true);
+
+                    ArrayPool<int>.Shared.Return(_fixed, clearArray: true);
+                }
+            }
+            """;
+
+        (await AnalyzeAsync(goodSource)).ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task CXMS007_flags_IOException_catch_without_InvalidDataException_on_ZIP_or_deflate()
+    {
+        const string badSource = """
+            using System;
+            using System.IO;
+            using System.IO.Compression;
+
+            internal static class BadZipCatch
+            {
+                internal static void DirectIoCatch(Stream s)
+                {
+                    try
+                    {
+                        using var z = new DeflateStream(s, CompressionMode.Decompress, leaveOpen: true);
+                        _ = z.ReadByte();
+                    }
+                    catch (IOException)
+                    {
+                    }
+                }
+
+                internal static void FilteredIoCatch(Stream s)
+                {
+                    try
+                    {
+                        using var z = new GZipStream(s, CompressionMode.Decompress, leaveOpen: true);
+                        _ = z.ReadByte();
+                    }
+                    catch (IOException ex) when (ex.HResult != 0)
+                    {
+                    }
+                }
+
+                internal static void ExceptionFilterIoOnly(Stream s)
+                {
+                    try
+                    {
+                        using var a = new ZipArchive(s, ZipArchiveMode.Read, leaveOpen: true);
+                        _ = a.Entries.Count;
+                    }
+                    catch (Exception ex) when (ex is IOException)
+                    {
+                    }
+                }
+            }
+            """;
+
+        ImmutableArray<Diagnostic> badDiags = await AnalyzeAsync(badSource);
+        badDiags.Length.ShouldBe(3);
+        badDiags.ShouldAllMatch(static d =>
+        {
+            d.Id.ShouldBe(MemorySafetyAnalyzer.CatchIoWithoutInvalidDataOnZipOrDeflateId);
+            d.Severity.ShouldBe(DiagnosticSeverity.Error);
+        });
+
+        const string goodSource = """
+            using System;
+            using System.IO;
+            using System.IO.Compression;
+
+            internal static class GoodZipCatch
+            {
+                internal static void CombinedFilter(Stream s)
+                {
+                    try
+                    {
+                        using var z = new DeflateStream(s, CompressionMode.Decompress, leaveOpen: true);
+                        _ = z.ReadByte();
+                    }
+                    catch (Exception ex) when (ex is IOException or InvalidDataException)
+                    {
+                    }
+                }
+
+                internal static void SeparateInvalidDataCatch(Stream s)
+                {
+                    try
+                    {
+                        using var z = new GZipStream(s, CompressionMode.Decompress, leaveOpen: true);
+                        _ = z.ReadByte();
+                    }
+                    catch (IOException) { }
+                    catch (InvalidDataException) { }
+                }
+
+                internal static void CatchAllException(Stream s)
+                {
+                    try
+                    {
+                        using var a = new ZipArchive(s, ZipArchiveMode.Read, leaveOpen: true);
+                        _ = a.Entries.Count;
+                    }
+                    catch (Exception) { }
+                }
+
+                internal static void NonZipIoCatch(Stream s)
+                {
+                    try
+                    {
+                        _ = s.ReadByte();
+                    }
+                    catch (IOException) { }
+                }
+            }
+            """;
+
+        (await AnalyzeAsync(goodSource)).ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task CXMS008_flags_unisolated_multi_field_Dispose_and_DisposeAsync_and_allows_nested_try_finally()
+    {
+        const string badSource = """
+            using System;
+            using System.IO;
+            using System.Threading.Tasks;
+
+            internal sealed class BadDisposer : IDisposable, IAsyncDisposable
+            {
+                private readonly MemoryStream _a = new();
+                private readonly MemoryStream _b = new();
+
+                public void Dispose()
+                {
+                    _a.Dispose();
+                    _b.Dispose();
+                }
+
+                public async ValueTask DisposeAsync()
+                {
+                    await _a.DisposeAsync().ConfigureAwait(false);
+                    await _b.DisposeAsync().ConfigureAwait(false);
+                }
+            }
+
+            internal sealed class BadNullGuardedAndSwappedDisposer : IDisposable, IAsyncDisposable
+            {
+                private MemoryStream? _a = new();
+                private MemoryStream? _b = new();
+
+                public void Dispose()
+                {
+                    MemoryStream? a = _a;
+                    _a = null;
+                    MemoryStream? b = _b;
+                    _b = null;
+                    a?.Dispose();
+                    b?.Dispose();
+                }
+
+                public async ValueTask DisposeAsync()
+                {
+                    if (_a is not null)
+                    {
+                        await _a.DisposeAsync().ConfigureAwait(false);
+                        _a = null;
+                    }
+                    if (_b is not null)
+                    {
+                        await _b.DisposeAsync().ConfigureAwait(false);
+                        _b = null;
+                    }
+                }
+            }
+            """;
+
+        ImmutableArray<Diagnostic> badDiags = await AnalyzeAsync(badSource);
+        badDiags.Length.ShouldBe(4);
+        badDiags.ShouldAllMatch(static d =>
+        {
+            d.Id.ShouldBe(MemorySafetyAnalyzer.DisposeMustIsolateMultipleOwnedResourcesId);
+            d.Severity.ShouldBe(DiagnosticSeverity.Error);
+        });
+
+        const string goodSource = """
+            using System;
+            using System.IO;
+            using System.Threading.Tasks;
+
+            internal sealed class GoodDisposer : IDisposable, IAsyncDisposable
+            {
+                private readonly MemoryStream _a = new();
+                private readonly MemoryStream _b = new();
+
+                public void Dispose()
+                {
+                    try
+                    {
+                        _a.Dispose();
+                    }
+                    finally
+                    {
+                        _b.Dispose();
+                    }
+                }
+
+                public async ValueTask DisposeAsync()
+                {
+                    try
+                    {
+                        await _a.DisposeAsync().ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        await _b.DisposeAsync().ConfigureAwait(false);
+                    }
+                }
+            }
+            """;
+
+        (await AnalyzeAsync(goodSource)).ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task CXMS009_flags_unguarded_dual_pooled_rentals_and_allows_try_using_and_sequential_return()
+    {
+        const string badSource = """
+            using System.Buffers;
+            using CoreXml.Internal;
+
+            internal static class BadRentals
+            {
+                internal static void TwoLiveRentals()
+                {
+                    byte[] a = ArrayPool<byte>.Shared.Rent(16);
+                    byte[] b = ArrayPool<byte>.Shared.Rent(32);
+                    try
+                    {
+                        _ = a.Length + b.Length;
+                    }
+                    finally
+                    {
+                        ZeroingArrayPool.Return(a);
+                        ZeroingArrayPool.Return(b);
+                    }
+                }
+
+                internal static void MultiDeclaratorRentals()
+                {
+                    int[] x = ArrayPool<int>.Shared.Rent(8), y = ArrayPool<int>.Shared.Rent(16);
+                    try
+                    {
+                        _ = x.Length + y.Length;
+                    }
+                    finally
+                    {
+                        ArrayPool<int>.Shared.Return(x, clearArray: true);
+                        ArrayPool<int>.Shared.Return(y, clearArray: true);
+                    }
+                }
+
+                internal static void InnerLocalFollowedByOuterTargetInsideTry()
+                {
+                    byte[]? b = null;
+                    try
+                    {
+                        byte[] a = ArrayPool<byte>.Shared.Rent(16);
+                        b = ArrayPool<byte>.Shared.Rent(32);
+                        ZeroingArrayPool.Return(a);
+                    }
+                    finally
+                    {
+                        if (b is not null) ZeroingArrayPool.Return(b);
+                    }
+                }
+            }
+            """;
+
+        ImmutableArray<Diagnostic> badDiags = await AnalyzeAsync(badSource);
+        badDiags.Length.ShouldBe(3);
+        badDiags.ShouldAllMatch(static d =>
+        {
+            d.Id.ShouldBe(MemorySafetyAnalyzer.DualPooledRentalMustBeGuardedId);
+            d.Severity.ShouldBe(DiagnosticSeverity.Error);
+        });
+
+        const string goodSource = """
+            using System.Buffers;
+            using CoreXml;
+            using CoreXml.Internal;
+
+            internal sealed class GoodRentals
+            {
+                private readonly byte[] _a;
+                private readonly byte[] _b;
+
+                internal GoodRentals()
+                {
+                    _a = ArrayPool<byte>.Shared.Rent(16);
+                    _b = ArrayPool<byte>.Shared.Rent(32);
+                }
+
+                internal static void GuardedSecondRent()
+                {
+                    byte[] a = ArrayPool<byte>.Shared.Rent(16);
+                    byte[]? b = null;
+                    try
+                    {
+                        b = ArrayPool<byte>.Shared.Rent(32);
+                        _ = a.Length + b.Length;
+                    }
+                    finally
+                    {
+                        try { XmlZeroingArrayPool.Return(a); }
+                        finally { if (b is not null) XmlZeroingArrayPool.Return(b); }
+                    }
+                }
+
+                internal static void UsingMemoryPoolRent()
+                {
+                    using var a = MemoryPool<byte>.Shared.Rent(16);
+                    using var b = MemoryPool<byte>.Shared.Rent(32);
+                    _ = a.Memory.Length + b.Memory.Length;
+                }
+
+                internal static void ReturnedBeforeSecondRent()
+                {
+                    byte[] a = ArrayPool<byte>.Shared.Rent(16);
+                    ZeroingArrayPool.Return(a);
+                    byte[] b = ArrayPool<byte>.Shared.Rent(32);
+                    XmlZeroingArrayPool.Return(b);
+                    byte[] c = ArrayPool<byte>.Shared.Rent(64);
+                    XmlZeroingArrayPool.Return(c);
+                }
+
+                internal static void OuterDeclaredInsideTryFinally()
+                {
+                    byte[]? a = null;
+                    byte[]? b = null;
+                    try
+                    {
+                        a = ArrayPool<byte>.Shared.Rent(16);
+                        b = ArrayPool<byte>.Shared.Rent(32);
+                        _ = a.Length + b.Length;
+                    }
+                    finally
+                    {
+                        try { if (a is not null) ZeroingArrayPool.Return(a); }
+                        finally { if (b is not null) ZeroingArrayPool.Return(b); }
+                    }
+                }
+            }
+            """;
+
+        (await AnalyzeAsync(goodSource)).ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task CXMS010_flags_exception_Message_interpolation_and_concatenation_in_throw_and_allows_PrivacySafe_guard()
+    {
+        const string badSource = """
+            using System;
+            using System.Globalization;
+
+            internal static class BadThrows
+            {
+                internal static void Interpolated()
+                {
+                    try { throw new InvalidOperationException("raw"); }
+                    catch (InvalidOperationException ex)
+                    {
+                        throw new FormatException($"Failed: {ex.Message}", ex);
+                    }
+                }
+
+                internal static void StringCreateInterpolated()
+                {
+                    try { throw new InvalidOperationException("raw"); }
+                    catch (InvalidOperationException ex)
+                    {
+                        throw new FormatException(string.Create(CultureInfo.InvariantCulture, $"Failed: {ex.Message}"), ex);
+                    }
+                }
+
+                internal static void Concatenated()
+                {
+                    try { throw new InvalidOperationException("raw"); }
+                    catch (InvalidOperationException ex)
+                    {
+                        throw new FormatException("Failed: " + ex.Message, ex);
+                    }
+                }
+            }
+            """;
+
+        ImmutableArray<Diagnostic> badDiags = await AnalyzeAsync(badSource);
+        badDiags.Length.ShouldBe(3);
+        badDiags.ShouldAllMatch(static d =>
+        {
+            d.Id.ShouldBe(MemorySafetyAnalyzer.CatchMustNotInterpolateExceptionMessageInThrowId);
+            d.Severity.ShouldBe(DiagnosticSeverity.Error);
+        });
+
+        const string goodSource = """
+            using System;
+
+            internal static class GoodThrows
+            {
+                internal static void Scrubbed()
+                {
+                    try { throw new InvalidOperationException("raw"); }
+                    catch (InvalidOperationException ex)
+                    {
+                        throw new FormatException("Input could not be parsed.", ex);
+                    }
+                }
+
+                internal static void PrivacySafeOptOut(bool privacySafe)
+                {
+                    try { throw new InvalidOperationException("raw"); }
+                    catch (InvalidOperationException ex)
+                    {
+                        if (privacySafe)
+                            throw new FormatException("Input could not be parsed.");
+                        else
+                            throw new FormatException($"Verbose diagnostic: {ex.Message}", ex);
+                    }
+                }
+
+                internal static void PrivacySafeTernaryOptOut(bool privacySafeDiagnostics)
+                {
+                    try { throw new InvalidOperationException("raw"); }
+                    catch (InvalidOperationException ex)
+                    {
+                        throw new FormatException(
+                            privacySafeDiagnostics
+                                ? "Input could not be parsed."
+                                : $"Verbose diagnostic: {ex.Message}",
+                            ex);
+                    }
+                }
+            }
+            """;
+
+        (await AnalyzeAsync(goodSource)).ShouldBeEmpty();
     }
 
     private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(
