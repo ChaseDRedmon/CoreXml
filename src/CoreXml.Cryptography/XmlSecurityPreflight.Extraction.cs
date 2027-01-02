@@ -57,6 +57,7 @@ internal ref struct PreflightExtractionState
     public bool CaptureMissingNamespaces;
     public bool HasSignatureParentSelector;
     public bool AllowReferenceTypeAttribute;
+    public bool AllowExternalStrReference;
     public IXmlCustomSignatureProvider? CustomSignatureProvider;
     public IXmlKeyAgreementProvider? KeyAgreementProvider;
     public ReadOnlySpan<(byte[] Prefix, byte[] Uri)> InheritedNamespaces;

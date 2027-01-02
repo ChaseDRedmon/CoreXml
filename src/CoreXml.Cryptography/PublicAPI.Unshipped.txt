@@ -2,6 +2,8 @@
 CoreXml.Cryptography.IAsyncXmlSignerTrustPolicy
 CoreXml.Cryptography.IAsyncXmlSignerTrustPolicy.EvaluateSignerAsync(CoreXml.Cryptography.XmlSignerEvaluationContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.Cryptography.XmlTrustDecision!>
 CoreXml.Cryptography.IAsyncXmlSignerTrustPolicy.ResolveCandidateCertificatesAsync(CoreXml.Cryptography.XmlSignerHint! untrustedHint, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<System.Security.Cryptography.X509Certificates.X509Certificate2!>!>
+CoreXml.Cryptography.IXmlSecurityTokenReferenceResolver
+CoreXml.Cryptography.IXmlSecurityTokenReferenceResolver.ResolveCertificates(CoreXml.Cryptography.XmlSecurityTokenReference! reference, System.ReadOnlyMemory<byte> documentUtf8, CoreXml.Cryptography.XmlSecurityLimits! limits) -> System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>!
 CoreXml.Cryptography.PinnedCertificateTrustPolicy.EvaluateSignerAsync(CoreXml.Cryptography.XmlSignerEvaluationContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.Cryptography.XmlTrustDecision!>
 CoreXml.Cryptography.PinnedCertificateTrustPolicy.ResolveCandidateCertificatesAsync(CoreXml.Cryptography.XmlSignerHint! untrustedHint, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<System.Security.Cryptography.X509Certificates.X509Certificate2!>!>
 CoreXml.Cryptography.X509ChainTrustPolicy.EvaluateSignerAsync(CoreXml.Cryptography.XmlSignerEvaluationContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.Cryptography.XmlTrustDecision!>
@@ -12,6 +14,22 @@ static CoreXml.Cryptography.XmlEnvelopedSignature.VerifyAsync(System.IO.Stream! 
 static CoreXml.Cryptography.XmlEnvelopedSignature.VerifyAsync(System.IO.Stream! xmlStream, CoreXml.Cryptography.XmlTargetSelector! targetSelector, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Cryptography.XmlVerificationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.Cryptography.VerifiedXmlSelection!>
 static CoreXml.Cryptography.XmlEnvelopedSignature.VerifyAsync(System.ReadOnlyMemory<byte> xml, CoreXml.Cryptography.XmlTargetSelector! targetSelector, CoreXml.Cryptography.IAsyncXmlSignerTrustPolicy! trustPolicy, CoreXml.Cryptography.XmlVerificationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.Cryptography.VerifiedXmlSelection!>
 static CoreXml.Cryptography.XmlEnvelopedSignature.VerifyAsync(System.ReadOnlyMemory<byte> xml, CoreXml.Cryptography.XmlTargetSelector! targetSelector, CoreXml.Cryptography.IXmlSignerTrustPolicy! trustPolicy, CoreXml.Cryptography.XmlVerificationOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.Cryptography.VerifiedXmlSelection!>
+CoreXml.Cryptography.XmlParsedKeyInfo.CertificateChainDer.get -> System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>!
+CoreXml.Cryptography.XmlParsedKeyInfo.SecurityTokenReference.get -> CoreXml.Cryptography.XmlSecurityTokenReference?
+CoreXml.Cryptography.XmlSecurityLimits.MaxKeyInfoCertificates.get -> int
+CoreXml.Cryptography.XmlSecurityLimits.MaxKeyInfoCertificates.init -> void
+CoreXml.Cryptography.XmlSecurityTokenReference
+CoreXml.Cryptography.XmlSecurityTokenReference.EmbeddedCertificateDer.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.XmlSecurityTokenReference.HasEmbeddedToken.get -> bool
+CoreXml.Cryptography.XmlSecurityTokenReference.KeyIdentifierBytes.get -> System.ReadOnlyMemory<byte>
+CoreXml.Cryptography.XmlSecurityTokenReference.KeyIdentifierEncodingType.get -> string?
+CoreXml.Cryptography.XmlSecurityTokenReference.KeyIdentifierValue.get -> string?
+CoreXml.Cryptography.XmlSecurityTokenReference.KeyIdentifierValueType.get -> string?
+CoreXml.Cryptography.XmlSecurityTokenReference.NestedX509CertificatesDer.get -> System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>!
+CoreXml.Cryptography.XmlSecurityTokenReference.ReferenceUri.get -> string?
+CoreXml.Cryptography.XmlSecurityTokenReference.ReferenceValueType.get -> string?
+CoreXml.Cryptography.XmlSecurityTokenReference.TokenReferenceId.get -> string?
+CoreXml.Cryptography.XmlSecurityTokenReference.XmlSecurityTokenReference(string? referenceUri = null, string? referenceValueType = null, string? keyIdentifierValueType = null, string? keyIdentifierEncodingType = null, System.ReadOnlyMemory<byte> keyIdentifierBytes = default(System.ReadOnlyMemory<byte>), string? keyIdentifierValue = null, bool hasEmbeddedToken = false, System.ReadOnlyMemory<byte> embeddedCertificateDer = default(System.ReadOnlyMemory<byte>), System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>? nestedX509CertificatesDer = null, string? tokenReferenceId = null) -> void
 CoreXml.Cryptography.XmlSignatureCrypto
 static CoreXml.Cryptography.XmlSignatureCrypto.ComputeDigest(CoreXml.Cryptography.XmlDigestAlgorithm algorithm, System.ReadOnlySpan<byte> data) -> byte[]!
 static CoreXml.Cryptography.XmlSignatureCrypto.GetDigestAlgorithm(CoreXml.Cryptography.XmlSignatureAlgorithm algorithm) -> CoreXml.Cryptography.XmlDigestAlgorithm
@@ -30,3 +48,16 @@ static CoreXml.Cryptography.XmlSignatureCrypto.TryComputeDigest(CoreXml.Cryptogr
 static CoreXml.Cryptography.XmlSignatureCrypto.VerifyData(System.ReadOnlySpan<byte> data, System.ReadOnlySpan<byte> signatureBytes, CoreXml.Cryptography.XmlSignatureAlgorithm algorithm, System.Security.Cryptography.X509Certificates.X509Certificate2! certificate, int minimumRsaKeySizeBits = 2048, CoreXml.Cryptography.IXmlCustomSignatureProvider? customProvider = null) -> bool
 CoreXml.Cryptography.XmlSignerEvaluationContext.RequiredKeyUsage.get -> System.Security.Cryptography.X509Certificates.X509KeyUsageFlags
 CoreXml.Cryptography.XmlSignerEvaluationContext.RequiredKeyUsage.init -> void
+CoreXml.Cryptography.XmlSignerEvaluationContext.UntrustedIntermediateCertificatesDer.get -> System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>!
+CoreXml.Cryptography.XmlSignerEvaluationContext.UntrustedIntermediateCertificatesDer.init -> void
+CoreXml.Cryptography.XmlSignerHint.CertificateChainDer.get -> System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>!
+CoreXml.Cryptography.XmlSignerHint.SecurityTokenReference.get -> CoreXml.Cryptography.XmlSecurityTokenReference?
+CoreXml.Cryptography.XmlSignerHint.XmlSignerHint(System.ReadOnlyMemory<byte> rawCertificateDer, string? keyName, System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>? certificateChainDer, CoreXml.Cryptography.XmlSecurityTokenReference? securityTokenReference = null) -> void
+CoreXml.Cryptography.XmlSigningOptions.AdditionalKeyInfoCertificates.get -> System.Collections.Generic.IReadOnlyList<System.Security.Cryptography.X509Certificates.X509Certificate2!>?
+CoreXml.Cryptography.XmlSigningOptions.AdditionalKeyInfoCertificates.init -> void
+CoreXml.Cryptography.XmlVerificationOptions.AllowWsseThumbprintSha1KeyHint.get -> bool
+CoreXml.Cryptography.XmlVerificationOptions.AllowWsseThumbprintSha1KeyHint.init -> void
+CoreXml.Cryptography.XmlVerificationOptions.ResolveSameDocumentWsseBinarySecurityTokens.get -> bool
+CoreXml.Cryptography.XmlVerificationOptions.ResolveSameDocumentWsseBinarySecurityTokens.init -> void
+CoreXml.Cryptography.XmlVerificationOptions.SecurityTokenReferenceResolver.get -> CoreXml.Cryptography.IXmlSecurityTokenReferenceResolver?
+CoreXml.Cryptography.XmlVerificationOptions.SecurityTokenReferenceResolver.init -> void
