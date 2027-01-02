@@ -77,7 +77,7 @@ public sealed class X509ChainTrustPolicyOptions
 /// with strict CRL/OCSP revocation enforcement, anti-SSRF local anchor gating, EKU/KeyUsage/subject/SAN checks,
 /// and <see cref="XmlKeyConstraintPolicy"/> enforcement.
 /// </summary>
-public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
+public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IAsyncXmlSignerTrustPolicy, IDisposable
 {
     private static readonly TimeSpan MaxClockSkew = TimeSpan.FromHours(24);
     private static readonly TimeSpan MaxUrlRetrievalTimeout = TimeSpan.FromMinutes(2);
@@ -298,6 +298,26 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
             Volatile.Write(ref _leafCacheCount, _leafCache.Count);
             return entry.SingleList;
         }
+    }
+
+    /// <inheritdoc/>
+    public ValueTask<IReadOnlyList<X509Certificate2>> ResolveCandidateCertificatesAsync(
+        XmlSignerHint untrustedHint,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(untrustedHint);
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(ResolveCandidateCertificates(untrustedHint));
+    }
+
+    /// <inheritdoc/>
+    public ValueTask<XmlTrustDecision> EvaluateSignerAsync(
+        XmlSignerEvaluationContext context,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(EvaluateSigner(context));
     }
 
     /// <inheritdoc/>

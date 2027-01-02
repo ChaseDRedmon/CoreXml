@@ -197,10 +197,54 @@ public interface IXmlSignerTrustPolicy
 }
 
 /// <summary>
+/// Asynchronous caller-supplied trust policy separating cryptographic verification from signer trust,
+/// enabling non-blocking remote certificate resolution, OCSP/CRL revocation evaluation, and key rotation checks.
+/// </summary>
+public interface IAsyncXmlSignerTrustPolicy
+{
+    /// <summary>Asynchronously returns caller-trusted candidate certificates matching an untrusted message hint (without trusting unpinned certificates).</summary>
+    ValueTask<IReadOnlyList<X509Certificate2>> ResolveCandidateCertificatesAsync(
+        XmlSignerHint untrustedHint,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Asynchronously evaluates whether a cryptographically verified certificate satisfies trust, validity, key-usage,
+    /// and algorithm-agnostic <see cref="XmlKeyConstraintPolicy"/> rules.
+    /// </summary>
+    ValueTask<XmlTrustDecision> EvaluateSignerAsync(
+        XmlSignerEvaluationContext context,
+        CancellationToken cancellationToken = default);
+}
+
+internal sealed class SyncTrustPolicyAsyncAdapter(IXmlSignerTrustPolicy inner) : IAsyncXmlSignerTrustPolicy
+{
+    public static IAsyncXmlSignerTrustPolicy Wrap(IXmlSignerTrustPolicy policy) =>
+        policy as IAsyncXmlSignerTrustPolicy ?? new SyncTrustPolicyAsyncAdapter(policy);
+
+    public ValueTask<IReadOnlyList<X509Certificate2>> ResolveCandidateCertificatesAsync(
+        XmlSignerHint untrustedHint,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(untrustedHint);
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(inner.ResolveCandidateCertificates(untrustedHint));
+    }
+
+    public ValueTask<XmlTrustDecision> EvaluateSignerAsync(
+        XmlSignerEvaluationContext context,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(inner.EvaluateSigner(context));
+    }
+}
+
+/// <summary>
 /// Trust policy pinned to an explicit, caller-owned set of X.509 certificates supporting seamless key rotation.
 /// Certificates are borrowed and never disposed by this policy.
 /// </summary>
-public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy
+public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy, IAsyncXmlSignerTrustPolicy
 {
     private readonly ImmutableArray<X509Certificate2> _trustedCertificates;
     private readonly CachedCertEntry[] _entries;
@@ -270,6 +314,26 @@ public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy
 
         // Untrusted KeyInfo certificate did not match any pinned anchor.
         return [];
+    }
+
+    /// <inheritdoc/>
+    public ValueTask<IReadOnlyList<X509Certificate2>> ResolveCandidateCertificatesAsync(
+        XmlSignerHint untrustedHint,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(untrustedHint);
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(ResolveCandidateCertificates(untrustedHint));
+    }
+
+    /// <inheritdoc/>
+    public ValueTask<XmlTrustDecision> EvaluateSignerAsync(
+        XmlSignerEvaluationContext context,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(EvaluateSigner(context));
     }
 
     /// <inheritdoc/>
