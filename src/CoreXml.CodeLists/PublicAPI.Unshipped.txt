@@ -1,1 +1,3 @@
 #nullable enable
+CoreXml.CodeLists.CvaOptions.MaxIncludedDocuments.get -> int
+CoreXml.CodeLists.CvaOptions.MaxIncludedDocuments.set -> void

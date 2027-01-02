@@ -1,1 +1,5 @@
 #nullable enable
+CoreXml.Xbrl.XbrlLimits.MaxFootnoteLinks.get -> int
+CoreXml.Xbrl.XbrlLimits.MaxFootnoteLinks.set -> void
+CoreXml.Xbrl.XbrlLimits.MaxRelationshipPairs.get -> int
+CoreXml.Xbrl.XbrlLimits.MaxRelationshipPairs.set -> void

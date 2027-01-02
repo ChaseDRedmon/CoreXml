@@ -37,10 +37,11 @@ public static class XbrlInstanceReader
         var facts = new List<XbrlFact>();
         var footnotes = new Dictionary<string, XbrlFootnote>(StringComparer.Ordinal);
         var globalNamespaces = new Dictionary<string, string>(StringComparer.Ordinal);
-        var pendingFootnoteLinks = new List<(string FactId, string FootnoteId, int Priority, int Order, bool Prohibited)>();
+        var footnoteWinners = new Dictionary<(string FactId, string FootnoteId), (int Priority, int Order, bool Prohibited)>();
         var attrScratch = new List<RawAttr>(8);
         var sbScratch = new StringBuilder(64);
         int footnoteArcOrder = 0;
+        long footnoteLinkEvaluations = 0;
 
         var readerOptions = new Utf8XmlReaderOptions { MaxDepth = effectiveLimits.MaxDepth };
         var reader = new Utf8XmlReader(utf8Xml, isFinalBlock: true, new Utf8XmlReaderState(readerOptions));
@@ -96,7 +97,7 @@ public static class XbrlInstanceReader
                                             hasToken = SkipBodyToEnd(ref reader, hasToken, childDepth - 1, nsScope);
                                             break;
                                         case "footnoteLink":
-                                            hasToken = ReadFootnoteLinkBody(ref reader, hasToken, childDepth - 1, nsScope, startTag, globalNamespaces, attrScratch, sbScratch, footnotes, pendingFootnoteLinks, ref footnoteArcOrder);
+                                            hasToken = ReadFootnoteLinkBody(ref reader, hasToken, childDepth - 1, nsScope, startTag, globalNamespaces, attrScratch, sbScratch, footnotes, footnoteWinners, effectiveLimits, ref footnoteArcOrder, ref footnoteLinkEvaluations);
                                             break;
                                         default:
                                             hasToken = SkipBodyToEnd(ref reader, hasToken, childDepth - 1, nsScope);
@@ -168,7 +169,7 @@ public static class XbrlInstanceReader
 
         // Validate fact references and duplicate fact IDs, and attach resolved footnote links.
         var seenFactIds = new HashSet<string>(StringComparer.Ordinal);
-        var factFootnotes = ResolveFootnoteLinks(pendingFootnoteLinks);
+        var factFootnotes = ResolveFootnoteLinks(footnoteWinners);
         for (int i = 0; i < facts.Count; i++)
         {
             XbrlFact f = facts[i];
@@ -877,8 +878,10 @@ public static class XbrlInstanceReader
         List<RawAttr> attrScratch,
         StringBuilder sb,
         Dictionary<string, XbrlFootnote> footnotes,
-        List<(string FactId, string FootnoteId, int Priority, int Order, bool Prohibited)> pendingLinks,
-        ref int arcOrder)
+        Dictionary<(string FactId, string FootnoteId), (int Priority, int Order, bool Prohibited)> footnoteWinners,
+        XbrlLimits limits,
+        ref int arcOrder,
+        ref long footnoteLinkEvaluations)
     {
         var locators = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         var fnLabels = new Dictionary<string, List<string>>(StringComparer.Ordinal);
@@ -963,10 +966,29 @@ public static class XbrlInstanceReader
             var (From, To, Priority, Order, Prohibited) = arcs[i];
             if (!locators.TryGetValue(From, out List<string>? factIds) || !fnLabels.TryGetValue(To, out List<string>? fnIds))
                 continue;
+
+            long pairCount = (long)factIds.Count * fnIds.Count;
+            if (pairCount > limits.MaxFootnoteLinks - footnoteLinkEvaluations)
+            {
+                throw new XbrlException(
+                    XbrlFailureKind.LimitExceeded,
+                    "CXML_XBRL_MAX_FOOTNOTE_LINKS",
+                    string.Create(CultureInfo.InvariantCulture, $"Instance exceeded MaxFootnoteLinks ({limits.MaxFootnoteLinks})."));
+            }
+
+            footnoteLinkEvaluations += pairCount;
             for (int fi = 0; fi < factIds.Count; fi++)
             {
                 for (int ni = 0; ni < fnIds.Count; ni++)
-                    pendingLinks.Add((factIds[fi], fnIds[ni], Priority, Order, Prohibited));
+                {
+                    var key = (factIds[fi], fnIds[ni]);
+                    if (!footnoteWinners.TryGetValue(key, out var existing) ||
+                        Priority > existing.Priority ||
+                        (Priority == existing.Priority && Order >= existing.Order))
+                    {
+                        footnoteWinners[key] = (Priority, Order, Prohibited);
+                    }
+                }
             }
         }
 
@@ -987,23 +1009,10 @@ public static class XbrlInstanceReader
     }
 
     private static Dictionary<string, List<string>> ResolveFootnoteLinks(
-        List<(string FactId, string FootnoteId, int Priority, int Order, bool Prohibited)> pendingLinks)
+        Dictionary<(string FactId, string FootnoteId), (int Priority, int Order, bool Prohibited)> footnoteWinners)
     {
-        var winners = new Dictionary<(string FactId, string FootnoteId), (int Priority, int Order, bool Prohibited)>();
-        for (int i = 0; i < pendingLinks.Count; i++)
-        {
-            var (FactId, FootnoteId, Priority, Order, Prohibited) = pendingLinks[i];
-            var key = (FactId, FootnoteId);
-            if (!winners.TryGetValue(key, out var existing) ||
-                Priority > existing.Priority ||
-                (Priority == existing.Priority && Order >= existing.Order))
-            {
-                winners[key] = (Priority, Order, Prohibited);
-            }
-        }
-
         var result = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach (var kv in winners)
+        foreach (var kv in footnoteWinners)
         {
             if (kv.Value.Prohibited) continue;
             if (!result.TryGetValue(kv.Key.FactId, out List<string>? list))

@@ -56,6 +56,8 @@ public static class InlineXbrlExtractor
         var footnotes = new Dictionary<string, XbrlFootnote>(StringComparer.Ordinal);
         var continuations = new Dictionary<string, XmlElementView>(StringComparer.Ordinal);
         var relationships = new List<(string FromId, string ToId)>();
+        var seenRelationships = new HashSet<(string FromId, string ToId)>();
+        long relationshipEvaluations = 0;
         var globalNamespaces = new Dictionary<string, string>(StringComparer.Ordinal);
         var facts = new List<XbrlFact>();
         var seenFactIds = new HashSet<string>(StringComparer.Ordinal);
@@ -96,10 +98,28 @@ public static class InlineXbrlExtractor
                         {
                             string[] fArr = fromRefs.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
                             string[] tArr = toRefs.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-                            foreach (string f in fArr)
+                            IReadOnlyList<string> uniqueFrom = DeduplicateTokensPreserveOrder(fArr);
+                            IReadOnlyList<string> uniqueTo = DeduplicateTokensPreserveOrder(tArr);
+
+                            long pairCount = (long)uniqueFrom.Count * uniqueTo.Count;
+                            if (pairCount > effectiveLimits.MaxRelationshipPairs - relationshipEvaluations)
                             {
-                                foreach (string t in tArr)
-                                    relationships.Add((f, t));
+                                throw new XbrlException(
+                                    XbrlFailureKind.LimitExceeded,
+                                    "CXML_IXBRL_MAX_RELATIONSHIP_PAIRS",
+                                    string.Create(CultureInfo.InvariantCulture, $"Inline XBRL document exceeded MaxRelationshipPairs ({effectiveLimits.MaxRelationshipPairs})."));
+                            }
+
+                            relationshipEvaluations += pairCount;
+                            for (int fi = 0; fi < uniqueFrom.Count; fi++)
+                            {
+                                string f = uniqueFrom[fi];
+                                for (int ti = 0; ti < uniqueTo.Count; ti++)
+                                {
+                                    string t = uniqueTo[ti];
+                                    if (seenRelationships.Add((f, t)))
+                                        relationships.Add((f, t));
+                                }
                             }
                         }
                         break;
@@ -270,6 +290,23 @@ public static class InlineXbrlExtractor
         }
 
         return new XbrlInstance(schemaRefs, linkbaseRefs, contexts, units, facts, footnotes, globalNamespaces);
+    }
+
+    private static IReadOnlyList<string> DeduplicateTokensPreserveOrder(string[] tokens)
+    {
+        if (tokens.Length <= 1)
+            return tokens;
+
+        var seen = new HashSet<string>(tokens.Length, StringComparer.Ordinal);
+        var unique = new List<string>(tokens.Length);
+        for (int i = 0; i < tokens.Length; i++)
+        {
+            string token = tokens[i];
+            if (seen.Add(token))
+                unique.Add(token);
+        }
+
+        return unique;
     }
 
     private static bool IsIxNamespace(string ns) =>
