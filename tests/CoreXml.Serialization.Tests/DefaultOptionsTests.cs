@@ -91,7 +91,12 @@ public sealed class DefaultOptionsTests
             () => options.ExternalDtdResolver = null,
             () => options.ExternalDtdLimits = XmlExternalDtdLimits.Default,
             () => options.BaseUri = "file:///doc.xml",
-            () => options.XmlVersion = XmlVersion.Xml11
+            () => options.XmlVersion = XmlVersion.Xml11,
+            () => options.OmitXmlDeclaration = false,
+            () => options.RejectProcessingInstructions = true,
+            () => options.MaxAttributes = 128,
+            () => options.MaxNameLength = 2048,
+            () => options.MaxNamespaceDeclarations = 1024
         ];
         typeof(XmlSerializerOptions).GetProperties().Count(p => p.SetMethod is not null).ShouldBe(mutations.Length);
         foreach (var mutation in mutations) ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(mutation);

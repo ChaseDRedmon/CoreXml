@@ -382,7 +382,8 @@ public static partial class XmlSerializer
         XmlRootOverride rootOverride,
         XmlSerializerOptions options)
     {
-        if (options.TypeInfoResolver is not XmlSerializerContext ctx ||
+        if (!options.OmitXmlDeclaration ||
+            options.TypeInfoResolver is not XmlSerializerContext ctx ||
             !Internal.RootOverrideFastPath.IsOptionsCompatible(options, ctx))
         {
             return false;

@@ -164,7 +164,7 @@ public sealed class OwnedReaderNavigationTests
         const string local = "node-09._é-tail", attributeLocal = "attribute-2._é";
         string name = prefix + ":" + local, attributeName = prefix + ":" + attributeLocal;
         string xml = "<r xmlns:" + prefix + "='urn:p'><" + name + " " + attributeName + "='7'>9</" + name + "><last/></r>";
-        using var reader = Public(xml, bytes, edition);
+        using var reader = Public(xml, bytes, edition, maxNameLength: 16_384);
         reader.Read().ShouldBeTrue(); reader.LookupNamespace(prefix).ShouldBe("urn:p");
         reader.Read().ShouldBeTrue();
         ((reader.NodeType, reader.Name, reader.LocalName, reader.Prefix, reader.NamespaceURI, reader.LineNumber, reader.LinePosition)).ShouldBe((CoreXmlNodeType.Element, name, local, prefix, "urn:p", 1, xml.IndexOf("<" + name, StringComparison.Ordinal) + 1));
@@ -191,7 +191,7 @@ public sealed class OwnedReaderNavigationTests
         // Name starts at index4; length4092 places the delimiter at the ordinary 4096 boundary.
         string name = new('n', length), attribute = "a-09._" + new string('x', Math.Min(length, 32));
         string xml = "<r><" + name + " " + attribute + " \t= '7'>9</" + name + "><tail/><p:node xmlns:p='urn:p' p:a='8'/><é a雪='v'/></r>";
-        using var reader = Public(xml, bytes, edition);
+        using var reader = Public(xml, bytes, edition, maxNameLength: 16_384);
         reader.Read().ShouldBeTrue(); reader.LocalName.ShouldBe("r");
         reader.Read().ShouldBeTrue();
         ((reader.NodeType, reader.Name, reader.LocalName, reader.Prefix, reader.NamespaceURI, reader.LineNumber, reader.LinePosition)).ShouldBe((CoreXmlNodeType.Element, name, name, "", "", 1, 4));
@@ -561,9 +561,10 @@ public sealed class OwnedReaderNavigationTests
         reader.Skip(); reader.ReadState.ShouldBe(CoreXmlReadState.Error);
     }
 
-    private static CoreXmlReader Public(string xml, bool bytes, Xml10Edition edition, bool events = false)
+    private static CoreXmlReader Public(string xml, bool bytes, Xml10Edition edition, bool events = false, int? maxNameLength = null)
     {
         var options = new XmlSerializerOptions { XmlEdition = edition };
+        if (maxNameLength.HasValue) options.MaxNameLength = maxNameLength.Value;
         if (bytes)
         {
             var input = new MemoryStream(Encoding.UTF8.GetBytes(xml));

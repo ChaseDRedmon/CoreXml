@@ -10,12 +10,18 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
 {
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
     private static readonly UTF8Encoding s_utf8 = new(false, true);
-    private static readonly CoreXmlWriterSettings s_fifthSyncUtf8 = CreateSettings(s_utf8, Xml10Edition.Fifth, async: false);
-    private static readonly CoreXmlWriterSettings s_fourthSyncUtf8 = CreateSettings(s_utf8, Xml10Edition.Fourth, async: false);
-    private static readonly CoreXmlWriterSettings s_xml11SyncUtf8 = CreateSettings(s_utf8, Xml10Edition.Fifth, async: false, xmlVersion: XmlVersion.Xml11);
-    private static readonly CoreXmlWriterSettings s_fifthAsyncUtf8 = CreateSettings(s_utf8, Xml10Edition.Fifth, async: true);
-    private static readonly CoreXmlWriterSettings s_fourthAsyncUtf8 = CreateSettings(s_utf8, Xml10Edition.Fourth, async: true);
-    private static readonly CoreXmlWriterSettings s_xml11AsyncUtf8 = CreateSettings(s_utf8, Xml10Edition.Fifth, async: true, xmlVersion: XmlVersion.Xml11);
+    private static readonly CoreXmlWriterSettings s_fifthSyncUtf8 = CreateSettings(s_utf8, Xml10Edition.Fifth, async: false, omitXmlDeclaration: true);
+    private static readonly CoreXmlWriterSettings s_fifthSyncUtf8Decl = CreateSettings(s_utf8, Xml10Edition.Fifth, async: false, omitXmlDeclaration: false);
+    private static readonly CoreXmlWriterSettings s_fourthSyncUtf8 = CreateSettings(s_utf8, Xml10Edition.Fourth, async: false, omitXmlDeclaration: true);
+    private static readonly CoreXmlWriterSettings s_fourthSyncUtf8Decl = CreateSettings(s_utf8, Xml10Edition.Fourth, async: false, omitXmlDeclaration: false);
+    private static readonly CoreXmlWriterSettings s_xml11SyncUtf8 = CreateSettings(s_utf8, Xml10Edition.Fifth, async: false, xmlVersion: XmlVersion.Xml11, omitXmlDeclaration: false);
+    private static readonly CoreXmlWriterSettings s_xml11SyncUtf8Omit = CreateSettings(s_utf8, Xml10Edition.Fifth, async: false, xmlVersion: XmlVersion.Xml11, omitXmlDeclaration: true);
+    private static readonly CoreXmlWriterSettings s_fifthAsyncUtf8 = CreateSettings(s_utf8, Xml10Edition.Fifth, async: true, omitXmlDeclaration: true);
+    private static readonly CoreXmlWriterSettings s_fifthAsyncUtf8Decl = CreateSettings(s_utf8, Xml10Edition.Fifth, async: true, omitXmlDeclaration: false);
+    private static readonly CoreXmlWriterSettings s_fourthAsyncUtf8 = CreateSettings(s_utf8, Xml10Edition.Fourth, async: true, omitXmlDeclaration: true);
+    private static readonly CoreXmlWriterSettings s_fourthAsyncUtf8Decl = CreateSettings(s_utf8, Xml10Edition.Fourth, async: true, omitXmlDeclaration: false);
+    private static readonly CoreXmlWriterSettings s_xml11AsyncUtf8 = CreateSettings(s_utf8, Xml10Edition.Fifth, async: true, xmlVersion: XmlVersion.Xml11, omitXmlDeclaration: false);
+    private static readonly CoreXmlWriterSettings s_xml11AsyncUtf8Omit = CreateSettings(s_utf8, Xml10Edition.Fifth, async: true, xmlVersion: XmlVersion.Xml11, omitXmlDeclaration: true);
     private readonly Utf8XmlWriter _writer;
     private readonly bool _fourthEdition;
     private readonly bool _xml11;
@@ -181,7 +187,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         ArgumentNullException.ThrowIfNull(options);
         if (!options.IsReadOnly) ThrowHelper.ThrowInvalidOperationException("Writer qualification requires frozen options.");
         return Create(new BorrowedSink(output, null), options.MaxDepth,
-            options.IsXml11 ? s_xml11SyncUtf8 : options.FourthEdition ? s_fourthSyncUtf8 : s_fifthSyncUtf8,
+            SelectSettings(options, async: false),
             options.FourthEdition, options.IsXml11);
     }
 
@@ -192,7 +198,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         if (!options.IsReadOnly) ThrowHelper.ThrowInvalidOperationException("Writer qualification requires frozen options.");
         // TextWriter owns encoding; expose its actual encoding, not the stream UTF-8 policy.
         return Create(new BorrowedSink(null, output), options.MaxDepth,
-            CreateSettings(output.Encoding, options.XmlEdition, xmlVersion: options.XmlVersion), options.FourthEdition, options.IsXml11);
+            CreateSettings(output.Encoding, options.XmlEdition, xmlVersion: options.XmlVersion, omitXmlDeclaration: options.OmitXmlDeclaration), options.FourthEdition, options.IsXml11);
     }
 
     // Owned in-memory output uses the same synchronous profile without an intermediate stream.
@@ -201,7 +207,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         ArgumentNullException.ThrowIfNull(output);
         if (!options.IsReadOnly) ThrowHelper.ThrowInvalidOperationException("Writer qualification requires frozen options.");
         return Create(output, options.MaxDepth,
-            options.IsXml11 ? s_xml11SyncUtf8 : options.FourthEdition ? s_fourthSyncUtf8 : s_fifthSyncUtf8,
+            SelectSettings(options, async: false),
             options.FourthEdition, borrowedSink: null, xml11: options.IsXml11);
     }
 
@@ -212,12 +218,22 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         ArgumentNullException.ThrowIfNull(options);
         if (!options.IsReadOnly) ThrowHelper.ThrowInvalidOperationException("Writer qualification requires frozen options.");
         return Create(sink, options.MaxDepth,
-            options.IsXml11 ? s_xml11AsyncUtf8 : options.FourthEdition ? s_fourthAsyncUtf8 : s_fifthAsyncUtf8,
+            SelectSettings(options, async: true),
             options.FourthEdition, borrowedSink: null, xml11: options.IsXml11);
     }
 
-    private static CoreXmlWriterSettings CreateSettings(Encoding encoding, Xml10Edition xmlEdition, bool async = false, XmlVersion xmlVersion = XmlVersion.Xml10) =>
-        new(encoding, xmlEdition, omitXmlDeclaration: xmlVersion != XmlVersion.Xml11,
+    private static CoreXmlWriterSettings SelectSettings(XmlSerializerOptions options, bool async)
+    {
+        bool omit = options.OmitXmlDeclaration;
+        if (options.IsXml11)
+            return async ? (omit ? s_xml11AsyncUtf8Omit : s_xml11AsyncUtf8) : (omit ? s_xml11SyncUtf8Omit : s_xml11SyncUtf8);
+        if (options.FourthEdition)
+            return async ? (omit ? s_fourthAsyncUtf8 : s_fourthAsyncUtf8Decl) : (omit ? s_fourthSyncUtf8 : s_fourthSyncUtf8Decl);
+        return async ? (omit ? s_fifthAsyncUtf8 : s_fifthAsyncUtf8Decl) : (omit ? s_fifthSyncUtf8 : s_fifthSyncUtf8Decl);
+    }
+
+    private static CoreXmlWriterSettings CreateSettings(Encoding encoding, Xml10Edition xmlEdition, bool async = false, XmlVersion xmlVersion = XmlVersion.Xml10, bool? omitXmlDeclaration = null) =>
+        new(encoding, xmlEdition, omitXmlDeclaration: omitXmlDeclaration ?? (xmlVersion != XmlVersion.Xml11),
             indent: false, // The serializer owns layout only within known element-only content.
             checkCharacters: true, closeOutput: false,
             newLineHandling: CoreXmlNewLineHandling.Entitize,

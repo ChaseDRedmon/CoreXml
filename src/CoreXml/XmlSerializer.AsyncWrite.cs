@@ -43,7 +43,7 @@ public static partial class XmlSerializer
 
     private static XmlTypeInfo? PrepareAsyncWrite(Type type, XmlSerializerOptions options, XmlTypeInfo? info)
     {
-        if (options.IsXml11 || options.HasNamespacePrefixes || options.PreservesReferences || options.XopResolver is not null || !type.IsClass || type == typeof(object) || Scalar.IsSupported(type) ||
+        if (options.IsXml11 || !options.OmitXmlDeclaration || options.HasNamespacePrefixes || options.PreservesReferences || options.XopResolver is not null || !type.IsClass || type == typeof(object) || Scalar.IsSupported(type) ||
             typeof(System.Collections.IEnumerable).IsAssignableFrom(type) ||
             options.FindConverter(type) is not null || options.GetCollection(type).ItemType is not null)
             return null;

@@ -594,6 +594,8 @@ public static partial class XmlSerializer
                     }
                     break;
                 case XmlTokenType.ProcessingInstruction:
+                    if (_options.RejectProcessingInstructions)
+                        ThrowHelper.ThrowXmlProcessingException("Processing instructions are prohibited by XmlSerializerOptions.RejectProcessingInstructions.");
                     if (_depth > 0 && _frames[_depth - 1].Kind == FrameKind.CapturedElement)
                     {
                         InReaderPhase = true;
@@ -625,7 +627,7 @@ public static partial class XmlSerializer
 
             ReadOnlySpan<byte> scratch = _tagScratch;
 
-            const int MaxActiveNamespaceBindings = 65_536;
+            int maxActiveNamespaceBindings = _options.MaxNamespaceDeclarations;
 
             // First pass: register xmlns declarations in this element's scope (skipped on 99.9% of elements).
             if (_hasPendingXmlns)
@@ -634,7 +636,7 @@ public static partial class XmlSerializer
                 {
                     PendingAttrSlice attr = _pendingAttrs[i];
                     if (!attr.IsXmlns) continue;
-                    if (_nsBindings.Count >= MaxActiveNamespaceBindings)
+                    if (_nsBindings.Count >= maxActiveNamespaceBindings)
                         ThrowHelper.ThrowReaderNamespaceDeclarationQuotaExceeded();
                     ReadOnlySpan<byte> val = scratch.Slice(attr.ValOff, attr.ValLen);
                     if (attr.PrefixLen == 0)

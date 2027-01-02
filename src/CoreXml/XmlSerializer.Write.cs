@@ -111,6 +111,8 @@ public static partial class XmlSerializer
         List<KeyValuePair<string, string>>? instanceNs = refAlreadyExists ? null : ResolveInstanceNamespaces(value, actualType, options, active, rootInfo, resolvedConverter, isScalar);
         bool hasHoistedNamespaces = optionsNs is not null || overrideNs is not null || instanceNs is not null;
         string? startPrefix = hasHoistedNamespaces ? SelectStartElementPrefix(ns, optionsNs, overrideNs, instanceNs) : null;
+        if (depth == 0 && !options.OmitXmlDeclaration && writer.WriteState == CoreXmlWriteState.Start)
+            writer.WriteStartDocument();
         if (layoutBefore && !omitStartEndElement) WriteLayout(writer, depth, options);
         if (resolvedConverter is Nodes.XmlElementNodeConverter && value is Nodes.XmlElementNode snapshot)
             value = snapshot.WriteStart(writer, name, ns, depth, options, writeStartElement: !omitStartEndElement);

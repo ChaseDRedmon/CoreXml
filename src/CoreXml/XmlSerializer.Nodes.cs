@@ -274,7 +274,7 @@ public static partial class XmlSerializer
         using (Stream ws = pooled.AsWriteStream())
         using (CoreXmlWriter writer = prepared.CreateCandidateWriter(ws))
         {
-            if (prepared.IsXml11)
+            if (prepared.IsXml11 || !prepared.OmitXmlDeclaration)
                 writer.WriteStartDocument();
             node.WriteTo(writer);
             writer.Flush();
@@ -293,8 +293,8 @@ public static partial class XmlSerializer
                 XmlEdition = prepared.XmlEdition,
                 XmlVersion = prepared.XmlVersion,
                 MaxDepth = Math.Max(64, prepared.MaxDepth),
-                MaxNameLength = 4096,
-                MaxAttributes = 256,
+                MaxNameLength = Math.Max(4096, prepared.MaxNameLength),
+                MaxAttributes = Math.Max(256, prepared.MaxAttributes),
                 MaxDocumentBytes = Math.Max(16 * 1024 * 1024, (long)view.RawUtf8Length * 2 + 4096),
                 NamespaceMode = true,
                 LexicalMode = true,

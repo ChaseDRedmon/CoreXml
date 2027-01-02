@@ -62,7 +62,7 @@ internal static class XmlInputRouteClassifier
         // Fast path for bare UTF-8 XML 1.0 payloads starting directly with '<' followed by an ASCII
         // letter/'_' or UTF-8 lead byte (all > '?'): guarantees no BOM, no UTF-16/UTF-32/EBCDIC,
         // no XMLDecl, no DTD, no comment/PI, and no leading whitespace.
-        if (!options.IsXml11 && bytes.Length >= 2 && bytes[0] == (byte)'<' && bytes[1] > (byte)'?')
+        if (!options.IsXml11 && options.HasDefaultReadSecurityOptions && bytes.Length >= 2 && bytes[0] == (byte)'<' && bytes[1] > (byte)'?')
             return XmlByteRouteKind.FastUtf8Eligible;
         return ClassifyUtf8ByteHeaderSlow(bytes, options);
     }
@@ -72,6 +72,14 @@ internal static class XmlInputRouteClassifier
     {
         if (options.IsXml11 || bytes.IsEmpty)
             return XmlByteRouteKind.ConformanceFallback;
+
+        if (!options.HasDefaultReadSecurityOptions)
+        {
+            bool nonUtf8Bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
+            return !nonUtf8Bom && HasNonUtf8ByteSignature(bytes)
+                ? XmlByteRouteKind.ConformanceFallback
+                : XmlByteRouteKind.GeneralUtf8Only;
+        }
 
         bool utf8Bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
         if (!utf8Bom && HasNonUtf8ByteSignature(bytes))
@@ -138,7 +146,7 @@ internal static class XmlInputRouteClassifier
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool IsFastCharHeaderEligible(ReadOnlySpan<char> xml, XmlSerializerOptions options)
     {
-        if (!options.IsXml11 && xml.Length >= 2 && xml[0] == '<' && xml[1] > '?' && xml.Length <= options.MaxCharactersInDocument)
+        if (!options.IsXml11 && options.HasDefaultReadSecurityOptions && xml.Length >= 2 && xml[0] == '<' && xml[1] > '?' && xml.Length <= options.MaxCharactersInDocument)
             return true;
         return IsFastCharHeaderEligibleSlow(xml, options);
     }
@@ -146,7 +154,7 @@ internal static class XmlInputRouteClassifier
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool IsFastCharHeaderEligibleSlow(ReadOnlySpan<char> xml, XmlSerializerOptions options)
     {
-        if (options.IsXml11 || xml.IsEmpty || xml[0] == '\uFEFF' || xml.Length > options.MaxCharactersInDocument)
+        if (!options.HasDefaultReadSecurityOptions || options.IsXml11 || xml.IsEmpty || xml[0] == '\uFEFF' || xml.Length > options.MaxCharactersInDocument)
             return false;
 
         ReadOnlySpan<char> payload = xml;

@@ -1487,6 +1487,7 @@ public sealed class XmlElementNodeConverter : XmlConverter<XmlElementNode>
         result = null;
         if (elementUtf8.IsEmpty ||
             elementUtf8[0] != (byte)'<' ||
+            !options.HasDefaultReadSecurityOptions ||
             options.XmlEdition != Xml10Edition.Fifth ||
             options.IsXml11 ||
             remainingMaxDepth <= 0 ||
@@ -1745,6 +1746,7 @@ public sealed class XmlElementNodeConverter : XmlConverter<XmlElementNode>
     {
         result = null;
         if (utf8Xml.IsEmpty ||
+            !options.HasDefaultReadSecurityOptions ||
             options.AllowDtd ||
             options.IsXml11 ||
             options.XmlEdition != Xml10Edition.Fifth ||
