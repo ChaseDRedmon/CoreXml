@@ -1097,6 +1097,131 @@ public sealed class SoapAttachmentSecurityTests
         sawXopRehydrationFailure.ShouldBeTrue("Expected to trigger xop-rehydration failure via tight MaxNamespaceBindings.");
     }
 
+    [Test]
+    public async Task UnrecognizedMustUnderstandHeader_RejectedWithSoap12MustUnderstandFault_And_OutboundAllowed()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var clock = new FixedClock(now);
+        using var senderRsa = RSA.Create(2048);
+        using var serverRsa = RSA.Create(2048);
+        using X509Certificate2 senderCert = CreateSelfSigned(senderRsa, "CN=att-mu-sender.invalid", now);
+        using X509Certificate2 serverCert = CreateSelfSigned(serverRsa, "CN=att-mu-server.invalid", now);
+
+        byte[] payload = "attachment-payload"u8.ToArray();
+
+        async Task<(byte[] Wire, string ContentType)> BuildWithExtraHeaderAsync(string extraHeaderXml, SoapAttachmentSecurityProfile profile)
+        {
+            byte[] soap = Encoding.UTF8.GetBytes(
+                "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\">" +
+                $"<s:Header><a:Action s:mustUnderstand=\"1\">{AttTestNames.ProvideAction}</a:Action>" +
+                "<a:To s:mustUnderstand=\"1\">https://gw.invalid/docs</a:To>" +
+                $"<a:MessageID>urn:uuid:att-mu-{Guid.NewGuid():N}</a:MessageID>" +
+                extraHeaderXml +
+                "</s:Header>" +
+                "<s:Body><xdsb:Req xmlns:xdsb=\"urn:ihe:iti:xds-b:2007\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\">" +
+                "<xdsb:Document id=\"urn:uuid:doc-mu\"><xop:Include href=\"cid:doc-mu@example.invalid\"/></xdsb:Document>" +
+                "</xdsb:Req></s:Body></s:Envelope>");
+
+            using var ms = new MemoryStream();
+            string ct = await SoapAttachmentProcessor.WriteProtectedMultipartAsync(
+                soap,
+                [new SoapAttachmentInput { ContentId = "doc-mu@example.invalid", PayloadBytes = payload }],
+                ms,
+                new SoapAttachmentProtectionOptions
+                {
+                    Profile = profile,
+                    SigningCredentials = XmlSigningCredentials.FromCertificate(senderCert),
+                    EncryptionRecipient = profile.ProtectionMode == WsSecurityProtectionMode.SignThenEncrypt
+                        ? XmlEncryptionRecipient.FromCertificate(serverCert, "att-mu-key")
+                        : null,
+                    TimeProvider = clock,
+                });
+            return (ms.ToArray(), ct);
+        }
+
+        SoapAttachmentValidationOptions MakeValOpts(SoapAttachmentSecurityProfile profile, List<SoapSecurityAuditEvent>? audits = null) => new()
+        {
+            Profile = profile,
+            SignerTrustPolicy = new PinnedCertificateTrustPolicy([senderCert], enforceValidityWindow: true, timeProvider: clock),
+            DecryptionKeyResolver = profile.ProtectionMode == WsSecurityProtectionMode.SignThenEncrypt
+                ? StaticRsaDecryptionKeyResolver.FromCertificate(serverCert, "att-mu-key")
+                : null,
+            ReplayCache = new AlwaysAcceptReplayCache(),
+            TimeProvider = clock,
+            AuditCallback = audits is null ? null : audits.Add,
+        };
+
+        // 1. Outbound WriteProtectedMultipartAsync succeeds (both SignedOnly and SignThenEncrypt + EncryptSoapBody) even with custom mustUnderstand="1" header.
+        const string targetedHdr = "<evil:AttMandatory xmlns:evil=\"urn:attacker:att-ns\" s:mustUnderstand=\"1\">x</evil:AttMandatory>";
+        (byte[] signedWire, string signedCt) = await BuildWithExtraHeaderAsync(targetedHdr, SoapAttachmentSecurityProfile.MtomXopBinarySignedV1);
+
+        var encBodyProfile = new SoapAttachmentSecurityProfile(
+            "stx-att-mu-encbody/v1",
+            SoapAttachmentSecurityModel.MtomXopBinaryOptimized,
+            WsSecurityProtectionMode.SignThenEncrypt,
+            encryptSoapBody: true);
+        (byte[] encWire, string encCt) = await BuildWithExtraHeaderAsync(targetedHdr, encBodyProfile);
+
+        // 2. Inbound ValidateMultipartAsync rejects targeted unrecognized mustUnderstand="1" on both SignedOnly and SignThenEncrypt.
+        XmlSecurityException exSigned = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
+            await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(signedWire), signedCt, MakeValOpts(SoapAttachmentSecurityProfile.MtomXopBinarySignedV1)));
+        exSigned.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
+        exSigned.FailureCode.ShouldBe("CXML_WSSEC_UNRECOGNIZED_MUST_UNDERSTAND");
+
+        XmlSecurityException exEnc = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
+            await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(encWire), encCt, MakeValOpts(encBodyProfile)));
+        exEnc.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
+        exEnc.FailureCode.ShouldBe("CXML_WSSEC_UNRECOGNIZED_MUST_UNDERSTAND");
+
+        // 3. Targeted role/next rejected; role/none, other custom role, and mustUnderstand="0" allowed.
+        (byte[] nextWire, string nextCt) = await BuildWithExtraHeaderAsync(
+            "<x:NextHdr xmlns:x=\"urn:example:hdr\" s:mustUnderstand=\"true\" s:role=\"http://www.w3.org/2003/05/soap-envelope/role/next\"/>",
+            SoapAttachmentSecurityProfile.MtomXopBinarySignedV1);
+        XmlSecurityException exNext = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
+            await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(nextWire), nextCt, MakeValOpts(SoapAttachmentSecurityProfile.MtomXopBinarySignedV1)));
+        exNext.FailureCode.ShouldBe("CXML_WSSEC_UNRECOGNIZED_MUST_UNDERSTAND");
+
+        foreach (string allowedHdr in new[]
+        {
+            "<x:NoneHdr xmlns:x=\"urn:example:hdr\" s:mustUnderstand=\"1\" s:role=\"http://www.w3.org/2003/05/soap-envelope/role/none\"/>",
+            "<x:OtherHdr xmlns:x=\"urn:example:hdr\" s:mustUnderstand=\"1\" s:role=\"urn:example:other-role\"/>",
+            "<x:OptHdr xmlns:x=\"urn:example:hdr\" s:mustUnderstand=\"0\"/>",
+        })
+        {
+            (byte[] okWire, string okCt) = await BuildWithExtraHeaderAsync(allowedHdr, SoapAttachmentSecurityProfile.MtomXopBinarySignedV1);
+            using ValidatedSoapAttachmentPackage okPkg = await SoapAttachmentProcessor.ValidateMultipartAsync(
+                new MemoryStream(okWire), okCt, MakeValOpts(SoapAttachmentSecurityProfile.MtomXopBinarySignedV1));
+            okPkg.Attachments.ShouldHaveSingleItem();
+        }
+
+        // 4. SoapAttachmentMiddleware returns HTTP 500 + SOAP 1.2 s:MustUnderstand fault with zero dispatch and zero QName reflection.
+        var audits = new List<SoapSecurityAuditEvent>();
+        bool dispatched = false;
+        var middleware = new SoapAttachmentMiddleware(
+            _ => { dispatched = true; return Task.CompletedTask; },
+            MakeValOpts(SoapAttachmentSecurityProfile.MtomXopBinarySignedV1, audits));
+
+        var ctx = new DefaultHttpContext();
+        ctx.Request.Method = HttpMethods.Post;
+        ctx.Request.Path = "/xds";
+        ctx.Request.ContentType = signedCt;
+        ctx.Request.Body = new MemoryStream(signedWire);
+        var respBody = new MemoryStream();
+        ctx.Response.Body = respBody;
+
+        await middleware.InvokeAsync(ctx);
+
+        dispatched.ShouldBeFalse();
+        ctx.Response.StatusCode.ShouldBe(StatusCodes.Status500InternalServerError);
+        ctx.Response.ContentType.ShouldStartWith("application/soap+xml", Case.Insensitive);
+        string faultXml = Encoding.UTF8.GetString(respBody.ToArray());
+        faultXml.ShouldContain("s:MustUnderstand", Case.Sensitive);
+        faultXml.ShouldNotContain("AttMandatory", Case.Sensitive);
+        faultXml.ShouldNotContain("urn:attacker:att-ns", Case.Sensitive);
+        audits.ShouldHaveSingleItem();
+        audits[0].FailureCode.ShouldBe("CXML_WSSEC_UNRECOGNIZED_MUST_UNDERSTAND");
+    }
+
     private static byte[] BuildTwoDocSoap12Envelope(string toUri, string action, string msgId, bool includeXop)
     {
         string body = includeXop

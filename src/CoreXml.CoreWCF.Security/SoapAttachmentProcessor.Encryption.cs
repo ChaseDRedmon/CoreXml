@@ -314,7 +314,7 @@ public static partial class SoapAttachmentProcessor
         XmlSecurityLimits limits,
         CancellationToken cancellationToken)
     {
-        SoapHeaderSummary summary = InspectSoapForAttachmentVerify(soapWithSecurity, soapProfile, limits, cancellationToken);
+        SoapHeaderSummary summary = InspectSoapForAttachmentVerify(soapWithSecurity, soapProfile, limits, enforceMustUnderstand: false, cancellationToken);
         byte[] savedSec = soapWithSecurity[summary.SecurityStart..summary.SecurityEnd].ToArray();
         byte[] withoutSec = WsSecurityXmlHelpers.RemoveByteRange(soapWithSecurity, summary.SecurityStart, summary.SecurityEnd);
         byte[]? encryptedWithoutSec = null;
@@ -346,7 +346,7 @@ public static partial class SoapAttachmentProcessor
         XmlSecurityLimits limits,
         CancellationToken cancellationToken)
     {
-        SoapHeaderSummary summary = InspectSoapForAttachmentVerify(soapWithEncryptedBody, soapProfile, limits, cancellationToken);
+        SoapHeaderSummary summary = InspectSoapForAttachmentVerify(soapWithEncryptedBody, soapProfile, limits, enforceMustUnderstand: true, cancellationToken);
         if (summary.TotalEncryptedDataCount == 0)
             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_WSSEC_ENCRYPTION_REQUIRED");
         if (summary.TotalEncryptedDataCount != 1 ||
@@ -382,7 +382,7 @@ public static partial class SoapAttachmentProcessor
             restored = WsSecurityXmlHelpers.InsertBytesAt(decryptedWithoutSec, summary.SecurityStart, savedSec);
 
             // Confirm zero residual encryption after body decryption.
-            SoapHeaderSummary postSummary = InspectSoapForAttachmentVerify(restored, soapProfile, limits, cancellationToken);
+            SoapHeaderSummary postSummary = InspectSoapForAttachmentVerify(restored, soapProfile, limits, enforceMustUnderstand: true, cancellationToken);
             if (postSummary.TotalEncryptedDataCount > 0 || postSummary.TotalEncryptedKeyCount > 0)
                 throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_WSSEC_RESIDUAL_ENCRYPTION");
             restoredTransferred = true;

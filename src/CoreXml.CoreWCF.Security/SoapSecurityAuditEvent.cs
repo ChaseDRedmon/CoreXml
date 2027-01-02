@@ -191,6 +191,15 @@ internal static class SecurityFailures
         resolver.Declare(prefix.AsSpan(), uri.AsSpan());
     }
 
+    internal static SoapFaultOverride GetFaultOverride(string? failureCode)
+    {
+        if (string.Equals(failureCode, WsSecuritySoapProtector.SoapVersionMismatchFailureCode, StringComparison.Ordinal))
+            return SoapFaultOverride.VersionMismatch;
+        if (string.Equals(failureCode, WsSecuritySoapProtector.UnrecognizedMustUnderstandFailureCode, StringComparison.Ordinal))
+            return SoapFaultOverride.MustUnderstand;
+        return SoapFaultOverride.None;
+    }
+
     private static string GetSafeMessage(XmlSecurityFailureKind kind) => kind switch
     {
         XmlSecurityFailureKind.InvalidInput => "The XML security input is invalid or uses a prohibited construct.",
@@ -207,9 +216,19 @@ internal static class SecurityFailures
     };
 }
 
+internal enum SoapFaultOverride
+{
+    None = 0,
+    VersionMismatch = 1,
+    MustUnderstand = 2,
+}
+
 internal static class Soap12FaultWriter
 {
     private const string Soap12ContentType = "application/soap+xml; charset=utf-8";
+
+    private static readonly ReadOnlyMemory<byte> s_mustUnderstandFaultUtf8 =
+        "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Body><s:Fault><s:Code><s:Value>s:MustUnderstand</s:Value></s:Code><s:Reason><s:Text xml:lang=\"en\">One or more mandatory SOAP header blocks were not understood.</s:Text></s:Reason></s:Fault></s:Body></s:Envelope>"u8.ToArray();
 
     private static readonly ReadOnlyMemory<byte> s_authFailedFaultUtf8 =
         "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"><s:Body><s:Fault><s:Code><s:Value>s:Sender</s:Value><s:Subcode><s:Value>wsse:FailedAuthentication</s:Value></s:Subcode></s:Code><s:Reason><s:Text xml:lang=\"en\">The security token could not be authenticated or authorized.</s:Text></s:Reason></s:Fault></s:Body></s:Envelope>"u8.ToArray();
@@ -223,22 +242,31 @@ internal static class Soap12FaultWriter
     private static readonly ReadOnlyMemory<byte> s_badRequestFaultUtf8 =
         "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"><s:Body><s:Fault><s:Code><s:Value>s:Sender</s:Value><s:Subcode><s:Value>wsse:InvalidSecurity</s:Value></s:Subcode></s:Code><s:Reason><s:Text xml:lang=\"en\">An error was discovered processing the WS-Security header.</s:Text></s:Reason></s:Fault></s:Body></s:Envelope>"u8.ToArray();
 
+    internal static ValueTask WriteSecurityFaultAsync(
+        HttpResponse response,
+        XmlSecurityFailureKind failureKind,
+        CancellationToken cancellationToken) =>
+        WriteSecurityFaultAsync(response, failureKind, SoapFaultOverride.None, cancellationToken);
+
     internal static async ValueTask WriteSecurityFaultAsync(
         HttpResponse response,
         XmlSecurityFailureKind failureKind,
+        SoapFaultOverride faultOverride,
         CancellationToken cancellationToken)
     {
-        (int statusCode, ReadOnlyMemory<byte> bytes) = failureKind switch
-        {
-            XmlSecurityFailureKind.AuthenticationFailed or XmlSecurityFailureKind.UntrustedSigner =>
-                (StatusCodes.Status401Unauthorized, s_authFailedFaultUtf8),
-            XmlSecurityFailureKind.LimitExceeded =>
-                (StatusCodes.Status413PayloadTooLarge, s_limitExceededFaultUtf8),
-            XmlSecurityFailureKind.ConcurrencyLimitExceeded =>
-                (StatusCodes.Status503ServiceUnavailable, s_concurrencyFaultUtf8),
-            _ =>
-                (StatusCodes.Status400BadRequest, s_badRequestFaultUtf8),
-        };
+        (int statusCode, ReadOnlyMemory<byte> bytes) = faultOverride == SoapFaultOverride.MustUnderstand
+            ? (StatusCodes.Status500InternalServerError, s_mustUnderstandFaultUtf8)
+            : failureKind switch
+            {
+                XmlSecurityFailureKind.AuthenticationFailed or XmlSecurityFailureKind.UntrustedSigner =>
+                    (StatusCodes.Status401Unauthorized, s_authFailedFaultUtf8),
+                XmlSecurityFailureKind.LimitExceeded =>
+                    (StatusCodes.Status413PayloadTooLarge, s_limitExceededFaultUtf8),
+                XmlSecurityFailureKind.ConcurrencyLimitExceeded =>
+                    (StatusCodes.Status503ServiceUnavailable, s_concurrencyFaultUtf8),
+                _ =>
+                    (StatusCodes.Status400BadRequest, s_badRequestFaultUtf8),
+            };
 
         response.StatusCode = statusCode;
         response.ContentType = Soap12ContentType;
@@ -253,6 +281,9 @@ internal static class Soap11FaultWriter
 
     private static readonly ReadOnlyMemory<byte> s_versionMismatchFaultUtf8 =
         "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"><soap:Body><soap:Fault><faultcode>soap:VersionMismatch</faultcode><faultstring>SOAP envelope version is not permitted by this endpoint.</faultstring><detail>CXML_WSSEC_SOAP_VERSION_MISMATCH</detail></soap:Fault></soap:Body></soap:Envelope>"u8.ToArray();
+
+    private static readonly ReadOnlyMemory<byte> s_mustUnderstandFaultUtf8 =
+        "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\"><soap:Body><soap:Fault><faultcode>soap:MustUnderstand</faultcode><faultstring>One or more mandatory SOAP header blocks were not understood.</faultstring><detail>CXML_WSSEC_UNRECOGNIZED_MUST_UNDERSTAND</detail></soap:Fault></soap:Body></soap:Envelope>"u8.ToArray();
 
     private static readonly ReadOnlyMemory<byte> s_authFailedFaultUtf8 =
         "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"><soap:Body><soap:Fault><faultcode>wsse:FailedAuthentication</faultcode><faultstring>The security token could not be authenticated or authorized.</faultstring><detail>CXML_WSSEC_AUTH_FAILED</detail></soap:Fault></soap:Body></soap:Envelope>"u8.ToArray();
@@ -269,12 +300,14 @@ internal static class Soap11FaultWriter
     internal static async ValueTask WriteSecurityFaultAsync(
         HttpResponse response,
         XmlSecurityFailureKind failureKind,
-        bool isVersionMismatch,
+        SoapFaultOverride faultOverride,
         CancellationToken cancellationToken)
     {
-        (int statusCode, ReadOnlyMemory<byte> bytes) = isVersionMismatch
-            ? (StatusCodes.Status400BadRequest, s_versionMismatchFaultUtf8)
-            : failureKind switch
+        (int statusCode, ReadOnlyMemory<byte> bytes) = faultOverride switch
+        {
+            SoapFaultOverride.VersionMismatch => (StatusCodes.Status400BadRequest, s_versionMismatchFaultUtf8),
+            SoapFaultOverride.MustUnderstand => (StatusCodes.Status500InternalServerError, s_mustUnderstandFaultUtf8),
+            _ => failureKind switch
             {
                 XmlSecurityFailureKind.AuthenticationFailed or XmlSecurityFailureKind.UntrustedSigner =>
                     (StatusCodes.Status401Unauthorized, s_authFailedFaultUtf8),
@@ -284,7 +317,8 @@ internal static class Soap11FaultWriter
                     (StatusCodes.Status503ServiceUnavailable, s_concurrencyFaultUtf8),
                 _ =>
                     (StatusCodes.Status400BadRequest, s_badRequestFaultUtf8),
-            };
+            },
+        };
 
         response.StatusCode = statusCode;
         response.ContentType = Soap11ContentType;

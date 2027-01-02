@@ -52,6 +52,62 @@ public sealed class As4GzipIncrementalBoundsTests
         ex.FailureCode.ShouldBe("AS4_GZIP_MAX_UNCOMPRESSED_BYTES");
     }
 
+    [Test]
+    public async Task Decompress_CompressionRatio_DoesNotDoubleCountLargeGzipHeader_Sync_And_Async()
+    {
+        // Build a valid GZip member with a 16 KiB FEXTRA header and a 200 KiB compressible payload.
+        // True ratio is uncompressed / (header + deflate) ~= 200_000 / 16_610 ~= 12.0x.
+        // The old double-counting formula divided by (2 * header + deflate + 8) ~= 33_010 (~6.0x) and bypassed maxRatio = 10.0.
+        byte[] payload = new byte[200 * 1024];
+        byte[] baseGz = As4GzipCodec.Compress(payload, maxOutputBytes: 64 * 1024, CompressionLevel.SmallestSize);
+        int deflateLen = baseGz.Length - 18;
+
+        const int fextraLen = 16 * 1024;
+        byte[] fextra = new byte[fextraLen];
+        Array.Fill(fextra, (byte)0x42);
+
+        using var ms = new MemoryStream();
+        ms.Write([0x1F, 0x8B, 8, 0x04, 0, 0, 0, 0, 0, 0xFF]); // FEXTRA flag = 0x04
+        ms.Write([(byte)(fextraLen & 0xFF), (byte)(fextraLen >> 8)]);
+        ms.Write(fextra);
+        ms.Write(baseGz, 10, baseGz.Length - 10);
+        byte[] gzWithLargeHeader = ms.ToArray();
+
+        long headerBytes = 10L + 2L + fextraLen;
+        double trueRatio = (double)payload.Length / (headerBytes + deflateLen);
+        double strictLimitBelowTrue = trueRatio - 1.0;
+        double generousLimitAboveTrue = trueRatio + 1.0;
+
+        // Verify strictLimitBelowTrue exceeds the old buggy formula's value so this test genuinely catches double-counting.
+        double oldBuggyRatio = (double)payload.Length / ((2L * headerBytes) + deflateLen + 8L);
+        (strictLimitBelowTrue > oldBuggyRatio).ShouldBeTrue();
+
+        As4Exception syncEx = ShouldlyTestExtensions.ShouldThrowExact<As4Exception>(() =>
+            As4GzipCodec.Decompress(gzWithLargeHeader, maxUncompressedBytes: payload.Length, maxCompressionRatio: strictLimitBelowTrue));
+        syncEx.FailureKind.ShouldBe(As4FailureKind.CompressionRatioExceeded);
+        syncEx.FailureCode.ShouldBe("AS4_GZIP_MAX_COMPRESSION_RATIO");
+
+        using (var inFail = new MemoryStream(gzWithLargeHeader))
+        using (var outFail = new MemoryStream())
+        {
+            As4Exception asyncEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
+                await As4GzipCodec.DecompressAsync(inFail, outFail, maxUncompressedBytes: payload.Length, maxCompressionRatio: strictLimitBelowTrue));
+            asyncEx.FailureKind.ShouldBe(As4FailureKind.CompressionRatioExceeded);
+            asyncEx.FailureCode.ShouldBe("AS4_GZIP_MAX_COMPRESSION_RATIO");
+        }
+
+        // Just above the true ratio succeeds on both sync and async.
+        byte[] syncOk = As4GzipCodec.Decompress(gzWithLargeHeader, maxUncompressedBytes: payload.Length, maxCompressionRatio: generousLimitAboveTrue);
+        syncOk.Length.ShouldBe(payload.Length);
+
+        using (var inOk = new MemoryStream(gzWithLargeHeader))
+        using (var outOk = new MemoryStream())
+        {
+            long written = await As4GzipCodec.DecompressAsync(inOk, outOk, maxUncompressedBytes: payload.Length, maxCompressionRatio: generousLimitAboveTrue);
+            written.ShouldBe(payload.Length);
+        }
+    }
+
     private sealed class CountingRejectStream(long maxAllowed) : Stream
     {
         public long Written { get; private set; }

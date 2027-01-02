@@ -91,6 +91,7 @@ public sealed class SoapAttachmentMiddleware
             await Soap12FaultWriter.WriteSecurityFaultAsync(
                 context.Response,
                 stageEx.InnerSecurityException.FailureKind,
+                SecurityFailures.GetFaultOverride(stageEx.InnerSecurityException.FailureCode),
                 context.RequestAborted).ConfigureAwait(false);
             return;
         }
@@ -100,6 +101,7 @@ public sealed class SoapAttachmentMiddleware
             await Soap12FaultWriter.WriteSecurityFaultAsync(
                 context.Response,
                 ex.FailureKind,
+                SecurityFailures.GetFaultOverride(ex.FailureCode),
                 context.RequestAborted).ConfigureAwait(false);
             return;
         }

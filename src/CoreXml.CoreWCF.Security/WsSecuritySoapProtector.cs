@@ -189,6 +189,8 @@ public static class WsSecuritySoapProtector
     internal const string WsseNamespace = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd";
     internal const string WsuNamespace = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd";
     internal const string Saml2Namespace = "urn:oasis:names:tc:SAML:2.0:assertion";
+    internal const string SoapVersionMismatchFailureCode = "CXML_WSSEC_SOAP_VERSION_MISMATCH";
+    internal const string UnrecognizedMustUnderstandFailureCode = "CXML_WSSEC_UNRECOGNIZED_MUST_UNDERSTAND";
     private const string XmlEncContentType = "http://www.w3.org/2001/04/xmlenc#Content";
     private const string ExcC14nUri = "http://www.w3.org/2001/10/xml-exc-c14n#";
 
@@ -283,12 +285,10 @@ public static class WsSecuritySoapProtector
         SoapEnvelopeLayout layout = InspectSoapEnvelope(
             soap12EnvelopeUtf8.Span,
             options.Limits,
-            options.Profile.AllowedSoapVersions,
-            Bsp11ComplianceChecks.None,
-            requireMustUnderstand: false,
-            expectedSecurityHeaderRole: options.Profile.ExpectedSecurityHeaderRole,
+            options.Profile,
             enforceSecurityHeaderRules: false,
             forProtection: true,
+            out _,
             cancellationToken);
 
         bool isSoap11 = layout.DetectedSoapVersion == SoapEnvelopeVersions.Soap11;
@@ -605,16 +605,13 @@ public static class WsSecuritySoapProtector
             SoapEnvelopeLayout wireLayout = InspectSoapEnvelope(
                 soap12EnvelopeUtf8.Span,
                 options.Limits,
-                options.Profile.AllowedSoapVersions,
-                options.Profile.Bsp11Checks,
-                options.Profile.RequireMustUnderstand,
-                options.Profile.ExpectedSecurityHeaderRole,
+                options.Profile,
                 enforceSecurityHeaderRules: true,
                 forProtection: false,
+                out detectedVersionForError,
                 cancellationToken);
 
             SoapEnvelopeVersions detectedSoapVersion = wireLayout.DetectedSoapVersion;
-            detectedVersionForError = detectedSoapVersion;
             if (detectedSoapVersion == SoapEnvelopeVersions.Soap11 && soap11HttpActionError is not null)
                 throw soap11HttpActionError;
             string? effectiveHttpAction = detectedSoapVersion == SoapEnvelopeVersions.Soap11
@@ -690,16 +687,14 @@ public static class WsSecuritySoapProtector
                 plainLayout = InspectSoapEnvelope(
                     decryptedEnvelope,
                     options.Limits,
-                    options.Profile.AllowedSoapVersions,
-                    options.Profile.Bsp11Checks,
-                    options.Profile.RequireMustUnderstand,
-                    options.Profile.ExpectedSecurityHeaderRole,
+                    options.Profile,
                     enforceSecurityHeaderRules: true,
                     forProtection: false,
+                    out _,
                     cancellationToken);
 
                 if (plainLayout.DetectedSoapVersion != detectedSoapVersion)
-                    throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_WSSEC_SOAP_VERSION_MISMATCH");
+                    throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, SoapVersionMismatchFailureCode);
 
                 if (plainLayout.TotalEncryptedDataCount > 0 || plainLayout.TotalEncryptedKeyCount > 0)
                     throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_WSSEC_RESIDUAL_ENCRYPTION");
@@ -1112,14 +1107,18 @@ public static class WsSecuritySoapProtector
     private static SoapEnvelopeLayout InspectSoapEnvelope(
         ReadOnlySpan<byte> utf8,
         XmlSecurityLimits limits,
-        SoapEnvelopeVersions allowedSoapVersions,
-        Bsp11ComplianceChecks bsp11Checks,
-        bool requireMustUnderstand,
-        string? expectedSecurityHeaderRole,
+        WsSecuritySoapProfile profile,
         bool enforceSecurityHeaderRules,
         bool forProtection,
+        out SoapEnvelopeVersions? detectedSoapVersionOut,
         CancellationToken cancellationToken)
     {
+        detectedSoapVersionOut = null;
+        SoapEnvelopeVersions allowedSoapVersions = profile.AllowedSoapVersions;
+        Bsp11ComplianceChecks bsp11Checks = forProtection ? Bsp11ComplianceChecks.None : profile.Bsp11Checks;
+        bool requireMustUnderstand = !forProtection && profile.RequireMustUnderstand;
+        string? expectedSecurityHeaderRole = profile.ExpectedSecurityHeaderRole;
+
         bool bspMustUnderstandNumeric = enforceSecurityHeaderRules && bsp11Checks.HasFlag(Bsp11ComplianceChecks.MustUnderstandNumeric);
         bool bspTransformAndC14n = enforceSecurityHeaderRules && bsp11Checks.HasFlag(Bsp11ComplianceChecks.TransformAndC14nAllowlist);
         bool bspStrValueType = enforceSecurityHeaderRules && bsp11Checks.HasFlag(Bsp11ComplianceChecks.SecurityTokenReferenceValueType);
@@ -1221,6 +1220,8 @@ public static class WsSecuritySoapProtector
                     string? samlId = null;
                     bool hasMustUnderstand = false;
                     bool mustUnderstandOk = false;
+                    bool mustUnderstandMandatory = false;
+                    bool mustUnderstandInvalidValue = false;
                     bool mustUnderstandInvalidNumeric = false;
                     ReadOnlySpan<byte> soapRoleUtf8 = default;
                     bool hasSoapRole = false;
@@ -1292,6 +1293,9 @@ public static class WsSecuritySoapProtector
                                 bool isZero = aVal.SequenceEqual("0"u8);
                                 mustUnderstandInvalidNumeric = !isOne && !isZero;
                                 mustUnderstandOk = isOne || aVal.SequenceEqual("true"u8);
+                                ReadOnlySpan<byte> trimmedMu = XmlWhitespace.Trim(aVal);
+                                mustUnderstandMandatory = trimmedMu.SequenceEqual("1"u8) || trimmedMu.SequenceEqual("true"u8);
+                                mustUnderstandInvalidValue = !mustUnderstandMandatory && !trimmedMu.SequenceEqual("0"u8) && !trimmedMu.SequenceEqual("false"u8);
                             }
                             else if (aLocal.SequenceEqual("role"u8))
                             {
@@ -1308,6 +1312,9 @@ public static class WsSecuritySoapProtector
                                 bool isZero = aVal.SequenceEqual("0"u8);
                                 mustUnderstandInvalidNumeric = !isOne && !isZero;
                                 mustUnderstandOk = isOne;
+                                ReadOnlySpan<byte> trimmedMu = XmlWhitespace.Trim(aVal);
+                                mustUnderstandMandatory = trimmedMu.SequenceEqual("1"u8) || trimmedMu.SequenceEqual("true"u8);
+                                mustUnderstandInvalidValue = !mustUnderstandMandatory && !trimmedMu.SequenceEqual("0"u8) && !trimmedMu.SequenceEqual("false"u8);
                             }
                             else if (aLocal.SequenceEqual("actor"u8))
                             {
@@ -1338,8 +1345,9 @@ public static class WsSecuritySoapProtector
                         if (ns.SequenceEqual(Soap12NamespaceUtf8) && elemLocalSpan.SequenceEqual("Envelope"u8))
                         {
                             if (!allowedSoapVersions.HasFlag(SoapEnvelopeVersions.Soap12))
-                                throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_WSSEC_SOAP_VERSION_MISMATCH");
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, SoapVersionMismatchFailureCode);
                             detectedSoapVersion = SoapEnvelopeVersions.Soap12;
+                            detectedSoapVersionOut = SoapEnvelopeVersions.Soap12;
                             isSoap11 = false;
                         }
                         else if (ns.SequenceEqual(Soap11NamespaceUtf8) && elemLocalSpan.SequenceEqual("Envelope"u8))
@@ -1347,8 +1355,9 @@ public static class WsSecuritySoapProtector
                             if (allowedSoapVersions == SoapEnvelopeVersions.Soap12)
                                 throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_WSSEC_SOAP11_UNSUPPORTED");
                             if (!allowedSoapVersions.HasFlag(SoapEnvelopeVersions.Soap11))
-                                throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_WSSEC_SOAP_VERSION_MISMATCH");
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, SoapVersionMismatchFailureCode);
                             detectedSoapVersion = SoapEnvelopeVersions.Soap11;
+                            detectedSoapVersionOut = SoapEnvelopeVersions.Soap11;
                             isSoap11 = true;
                         }
                         else
@@ -1473,6 +1482,19 @@ public static class WsSecuritySoapProtector
                         else if (isReferenceParameter)
                         {
                             slot = SlotKind.ReferenceParameter;
+                        }
+
+                        if (enforceSecurityHeaderRules && hasMustUnderstand)
+                        {
+                            if (mustUnderstandInvalidValue)
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_WSSEC_INVALID_MUST_UNDERSTAND");
+
+                            if (mustUnderstandMandatory &&
+                                !IsUnderstoodHeaderSlot(slot, profile) &&
+                                IsSoapHeaderTargetedAtThisNode(isSoap11, hasSoapRole, soapRoleUtf8, expectedSecurityHeaderRole))
+                            {
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, UnrecognizedMustUnderstandFailureCode);
+                            }
                         }
                     }
                     else if (depth == 4 && parentSlot == SlotKind.Security)
@@ -2018,8 +2040,73 @@ public static class WsSecuritySoapProtector
     private static bool IsAllXmlWhitespace(ReadOnlySpan<byte> span) =>
         XmlWhitespace.IsAllXmlWhitespace(span);
 
+    private static bool IsUnderstoodHeaderSlot(SlotKind slot, WsSecuritySoapProfile profile) => slot switch
+    {
+        SlotKind.Security or SlotKind.Action or SlotKind.To or SlotKind.MessageId => true,
+        SlotKind.RelatesTo => profile.RequireRelatesToHeader || profile.SignRelatesToWhenPresent,
+        SlotKind.ReplyTo => profile.SignReplyToWhenPresent,
+        SlotKind.FaultTo => profile.SignFaultToWhenPresent,
+        SlotKind.From => profile.SignFromWhenPresent,
+        SlotKind.ReferenceParameter => profile.SignReferenceParametersWhenPresent,
+        _ => false,
+    };
+
+    /// <summary>
+    /// Determines whether a direct SOAP header block with the given <c>role</c> (SOAP 1.2) or <c>actor</c> (SOAP 1.1)
+    /// attribute targets this SOAP node. Used by <see cref="WsSecuritySoapProtector"/> and <see cref="SoapAttachmentProcessor"/>
+    /// (which reconstruct <c>&lt;s:Header&gt;</c> from verified slots); intentionally NOT applied by
+    /// <see cref="XuaSamlAssertionValidator"/>, which preserves non-<c>wsse:Security</c> headers verbatim for downstream CoreWCF.
+    /// </summary>
+    internal static bool IsSoapHeaderTargetedAtThisNode(
+        bool isSoap11,
+        bool hasSoapRole,
+        ReadOnlySpan<byte> soapRoleUtf8,
+        string? expectedSecurityHeaderRole)
+    {
+        if (!hasSoapRole)
+            return true;
+
+        ReadOnlySpan<byte> trimmedRole = XmlWhitespace.Trim(soapRoleUtf8);
+        if (trimmedRole.IsEmpty)
+            return true;
+
+        if (isSoap11)
+        {
+            if (trimmedRole.SequenceEqual(Soap11ActorNextUtf8))
+                return true;
+
+            return expectedSecurityHeaderRole is not null &&
+                EqualsUtf8Ordinal(trimmedRole, expectedSecurityHeaderRole);
+        }
+
+        // SOAP 1.2 Part 1 §2.2: A SOAP node MUST NOT act in the "none" role.
+        // Check BEFORE expectedSecurityHeaderRole so misconfiguration can never act in role/none.
+        if (trimmedRole.SequenceEqual(Soap12RoleNoneUtf8))
+            return false;
+
+        if (trimmedRole.SequenceEqual(Soap12RoleNextUtf8) ||
+            trimmedRole.SequenceEqual(Soap12RoleUltimateReceiverUtf8))
+        {
+            return true;
+        }
+
+        return expectedSecurityHeaderRole is not null &&
+            EqualsUtf8Ordinal(trimmedRole, expectedSecurityHeaderRole);
+    }
+
+    private static bool EqualsUtf8Ordinal(ReadOnlySpan<byte> utf8, string expected)
+    {
+        if (utf8.Length < expected.Length)
+            return false;
+        return string.Equals(Encoding.UTF8.GetString(utf8), expected, StringComparison.Ordinal);
+    }
+
     private static ReadOnlySpan<byte> Soap11NamespaceUtf8 => "http://schemas.xmlsoap.org/soap/envelope/"u8;
     private static ReadOnlySpan<byte> Soap12NamespaceUtf8 => "http://www.w3.org/2003/05/soap-envelope"u8;
+    private static ReadOnlySpan<byte> Soap11ActorNextUtf8 => "http://schemas.xmlsoap.org/soap/actor/next"u8;
+    private static ReadOnlySpan<byte> Soap12RoleNoneUtf8 => "http://www.w3.org/2003/05/soap-envelope/role/none"u8;
+    private static ReadOnlySpan<byte> Soap12RoleNextUtf8 => "http://www.w3.org/2003/05/soap-envelope/role/next"u8;
+    private static ReadOnlySpan<byte> Soap12RoleUltimateReceiverUtf8 => "http://www.w3.org/2003/05/soap-envelope/role/ultimateReceiver"u8;
     private static ReadOnlySpan<byte> WsseNamespaceUtf8 => "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"u8;
     private static ReadOnlySpan<byte> WsuNamespaceUtf8 => "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"u8;
     private static ReadOnlySpan<byte> WsaNamespaceUtf8 => "http://www.w3.org/2005/08/addressing"u8;
