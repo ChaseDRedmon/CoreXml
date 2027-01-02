@@ -183,7 +183,7 @@ public static partial class XmlSerializer
     {
         // Do not probe converters (including factories) or metadata ahead of their native precedence.
         // Options are the actual frozen operation options, not defaults inferred from a context or handler.
-        if (!options.IsXml11 && options.Converters.Count == 0 && !options.HasNamespacePrefixes && !options.IgnoreNullValues &&
+        if (!options.IsXml11 && options.OmitXmlDeclaration && options.Converters.Count == 0 && !options.HasNamespacePrefixes && !options.IgnoreNullValues &&
             (!options.WriteIndented || rootInfo?.SerializeHandler is not null || options.TypeInfoResolver is XmlSerializerContext) &&
             options.DefaultIgnoreCondition == XmlIgnoreCondition.Never && !options.IgnoreReferenceCycles && options.ReferenceHandler is null &&
             options.MaxDepth >= 2 && value is not null && value.GetType() == type &&
@@ -615,7 +615,7 @@ public static partial class XmlSerializer
     /// <summary>Serializes using the context's owned options and existing XML contracts.</summary>
     public static string Serialize<T>(T value, XmlSerializerContext context)
     {
-        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed && typed.TrySerializeToString(in value, out string? xml))
+        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed && context.Options.OmitXmlDeclaration && typed.TrySerializeToString(in value, out string? xml))
             return xml!;
         return Serialize(value, typeof(T), context);
     }
@@ -627,7 +627,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(inputType);
         ArgumentNullException.ThrowIfNull(context);
         _ = ValidateRootType(inputType);
-        if (context.TrySerializeToString(inputType, value, out string? xml)) return xml!;
+        if (context.Options.OmitXmlDeclaration && context.TrySerializeToString(inputType, value, out string? xml)) return xml!;
         return Serialize(value, inputType, context.Options);
     }
 
@@ -636,9 +636,9 @@ public static partial class XmlSerializer
     public static byte[] SerializeToUtf8Bytes<T>(T value, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed && typed.TrySerialize(in value, out byte[]? typedBytes))
+        if (typeof(T).IsValueType && context.Options.OmitXmlDeclaration && context is Internal.IXmlTypedFastPath<T> typed && typed.TrySerialize(in value, out byte[]? typedBytes))
             return typedBytes!;
-        if (context.TrySerialize(typeof(T), value, out byte[]? bytes)) return bytes!;
+        if (context.Options.OmitXmlDeclaration && context.TrySerialize(typeof(T), value, out byte[]? bytes)) return bytes!;
         return SerializeToUtf8Bytes(value, context.Options);
     }
 
@@ -651,7 +651,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(inputType);
         ArgumentNullException.ThrowIfNull(context);
         _ = ValidateRootType(inputType);
-        if (context.TrySerialize(inputType, value, out byte[]? bytes)) return bytes!;
+        if (context.Options.OmitXmlDeclaration && context.TrySerialize(inputType, value, out byte[]? bytes)) return bytes!;
         return SerializeToUtf8Bytes(value, inputType, context.Options);
     }
 
@@ -662,12 +662,12 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(utf8Xml);
         ArgumentNullException.ThrowIfNull(context);
-        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed && typed.TrySerialize(in value, utf8Xml))
+        if (typeof(T).IsValueType && context.Options.OmitXmlDeclaration && context is Internal.IXmlTypedFastPath<T> typed && typed.TrySerialize(in value, utf8Xml))
         {
             utf8Xml.Flush();
             return;
         }
-        if (context.TrySerialize(typeof(T), value, utf8Xml))
+        if (context.Options.OmitXmlDeclaration && context.TrySerialize(typeof(T), value, utf8Xml))
         {
             utf8Xml.Flush();
             return;
@@ -685,7 +685,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(inputType);
         ArgumentNullException.ThrowIfNull(context);
         _ = ValidateRootType(inputType);
-        if (context.TrySerialize(inputType, value, utf8Xml))
+        if (context.Options.OmitXmlDeclaration && context.TrySerialize(inputType, value, utf8Xml))
         {
             utf8Xml.Flush();
             return;
@@ -700,9 +700,9 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(utf8Xml);
         ArgumentNullException.ThrowIfNull(context);
-        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed && typed.TrySerialize(in value, utf8Xml))
+        if (typeof(T).IsValueType && context.Options.OmitXmlDeclaration && context is Internal.IXmlTypedFastPath<T> typed && typed.TrySerialize(in value, utf8Xml))
             return;
-        if (context.TrySerialize(typeof(T), value, utf8Xml))
+        if (context.Options.OmitXmlDeclaration && context.TrySerialize(typeof(T), value, utf8Xml))
             return;
         Serialize(utf8Xml, value, context.Options);
     }
@@ -717,7 +717,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(inputType);
         ArgumentNullException.ThrowIfNull(context);
         _ = ValidateRootType(inputType);
-        if (context.TrySerialize(inputType, value, utf8Xml))
+        if (context.Options.OmitXmlDeclaration && context.TrySerialize(inputType, value, utf8Xml))
             return;
         Serialize(utf8Xml, value, inputType, context.Options);
     }
@@ -725,7 +725,7 @@ public static partial class XmlSerializer
     public static T? Deserialize<T>(string xml, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed &&
+        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed && context.Options.HasDefaultReadSecurityOptions &&
             Internal.XmlTypedFastPathDispatch.TryDeserializeChars(context, typed, xml.AsSpan(), out T? value))
             return value;
         return (T?)Deserialize(xml, typeof(T), context);
@@ -735,7 +735,7 @@ public static partial class XmlSerializer
     /// <remarks>Context initialization precedes the owned character copy; no entry-time snapshot, zero-copy, total-memory bound or rollback is implied.</remarks>
     public static T? Deserialize<T>([StringSyntax("Xml")] ReadOnlySpan<char> xml, XmlSerializerContext context)
     {
-        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed &&
+        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed && context.Options.HasDefaultReadSecurityOptions &&
             Internal.XmlTypedFastPathDispatch.TryDeserializeChars(context, typed, xml, out T? value))
             return value;
         return (T?)Deserialize(xml, typeof(T), context);
@@ -749,7 +749,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(returnType);
         ArgumentNullException.ThrowIfNull(context);
         _ = ValidateRootType(returnType);
-        if (context.TryDeserializeChars(returnType, xml.AsSpan(), out object? value)) return value;
+        if (context.Options.HasDefaultReadSecurityOptions && context.TryDeserializeChars(returnType, xml.AsSpan(), out object? value)) return value;
         return Deserialize(xml, returnType, context.Options);
     }
 
@@ -762,7 +762,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(returnType);
         ArgumentNullException.ThrowIfNull(context);
         _ = ValidateRootType(returnType);
-        if (context.TryDeserializeChars(returnType, xml, out object? value)) return value;
+        if (context.Options.HasDefaultReadSecurityOptions && context.TryDeserializeChars(returnType, xml, out object? value)) return value;
         return Deserialize(xml, returnType, context.Options);
     }
 
@@ -773,10 +773,10 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(xml);
         ArgumentNullException.ThrowIfNull(context);
-        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed &&
+        if (typeof(T).IsValueType && context.Options.HasDefaultReadSecurityOptions && context is Internal.IXmlTypedFastPath<T> typed &&
             Internal.XmlTypedFastPathDispatch.TryDeserializeStream(context, typed, xml, out T? typedValue))
             return typedValue;
-        if (context.TryDeserializeStream(typeof(T), xml, out object? value)) return (T?)value;
+        if (context.Options.HasDefaultReadSecurityOptions && context.TryDeserializeStream(typeof(T), xml, out object? value)) return (T?)value;
         return Deserialize<T>(xml, context.Options);
     }
 
@@ -790,7 +790,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(returnType);
         ArgumentNullException.ThrowIfNull(context);
         _ = ValidateRootType(returnType);
-        if (context.TryDeserializeStream(returnType, xml, out object? value)) return value;
+        if (context.Options.HasDefaultReadSecurityOptions && context.TryDeserializeStream(returnType, xml, out object? value)) return value;
         return Deserialize(xml, returnType, context.Options);
     }
 
@@ -800,10 +800,10 @@ public static partial class XmlSerializer
     public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed &&
+        if (typeof(T).IsValueType && context.Options.HasDefaultReadSecurityOptions && context is Internal.IXmlTypedFastPath<T> typed &&
             Internal.XmlTypedFastPathDispatch.TryDeserializeFast(context, typed, utf8Xml, out T? typedValue))
             return typedValue;
-        if (context.TryDeserializeFast(typeof(T), utf8Xml, out object? value)) return (T?)value;
+        if (context.Options.HasDefaultReadSecurityOptions && context.TryDeserializeFast(typeof(T), utf8Xml, out object? value)) return (T?)value;
         return Deserialize<T>(utf8Xml, context.Options);
     }
 
@@ -816,7 +816,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(returnType);
         ArgumentNullException.ThrowIfNull(context);
         _ = ValidateRootType(returnType);
-        if (context.TryDeserializeFast(returnType, utf8Xml, out object? value)) return value;
+        if (context.Options.HasDefaultReadSecurityOptions && context.TryDeserializeFast(returnType, utf8Xml, out object? value)) return value;
         return Deserialize(utf8Xml, returnType, context.Options);
     }
 
@@ -850,7 +850,7 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(context);
-        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed && typed.TrySerialize(in value, writer))
+        if (typeof(T).IsValueType && context.Options.OmitXmlDeclaration && context is Internal.IXmlTypedFastPath<T> typed && typed.TrySerialize(in value, writer))
             return;
 #pragma warning disable CA2263 // Preserves exact forwarding chain pinned by route-policy.json (route-48).
         Serialize(writer, value, typeof(T), context.Options);

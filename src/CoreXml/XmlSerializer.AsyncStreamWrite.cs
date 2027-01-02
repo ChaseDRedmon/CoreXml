@@ -177,8 +177,8 @@ public static partial class XmlSerializer
     {
         var prepared = PrepareStreamingRoot(value, type, options, rootInfo, cancellationToken);
         bool allowReflectionFastWrite = options.ReferenceHandler is null || Internal.ReflectionFastCommon.IsPreserveDataContractIsReference(options);
-        bool allowContextFastWrite = allowReflectionFastWrite && !options.HasNamespacePrefixes;
-        if (!options.IsXml11 && !prepared.Participating && value is not null && allowReflectionFastWrite)
+        bool allowContextFastWrite = allowReflectionFastWrite && !options.HasNamespacePrefixes && options.OmitXmlDeclaration;
+        if (!options.IsXml11 && options.OmitXmlDeclaration && !prepared.Participating && value is not null && allowReflectionFastWrite)
         {
             if (allowContextFastWrite &&
                 rootInfo is null &&
@@ -264,8 +264,8 @@ public static partial class XmlSerializer
     {
         var prepared = PrepareStreamingRoot(value, type, options, rootInfo, cancellationToken);
         bool allowReflectionFastWrite = options.ReferenceHandler is null || Internal.ReflectionFastCommon.IsPreserveDataContractIsReference(options);
-        bool allowContextFastWrite = allowReflectionFastWrite && !options.HasNamespacePrefixes;
-        if (!options.IsXml11 && !prepared.Participating && value is not null && allowReflectionFastWrite)
+        bool allowContextFastWrite = allowReflectionFastWrite && !options.HasNamespacePrefixes && options.OmitXmlDeclaration;
+        if (!options.IsXml11 && options.OmitXmlDeclaration && !prepared.Participating && value is not null && allowReflectionFastWrite)
         {
             if (Internal.Platform.StreamCompat.IsDirectMemoryWriteStream(utf8Xml))
             {
@@ -444,7 +444,7 @@ public static partial class XmlSerializer
         try
         {
             writer = CoreUtf8XmlWriter.Create(sink, options);
-            if (options.IsXml11)
+            if (options.IsXml11 || !options.OmitXmlDeclaration)
                 writer.WriteStartDocument();
             await WriteElementStreamingAsync(writer, sink, root.Name, root.Namespace, value, root.EffectiveType,
                 options, null, 0, root.RootInfo, false, root.Discriminator, root.Participating, null, null, cancellationToken).ConfigureAwait(false);

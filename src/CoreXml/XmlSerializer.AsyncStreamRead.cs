@@ -793,9 +793,9 @@ public static partial class XmlSerializer
             Edition = options.XmlEdition,
             Version = options.XmlVersion,
             MaxDepth = options.MaxDepth,
-            MaxAttributes = 256,
-            MaxNamespaceDeclarations = 65_536,
-            MaxNameLength = 4096,
+            MaxAttributes = options.MaxAttributes,
+            MaxNamespaceDeclarations = options.MaxNamespaceDeclarations,
+            MaxNameLength = options.MaxNameLength,
             DeclarationMode = mode
         });
 

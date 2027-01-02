@@ -42,8 +42,16 @@ public sealed class XmlSerializerOptions
     private XmlVersion _xmlVersion = XmlVersion.Xml10;
     private bool _writeIndented, _ignoreNullValues, _allowDtd, _propertyNameCaseInsensitive, _respectRequiredConstructorParameters, _respectNullableAnnotations;
     private bool _useCollectionPropertyNameAsItemName, _useXsiTypeDiscriminator, _inferClosedTypePolymorphism, _preserveInitOnlyPropertyDefaults, _applyDefaultValuesOnRead;
+    private bool? _omitXmlDeclaration;
+    private bool _rejectProcessingInstructions;
     private DiscriminatorName? _typeDiscriminator;
+    internal const int DefaultMaxAttributes = 256;
+    internal const int DefaultMaxNameLength = 4096;
+    internal const int DefaultMaxNamespaceDeclarations = Internal.Reader.ReaderNamespaceContext.DefaultMaxActiveBindings;
     private int _maxDepth = 64;
+    private int _maxAttributes = DefaultMaxAttributes;
+    private int _maxNameLength = DefaultMaxNameLength;
+    private int _maxNamespaceDeclarations = DefaultMaxNamespaceDeclarations;
     private int _defaultBufferSize = 16 * 1024;
     private char _indentCharacter = ' ';
     private int _indentSize = 2;
@@ -136,7 +144,12 @@ public sealed class XmlSerializerOptions
         _inferClosedTypePolymorphism = options._inferClosedTypePolymorphism;
         _preserveInitOnlyPropertyDefaults = options._preserveInitOnlyPropertyDefaults;
         _applyDefaultValuesOnRead = options._applyDefaultValuesOnRead;
+        _omitXmlDeclaration = options._omitXmlDeclaration;
+        _rejectProcessingInstructions = options._rejectProcessingInstructions;
         _maxDepth = options._maxDepth;
+        _maxAttributes = options._maxAttributes;
+        _maxNameLength = options._maxNameLength;
+        _maxNamespaceDeclarations = options._maxNamespaceDeclarations;
         _defaultBufferSize = options._defaultBufferSize;
         _maxCharactersInDocument = options._maxCharactersInDocument;
         _maxCharactersFromEntities = options._maxCharactersFromEntities;
@@ -407,6 +420,47 @@ public sealed class XmlSerializerOptions
     public bool PreserveInitOnlyPropertyDefaults { get => _preserveInitOnlyPropertyDefaults; set { VerifyMutable(); _preserveInitOnlyPropertyDefaults = value; } }
     /// <summary>Applies declared <see cref="System.ComponentModel.DefaultValueAttribute"/> values to omitted members during deserialization; defaults to false.</summary>
     public bool ApplyDefaultValuesOnRead { get => _applyDefaultValuesOnRead; set { VerifyMutable(); _applyDefaultValuesOnRead = value; } }
+    /// <summary>Gets or sets whether to omit the XML declaration (<c>&lt;?xml ...?&gt;</c>) when serializing. Defaults to <see langword="true"/> for XML 1.0 and <see langword="false"/> for XML 1.1.</summary>
+    public bool OmitXmlDeclaration
+    {
+        get => _omitXmlDeclaration ?? !IsXml11;
+        set { VerifyMutable(); _omitXmlDeclaration = value; }
+    }
+
+    /// <summary>Gets or sets whether processing instructions (<c>&lt;?target ...?&gt;</c>) are rejected with <see cref="XmlProcessingException"/> anywhere in a document. Leading XML declarations (<c>&lt;?xml ...?&gt;</c>) remain allowed. Defaults to <see langword="false"/>.</summary>
+    public bool RejectProcessingInstructions
+    {
+        get => _rejectProcessingInstructions;
+        set { VerifyMutable(); _rejectProcessingInstructions = value; }
+    }
+
+    /// <summary>Gets or sets the maximum number of ordinary (non-namespace) attributes permitted on a single start tag (default 256). Must be greater than zero.</summary>
+    public int MaxAttributes
+    {
+        get => _maxAttributes;
+        set { VerifyMutable(); ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value); _maxAttributes = value; }
+    }
+
+    /// <summary>Gets or sets the maximum XML name length in UTF-8 bytes permitted for element names, attribute names, and processing-instruction targets (default 4096). Must be greater than zero.</summary>
+    public int MaxNameLength
+    {
+        get => _maxNameLength;
+        set { VerifyMutable(); ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value); _maxNameLength = value; }
+    }
+
+    /// <summary>Gets or sets the maximum number of active <c>xmlns</c> / <c>xmlns:*</c> namespace declarations permitted (default 65,536). Must be greater than zero.</summary>
+    public int MaxNamespaceDeclarations
+    {
+        get => _maxNamespaceDeclarations;
+        set { VerifyMutable(); ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value); _maxNamespaceDeclarations = value; }
+    }
+
+    internal bool HasDefaultReadSecurityOptions =>
+        !_rejectProcessingInstructions &&
+        _maxAttributes == DefaultMaxAttributes &&
+        _maxNameLength == DefaultMaxNameLength &&
+        _maxNamespaceDeclarations == DefaultMaxNamespaceDeclarations;
+
     public int MaxDepth
     {
         get => _maxDepth;
@@ -535,6 +589,7 @@ public sealed class XmlSerializerOptions
         bool refNull = _referenceHandler is null;
         bool refDcOnly = refNull || ReferenceEquals(_referenceHandler, XmlReferenceHandler.PreserveDataContractIsReference);
         bool fastWriteBase = !isXml11 &&
+            OmitXmlDeclaration &&
             !_ignoreReferenceCycles &&
             _xopResolver is null &&
             _defaultIgnoreCondition is (XmlIgnoreCondition.Never or XmlIgnoreCondition.WhenWritingNull or XmlIgnoreCondition.WhenWritingDefault);
@@ -552,6 +607,7 @@ public sealed class XmlSerializerOptions
             flags |= XmlFastPathOptionFlags.FastWriteStrictEligible;
 
         bool fastReadEligible = !isXml11 &&
+            HasDefaultReadSecurityOptions &&
             convertersSafe &&
             (!PreservesReferences || ReferenceEquals(_referenceHandler, XmlReferenceHandler.PreserveDataContractIsReference)) &&
             _xopResolver is null &&
@@ -867,7 +923,7 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
-        var reader = CreatePublicByteReaderCore(input, eventObservation: false, maxNameLength: int.MaxValue);
+        var reader = CreatePublicByteReaderCore(input, eventObservation: false, maxNameLength: MaxNameLength);
         reader.PrimeDecodedInput();
         return reader;
     }
@@ -879,7 +935,7 @@ public sealed class XmlSerializerOptions
     public CoreXmlReader CreateReader(ReadOnlyMemory<byte> input)
     {
         MakeReadOnly();
-        var reader = CreatePublicByteReaderCore(input, eventObservation: false, maxNameLength: int.MaxValue);
+        var reader = CreatePublicByteReaderCore(input, eventObservation: false, maxNameLength: MaxNameLength);
         reader.PrimeDecodedInput();
         return reader;
     }
@@ -894,7 +950,7 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
-        var reader = CreatePublicByteReaderCore(input, eventObservation: true, maxNameLength: int.MaxValue);
+        var reader = CreatePublicByteReaderCore(input, eventObservation: true, maxNameLength: MaxNameLength);
         reader.PrimeDecodedInput();
         return reader;
     }
@@ -904,7 +960,7 @@ public sealed class XmlSerializerOptions
     public CoreXmlReader CreateEventReader(ReadOnlyMemory<byte> input)
     {
         MakeReadOnly();
-        var reader = CreatePublicByteReaderCore(input, eventObservation: true, maxNameLength: int.MaxValue);
+        var reader = CreatePublicByteReaderCore(input, eventObservation: true, maxNameLength: MaxNameLength);
         reader.PrimeDecodedInput();
         return reader;
     }
@@ -917,7 +973,7 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
-        var reader = new DepthLimitedXmlReader(CreateDecodedCandidate(input, eventObservation: true, maxNameLength: int.MaxValue), this, normalizeParserFailures: true);
+        var reader = new DepthLimitedXmlReader(CreateDecodedCandidate(input, eventObservation: true, maxNameLength: MaxNameLength), this, normalizeParserFailures: true);
         reader.PrimeDecodedInput();
         return reader;
     }
@@ -931,7 +987,7 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(input);
         AdmitInternalDtdValidation();
-        using var reader = CreatePublicByteReaderCore(input, eventObservation: true, maxNameLength: int.MaxValue);
+        using var reader = CreatePublicByteReaderCore(input, eventObservation: true, maxNameLength: MaxNameLength);
         return reader.ValidateInternalDtd();
     }
 
@@ -940,7 +996,7 @@ public sealed class XmlSerializerOptions
     public XmlDtdValidationResult ValidateInternalDtd(ReadOnlyMemory<byte> input)
     {
         AdmitInternalDtdValidation();
-        using var reader = CreatePublicByteReaderCore(input, eventObservation: true, maxNameLength: int.MaxValue);
+        using var reader = CreatePublicByteReaderCore(input, eventObservation: true, maxNameLength: MaxNameLength);
         return reader.ValidateInternalDtd();
     }
 
@@ -951,7 +1007,7 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(input);
         AdmitInternalDtdValidation();
-        using var reader = new DepthLimitedXmlReader(CreateDecodedCandidate(input, eventObservation: true, maxNameLength: int.MaxValue), this, normalizeParserFailures: true);
+        using var reader = new DepthLimitedXmlReader(CreateDecodedCandidate(input, eventObservation: true, maxNameLength: MaxNameLength), this, normalizeParserFailures: true);
         return reader.ValidateInternalDtd();
     }
 
@@ -965,7 +1021,7 @@ public sealed class XmlSerializerOptions
     // Callers select from these actual frozen options, never from decoder/input failure.
     // No initial fill here: awaited serializer construction must never perform synchronous I/O.
     internal DepthLimitedXmlReader CreatePublicByteReader(Stream input, bool eventObservation = false) =>
-        CreatePublicByteReaderCore(input, eventObservation, maxNameLength: eventObservation ? int.MaxValue : 4096);
+        CreatePublicByteReaderCore(input, eventObservation, maxNameLength: MaxNameLength);
 
     private DepthLimitedXmlReader CreatePublicByteReaderCore(Stream input, bool eventObservation, int maxNameLength)
     {
@@ -982,7 +1038,8 @@ public sealed class XmlSerializerOptions
             eventObservation: eventObservation, fourthEdition: FourthEdition, allowLatin1AndWindows1252: AllowLatin1AndWindows1252,
             allowAdditionalEncodings: EffectiveAllowAdditionalEncodings, encodingProvider: EncodingProvider,
             externalDtdResolver: AllowDtd ? ExternalDtdResolver : null, externalDtdLimits: ExternalDtdLimits,
-            maxAttributes: 256, maxNameLength: maxNameLength);
+            maxAttributes: MaxAttributes, maxNameLength: maxNameLength,
+            maxNamespaceDeclarations: MaxNamespaceDeclarations, rejectProcessingInstructions: RejectProcessingInstructions);
         return new DepthLimitedXmlReader(candidate, this, normalizeParserFailures: true);
     }
 
@@ -998,7 +1055,8 @@ public sealed class XmlSerializerOptions
             eventObservation: eventObservation, fourthEdition: FourthEdition, allowLatin1AndWindows1252: AllowLatin1AndWindows1252,
             allowAdditionalEncodings: EffectiveAllowAdditionalEncodings, encodingProvider: EncodingProvider,
             externalDtdResolver: AllowDtd ? ExternalDtdResolver : null, externalDtdLimits: ExternalDtdLimits,
-            maxAttributes: 256, maxNameLength: maxNameLength);
+            maxAttributes: MaxAttributes, maxNameLength: maxNameLength,
+            maxNamespaceDeclarations: MaxNamespaceDeclarations, rejectProcessingInstructions: RejectProcessingInstructions);
         return new DepthLimitedXmlReader(candidate, this, normalizeParserFailures: true);
     }
 
@@ -1006,7 +1064,7 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
-        var reader = CreatePublicByteReaderCore(input, eventObservation: false, maxNameLength: 4096);
+        var reader = CreatePublicByteReaderCore(input, eventObservation: false, maxNameLength: MaxNameLength);
         reader.PrimeDecodedInput();
         return reader;
     }
@@ -1015,7 +1073,7 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
-        var reader = new DepthLimitedXmlReader(CreateDecodedCandidate(input, eventObservation: false, maxNameLength: 4096), this, normalizeParserFailures: true);
+        var reader = new DepthLimitedXmlReader(CreateDecodedCandidate(input, eventObservation: false, maxNameLength: MaxNameLength), this, normalizeParserFailures: true);
         reader.PrimeDecodedInput();
         return reader;
     }
@@ -1027,7 +1085,7 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
-        var reader = new DepthLimitedXmlReader(CreateDecodedCandidate(input, eventObservation: false, maxNameLength: int.MaxValue), this, normalizeParserFailures: true);
+        var reader = new DepthLimitedXmlReader(CreateDecodedCandidate(input, eventObservation: false, maxNameLength: MaxNameLength), this, normalizeParserFailures: true);
         reader.PrimeDecodedInput();
         return reader;
     }
@@ -1046,7 +1104,8 @@ public sealed class XmlSerializerOptions
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
             xml11: IsXml11,
             contentModelDepthLimit: CandidateContentModelDepthLimit, fourthEdition: FourthEdition,
-            maxAttributes: 256, maxNameLength: int.MaxValue);
+            maxAttributes: MaxAttributes, maxNameLength: MaxNameLength,
+            maxNamespaceDeclarations: MaxNamespaceDeclarations, rejectProcessingInstructions: RejectProcessingInstructions);
         return new DepthLimitedXmlReader(candidate, this);
     }
 
@@ -1054,10 +1113,10 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
-        return new DepthLimitedXmlReader(CreateDecodedCandidate(input, eventObservation: false, maxNameLength: int.MaxValue), this);
+        return new DepthLimitedXmlReader(CreateDecodedCandidate(input, eventObservation: false, maxNameLength: MaxNameLength), this);
     }
 
-    private Internal.Reader.Utf16ConformanceXmlReader CreateDecodedCandidate(TextReader input, bool eventObservation = false, int maxNameLength = int.MaxValue) =>
+    private Internal.Reader.Utf16ConformanceXmlReader CreateDecodedCandidate(TextReader input, bool eventObservation = false, int maxNameLength = DefaultMaxNameLength) =>
         new(input, allowDtd: AllowDtd,
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
@@ -1068,7 +1127,8 @@ public sealed class XmlSerializerOptions
             strictUtf8Utf16: true, allowLatin1AndWindows1252: AllowLatin1AndWindows1252,
             allowAdditionalEncodings: EffectiveAllowAdditionalEncodings, encodingProvider: EncodingProvider,
             externalDtdResolver: AllowDtd ? ExternalDtdResolver : null, externalDtdLimits: ExternalDtdLimits,
-            maxAttributes: 256, maxNameLength: maxNameLength);
+            maxAttributes: MaxAttributes, maxNameLength: maxNameLength,
+            maxNamespaceDeclarations: MaxNamespaceDeclarations, rejectProcessingInstructions: RejectProcessingInstructions);
 
     // Finite synchronous candidate transport; owned-output selection lives in XmlSerializer.
     internal CoreXmlWriter CreateCandidateWriter(Stream output)

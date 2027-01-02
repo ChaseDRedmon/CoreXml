@@ -450,7 +450,7 @@
         {
           "entry": "SerializeToUtf8BytesCore(object?,Type,XmlSerializerOptions,XmlTypeInfo?)",
           "anchors": [
-            "{if(!options.IsXml11&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
+            "{if(!options.IsXml11&&options.OmitXmlDeclaration&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
           ],
           "forward": null
         },
@@ -498,7 +498,7 @@
         {
           "entry": "SerializeToUtf8BytesCore(object?,Type,XmlSerializerOptions,XmlTypeInfo?)",
           "anchors": [
-            "{if(!options.IsXml11&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
+            "{if(!options.IsXml11&&options.OmitXmlDeclaration&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
           ],
           "forward": null
         },
@@ -545,7 +545,7 @@
         {
           "entry": "SerializeToUtf8BytesCore(object?,Type,XmlSerializerOptions,XmlTypeInfo?)",
           "anchors": [
-            "{if(!options.IsXml11&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
+            "{if(!options.IsXml11&&options.OmitXmlDeclaration&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
           ],
           "forward": null
         },
@@ -593,7 +593,7 @@
         {
           "entry": "SerializeToUtf8BytesCore(object?,Type,XmlSerializerOptions,XmlTypeInfo?)",
           "anchors": [
-            "{if(!options.IsXml11&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
+            "{if(!options.IsXml11&&options.OmitXmlDeclaration&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
           ],
           "forward": null
         },
@@ -1178,6 +1178,7 @@
         {
           "entry": "Serialize<T>(T,XmlSerializerContext)",
           "anchors": [
+            "context.Options",
             "Serialize(value,typeof(T),context)"
           ],
           "forward": "Serialize(object?,Type,XmlSerializerContext)"
@@ -1186,6 +1187,7 @@
           "entry": "Serialize(object?,Type,XmlSerializerContext)",
           "anchors": [
             "ValidateRootType(inputType)",
+            "context.Options",
             "Serialize(value,inputType,context.Options)",
             "context.Options"
           ],
@@ -1234,6 +1236,7 @@
           "entry": "Serialize(object?,Type,XmlSerializerContext)",
           "anchors": [
             "ValidateRootType(inputType)",
+            "context.Options",
             "Serialize(value,inputType,context.Options)",
             "context.Options"
           ],
@@ -1281,6 +1284,8 @@
         {
           "entry": "SerializeToUtf8Bytes<T>(T,XmlSerializerContext)",
           "anchors": [
+            "context.Options",
+            "context.Options",
             "SerializeToUtf8Bytes(value,context.Options)",
             "context.Options"
           ],
@@ -1297,7 +1302,7 @@
         {
           "entry": "SerializeToUtf8BytesCore(object?,Type,XmlSerializerOptions,XmlTypeInfo?)",
           "anchors": [
-            "{if(!options.IsXml11&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
+            "{if(!options.IsXml11&&options.OmitXmlDeclaration&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
           ],
           "forward": null
         },
@@ -1334,6 +1339,7 @@
           "entry": "SerializeToUtf8Bytes(object?,Type,XmlSerializerContext)",
           "anchors": [
             "ValidateRootType(inputType)",
+            "context.Options",
             "SerializeToUtf8Bytes(value,inputType,context.Options)",
             "context.Options"
           ],
@@ -1351,7 +1357,7 @@
         {
           "entry": "SerializeToUtf8BytesCore(object?,Type,XmlSerializerOptions,XmlTypeInfo?)",
           "anchors": [
-            "{if(!options.IsXml11&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
+            "{if(!options.IsXml11&&options.OmitXmlDeclaration&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
           ],
           "forward": null
         },
@@ -1387,6 +1393,8 @@
         {
           "entry": "Serialize<T>(Stream,T,XmlSerializerContext)",
           "anchors": [
+            "context.Options",
+            "context.Options",
             "Serialize(utf8Xml,value,context.Options)",
             "context.Options"
           ],
@@ -1434,6 +1442,7 @@
           "entry": "Serialize(Stream,object?,Type,XmlSerializerContext)",
           "anchors": [
             "ValidateRootType(inputType)",
+            "context.Options",
             "Serialize(utf8Xml,value,inputType,context.Options)",
             "context.Options"
           ],
@@ -1481,6 +1490,7 @@
         {
           "entry": "Deserialize<T>(string,XmlSerializerContext)",
           "anchors": [
+            "context.Options",
             "Deserialize(xml,typeof(T),context)"
           ],
           "forward": "Deserialize(string,Type,XmlSerializerContext)"
@@ -1489,6 +1499,7 @@
           "entry": "Deserialize(string,Type,XmlSerializerContext)",
           "anchors": [
             "ValidateRootType(returnType)",
+            "context.Options",
             "Deserialize(xml,returnType,context.Options)",
             "context.Options"
           ],
@@ -1515,6 +1526,7 @@
           "entry": "Deserialize(string,Type,XmlSerializerContext)",
           "anchors": [
             "ValidateRootType(returnType)",
+            "context.Options",
             "Deserialize(xml,returnType,context.Options)",
             "context.Options"
           ],
@@ -1541,6 +1553,7 @@
           "entry": "Deserialize(ReadOnlySpan<char>,Type,XmlSerializerContext)",
           "anchors": [
             "ValidateRootType(returnType)",
+            "context.Options",
             "Deserialize(xml,returnType,context.Options)",
             "context.Options"
           ],
@@ -1574,6 +1587,8 @@
         {
           "entry": "Deserialize<T>(Stream,XmlSerializerContext)",
           "anchors": [
+            "context.Options",
+            "context.Options",
             "Deserialize<T>(xml,context.Options)",
             "context.Options"
           ],
@@ -1599,6 +1614,7 @@
           "entry": "Deserialize(Stream,Type,XmlSerializerContext)",
           "anchors": [
             "ValidateRootType(returnType)",
+            "context.Options",
             "Deserialize(xml,returnType,context.Options)",
             "context.Options"
           ],
@@ -1624,6 +1640,8 @@
         {
           "entry": "Deserialize<T>(ReadOnlySpan<byte>,XmlSerializerContext)",
           "anchors": [
+            "context.Options",
+            "context.Options",
             "Deserialize<T>(utf8Xml,context.Options)",
             "context.Options"
           ],
@@ -1652,6 +1670,7 @@
           "entry": "Deserialize(ReadOnlySpan<byte>,Type,XmlSerializerContext)",
           "anchors": [
             "ValidateRootType(returnType)",
+            "context.Options",
             "Deserialize(utf8Xml,returnType,context.Options)",
             "context.Options"
           ],
@@ -1680,6 +1699,7 @@
         {
           "entry": "Deserialize<T>(ReadOnlySpan<char>,XmlSerializerContext)",
           "anchors": [
+            "context.Options",
             "Deserialize(xml,typeof(T),context)"
           ],
           "forward": "Deserialize(ReadOnlySpan<char>,Type,XmlSerializerContext)"
@@ -1688,6 +1708,7 @@
           "entry": "Deserialize(ReadOnlySpan<char>,Type,XmlSerializerContext)",
           "anchors": [
             "ValidateRootType(returnType)",
+            "context.Options",
             "Deserialize(xml,returnType,context.Options)",
             "context.Options"
           ],
@@ -1858,7 +1879,7 @@
         {
           "entry": "PrepareAsyncWrite(Type,XmlSerializerOptions,XmlTypeInfo?)",
           "anchors": [
-            "{if(options.IsXml11||options.HasNamespacePrefixes||options.PreservesReferences||options.XopResolverisnotnull||!type.IsClass||type==typeof(object)||Scalar.IsSupported(type)||typeof(System.Collections.IEnumerable).IsAssignableFrom(type)||options.FindConverter(type)isnotnull||options.GetCollection(type).ItemTypeisnotnull)returnnull;info??=options.GetTypeInfoCore(type);if(info.Type!=type||info.PolymorphicBaseisnotnull||info.IsUnion||info.HasOverflowMembers)returnnull;foreach(varpropertyininfo.Properties){varmemberType=property.PropertyType;varscalar=Nullable.GetUnderlyingType(memberType)??memberType;if((scalar!=typeof(string)&&scalar!=typeof(int)&&scalar!=typeof(bool))||options.FindConverter(memberType)isnotnull)returnnull;}VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);VerifyAsyncMetadataBounds(info.RootName.Name,info.RootName.Namespace);foreach(varpropertyininfo.Properties){if(property.Kind!=XmlMemberKind.Text)VerifyAsyncMetadataBounds(property.Name,property.NamespaceUri);}returninfo;}"
+            "{if(options.IsXml11||!options.OmitXmlDeclaration||options.HasNamespacePrefixes||options.PreservesReferences||options.XopResolverisnotnull||!type.IsClass||type==typeof(object)||Scalar.IsSupported(type)||typeof(System.Collections.IEnumerable).IsAssignableFrom(type)||options.FindConverter(type)isnotnull||options.GetCollection(type).ItemTypeisnotnull)returnnull;info??=options.GetTypeInfoCore(type);if(info.Type!=type||info.PolymorphicBaseisnotnull||info.IsUnion||info.HasOverflowMembers)returnnull;foreach(varpropertyininfo.Properties){varmemberType=property.PropertyType;varscalar=Nullable.GetUnderlyingType(memberType)??memberType;if((scalar!=typeof(string)&&scalar!=typeof(int)&&scalar!=typeof(bool))||options.FindConverter(memberType)isnotnull)returnnull;}VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);VerifyAsyncMetadataBounds(info.RootName.Name,info.RootName.Namespace);foreach(varpropertyininfo.Properties){if(property.Kind!=XmlMemberKind.Text)VerifyAsyncMetadataBounds(property.Name,property.NamespaceUri);}returninfo;}"
           ],
           "forward": null
         },
@@ -1933,7 +1954,7 @@
         {
           "entry": "PrepareAsyncWrite(Type,XmlSerializerOptions,XmlTypeInfo?)",
           "anchors": [
-            "{if(options.IsXml11||options.HasNamespacePrefixes||options.PreservesReferences||options.XopResolverisnotnull||!type.IsClass||type==typeof(object)||Scalar.IsSupported(type)||typeof(System.Collections.IEnumerable).IsAssignableFrom(type)||options.FindConverter(type)isnotnull||options.GetCollection(type).ItemTypeisnotnull)returnnull;info??=options.GetTypeInfoCore(type);if(info.Type!=type||info.PolymorphicBaseisnotnull||info.IsUnion||info.HasOverflowMembers)returnnull;foreach(varpropertyininfo.Properties){varmemberType=property.PropertyType;varscalar=Nullable.GetUnderlyingType(memberType)??memberType;if((scalar!=typeof(string)&&scalar!=typeof(int)&&scalar!=typeof(bool))||options.FindConverter(memberType)isnotnull)returnnull;}VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);VerifyAsyncMetadataBounds(info.RootName.Name,info.RootName.Namespace);foreach(varpropertyininfo.Properties){if(property.Kind!=XmlMemberKind.Text)VerifyAsyncMetadataBounds(property.Name,property.NamespaceUri);}returninfo;}"
+            "{if(options.IsXml11||!options.OmitXmlDeclaration||options.HasNamespacePrefixes||options.PreservesReferences||options.XopResolverisnotnull||!type.IsClass||type==typeof(object)||Scalar.IsSupported(type)||typeof(System.Collections.IEnumerable).IsAssignableFrom(type)||options.FindConverter(type)isnotnull||options.GetCollection(type).ItemTypeisnotnull)returnnull;info??=options.GetTypeInfoCore(type);if(info.Type!=type||info.PolymorphicBaseisnotnull||info.IsUnion||info.HasOverflowMembers)returnnull;foreach(varpropertyininfo.Properties){varmemberType=property.PropertyType;varscalar=Nullable.GetUnderlyingType(memberType)??memberType;if((scalar!=typeof(string)&&scalar!=typeof(int)&&scalar!=typeof(bool))||options.FindConverter(memberType)isnotnull)returnnull;}VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);VerifyAsyncMetadataBounds(info.RootName.Name,info.RootName.Namespace);foreach(varpropertyininfo.Properties){if(property.Kind!=XmlMemberKind.Text)VerifyAsyncMetadataBounds(property.Name,property.NamespaceUri);}returninfo;}"
           ],
           "forward": null
         },
@@ -2075,6 +2096,7 @@
         {
           "entry": "Serialize<T>(CoreXmlWriter,T,XmlSerializerContext)",
           "anchors": [
+            "context.Options",
             "Serialize(writer,value,typeof(T),context.Options)",
             "context.Options"
           ],
@@ -2982,6 +3004,8 @@
         {
           "entry": "Serialize<T>(IBufferWriter<byte>,T,XmlSerializerContext)",
           "anchors": [
+            "context.Options",
+            "context.Options",
             "Serialize(utf8Xml,value,context.Options)",
             "context.Options"
           ],
@@ -3029,6 +3053,7 @@
           "entry": "Serialize(IBufferWriter<byte>,object?,Type,XmlSerializerContext)",
           "anchors": [
             "ValidateRootType(inputType)",
+            "context.Options",
             "Serialize(utf8Xml,value,inputType,context.Options)",
             "context.Options"
           ],
@@ -3394,7 +3419,7 @@
         {
           "entry": "SerializeToUtf8BytesCore(object?,Type,XmlSerializerOptions,XmlTypeInfo?)",
           "anchors": [
-            "{if(!options.IsXml11&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
+            "{if(!options.IsXml11&&options.OmitXmlDeclaration&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
           ],
           "forward": null
         },
@@ -3449,7 +3474,7 @@
         {
           "entry": "SerializeToUtf8BytesCore(object?,Type,XmlSerializerOptions,XmlTypeInfo?)",
           "anchors": [
-            "{if(!options.IsXml11&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
+            "{if(!options.IsXml11&&options.OmitXmlDeclaration&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
           ],
           "forward": null
         },
@@ -3556,7 +3581,7 @@
         {
           "entry": "SerializeToUtf8BytesCore(object?,Type,XmlSerializerOptions,XmlTypeInfo?)",
           "anchors": [
-            "{if(!options.IsXml11&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
+            "{if(!options.IsXml11&&options.OmitXmlDeclaration&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
           ],
           "forward": null
         },
@@ -3611,7 +3636,7 @@
         {
           "entry": "SerializeToUtf8BytesCore(object?,Type,XmlSerializerOptions,XmlTypeInfo?)",
           "anchors": [
-            "{if(!options.IsXml11&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
+            "{if(!options.IsXml11&&options.OmitXmlDeclaration&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
           ],
           "forward": null
         },
@@ -3658,6 +3683,8 @@
         {
           "entry": "SerializeToUtf8Bytes<T>(T,XmlSerializerContext)",
           "anchors": [
+            "context.Options",
+            "context.Options",
             "SerializeToUtf8Bytes(value,context.Options)",
             "context.Options"
           ],
@@ -3674,7 +3701,7 @@
         {
           "entry": "SerializeToUtf8BytesCore(object?,Type,XmlSerializerOptions,XmlTypeInfo?)",
           "anchors": [
-            "{if(!options.IsXml11&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
+            "{if(!options.IsXml11&&options.OmitXmlDeclaration&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
           ],
           "forward": null
         },
@@ -3719,6 +3746,7 @@
           "entry": "SerializeToUtf8Bytes(object?,Type,XmlSerializerContext)",
           "anchors": [
             "ValidateRootType(inputType)",
+            "context.Options",
             "SerializeToUtf8Bytes(value,inputType,context.Options)",
             "context.Options"
           ],
@@ -3736,7 +3764,7 @@
         {
           "entry": "SerializeToUtf8BytesCore(object?,Type,XmlSerializerOptions,XmlTypeInfo?)",
           "anchors": [
-            "{if(!options.IsXml11&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
+            "{if(!options.IsXml11&&options.OmitXmlDeclaration&&options.Converters.Count==0&&!options.HasNamespacePrefixes&&!options.IgnoreNullValues&&(!options.WriteIndented||rootInfo?.SerializeHandlerisnotnull||options.TypeInfoResolverisXmlSerializerContext)&&options.DefaultIgnoreCondition==XmlIgnoreCondition.Never&&!options.IgnoreReferenceCycles&&options.ReferenceHandlerisnull&&options.MaxDepth>=2&&valueisnotnull&&value.GetType()==type&&!Scalar.IsSupported(type)&&options.GetCollection(type).ItemTypeisnull){varinfo=rootInfo??options.GetTypeInfoCore(type);boolhasNullable=info.HasDirectNullableProperty;if(info.Type==type&&info.SerializeHandleris{}handler&&(!hasNullable||!options.RespectNullableAnnotations)&&(!options.WriteIndented||info.IsFlatIndentedDirectEligible)){VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);booldefaultNamespace=info.RootName.Namespace.Length!=0;intmaxNameLength=Math.Max(info.RootName.Name.Length,info.DirectMaxPropertyNameLength);if(hasNullable)maxNameLength=Math.Max(maxNameLength,\"xmlns:xsi\".Length);if(defaultNamespace)maxNameLength=Math.Max(maxNameLength,\"xmlns\".Length);intattributeCount=info.DirectAttributeCount;usingvarbuffer=newXmlPooledBufferWriter();usingvarwriter=newUtf8XmlWriter(buffer,options.MaxDepth,maxNameLength,maxAttributes:Math.Max(attributeCount,hasNullable?2:0)+(defaultNamespace?1:0),maxDocumentBytes:long.MaxValue,namespaceMode:hasNullable||defaultNamespace,lexicalMode:false,maxPendingTagBytes:long.MaxValue,spaceBeforeEmptyClose:hasNullable||defaultNamespace||attributeCount!=0,fourthEdition:options.FourthEdition,flatChildLayout:options.WriteIndented?GetLayout(CoreXmlSpace.None,1,options):null);handler(writer,value);writer.Complete();returnbuffer.ToArray();}}usingvaroutput=newXmlPooledBufferWriter();WriteRoot(CreateOwnedWriter(output,options),value,type,options,rootInfo);returnoutput.ToArray();}"
           ],
           "forward": null
         },

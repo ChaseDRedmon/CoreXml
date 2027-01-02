@@ -149,7 +149,7 @@ public static partial class XmlSerializer
         try
         {
             writer = CoreUtf8XmlWriter.Create(sink, options);
-            if (options.IsXml11)
+            if (options.IsXml11 || !options.OmitXmlDeclaration)
                 writer.WriteStartDocument();
             writer.WriteStartElement("List", "");
             if (options.FrozenNamespaces is { Count: > 0 } optionsNs)
@@ -227,7 +227,7 @@ public static partial class XmlSerializer
                         writer = CoreUtf8XmlWriter.Create(sink, options);
                     else
                         writer.Reset();
-                    if (options.IsXml11)
+                    if (options.IsXml11 || !options.OmitXmlDeclaration)
                         writer.WriteStartDocument();
                     await WriteElementStreamingAsync(writer, sink, root.Name, root.Namespace, item, root.EffectiveType,
                         options, active: null, depth: 0, rootInfo: root.RootInfo, layoutBefore: false,

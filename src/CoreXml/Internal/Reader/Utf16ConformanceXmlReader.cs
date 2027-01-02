@@ -106,6 +106,8 @@ internal sealed partial class Utf16ConformanceXmlReader
     private readonly int _elementDepthLimit;
     private readonly int _maxAttributes;
     private readonly int _maxNameLength;
+    private readonly int _maxNamespaceDeclarations;
+    private readonly bool _rejectProcessingInstructions;
     private static readonly Node EmptyNode = new();
     private Node _node = EmptyNode;
     private Node? _transientNode, _pendingReference;
@@ -128,13 +130,15 @@ internal sealed partial class Utf16ConformanceXmlReader
         bool historicalExperimentalSemantics = false, bool allowLatin1AndWindows1252 = false, int byteBufferSize = 4096,
         bool allowAdditionalEncodings = false, EncodingProvider? encodingProvider = null,
         IXmlExternalResourceResolver? externalDtdResolver = null, XmlExternalDtdLimits? externalDtdLimits = null,
-        int maxAttributes = int.MaxValue, int maxNameLength = int.MaxValue)
+        int maxAttributes = int.MaxValue, int maxNameLength = int.MaxValue,
+        int maxNamespaceDeclarations = ReaderNamespaceContext.DefaultMaxActiveBindings,
+        bool rejectProcessingInstructions = false)
         : this(new XmlStreamTextReader(source, strictUtf8Utf16, historicalExperimentalSemantics, allowLatin1AndWindows1252, byteBufferSize,
             allowAdditionalEncodings, encodingProvider), allowDtd, documentLimit, entityLimit,
             elementDepthLimit, entityDepthLimit, bufferSize, baseUri, contentModelDepthLimit, xml11,
             xml11ElementDeclarations, xml11SimpleAttributes, xml11ContentModels, xml11TextEntities, eventObservation, fourthEdition,
             historicalExperimentalSemantics, strictUtf8Utf16, allowLatin1AndWindows1252, allowAdditionalEncodings, encodingProvider,
-            externalDtdResolver, externalDtdLimits, maxAttributes, maxNameLength) { }
+            externalDtdResolver, externalDtdLimits, maxAttributes, maxNameLength, maxNamespaceDeclarations, rejectProcessingInstructions) { }
 
     internal Utf16ConformanceXmlReader(ReadOnlyMemory<byte> source, bool allowDtd = false,
         long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024 * 1024,
@@ -145,13 +149,15 @@ internal sealed partial class Utf16ConformanceXmlReader
         bool historicalExperimentalSemantics = false, bool allowLatin1AndWindows1252 = false,
         bool allowAdditionalEncodings = false, EncodingProvider? encodingProvider = null,
         IXmlExternalResourceResolver? externalDtdResolver = null, XmlExternalDtdLimits? externalDtdLimits = null,
-        int maxAttributes = int.MaxValue, int maxNameLength = int.MaxValue)
+        int maxAttributes = int.MaxValue, int maxNameLength = int.MaxValue,
+        int maxNamespaceDeclarations = ReaderNamespaceContext.DefaultMaxActiveBindings,
+        bool rejectProcessingInstructions = false)
         : this(new XmlStreamTextReader(source, strictUtf8Utf16, historicalExperimentalSemantics, allowLatin1AndWindows1252,
             allowAdditionalEncodings, encodingProvider), allowDtd, documentLimit, entityLimit,
             elementDepthLimit, entityDepthLimit, bufferSize, baseUri, contentModelDepthLimit, xml11,
             xml11ElementDeclarations, xml11SimpleAttributes, xml11ContentModels, xml11TextEntities, eventObservation, fourthEdition,
             historicalExperimentalSemantics, strictUtf8Utf16, allowLatin1AndWindows1252, allowAdditionalEncodings, encodingProvider,
-            externalDtdResolver, externalDtdLimits, maxAttributes, maxNameLength) { }
+            externalDtdResolver, externalDtdLimits, maxAttributes, maxNameLength, maxNamespaceDeclarations, rejectProcessingInstructions) { }
 
     internal Utf16ConformanceXmlReader(TextReader source, bool allowDtd = false,
         long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024 * 1024,
@@ -162,7 +168,9 @@ internal sealed partial class Utf16ConformanceXmlReader
         bool strictUtf8Utf16 = true, bool allowLatin1AndWindows1252 = false,
         bool allowAdditionalEncodings = false, EncodingProvider? encodingProvider = null,
         IXmlExternalResourceResolver? externalDtdResolver = null, XmlExternalDtdLimits? externalDtdLimits = null,
-        int maxAttributes = int.MaxValue, int maxNameLength = int.MaxValue)
+        int maxAttributes = int.MaxValue, int maxNameLength = int.MaxValue,
+        int maxNamespaceDeclarations = ReaderNamespaceContext.DefaultMaxActiveBindings,
+        bool rejectProcessingInstructions = false)
     {
         if (xml11 && fourthEdition)
             throw new ArgumentException("XML 1.1 cannot select XML 1.0 Fourth Edition.", nameof(fourthEdition));
@@ -189,6 +197,8 @@ internal sealed partial class Utf16ConformanceXmlReader
         _elementDepthLimit = elementDepthLimit;
         _maxAttributes = maxAttributes;
         _maxNameLength = maxNameLength;
+        _maxNamespaceDeclarations = maxNamespaceDeclarations;
+        _rejectProcessingInstructions = rejectProcessingInstructions;
         _externalResourceLoader = allowDtd && externalDtdResolver is not null
             ? new ExternalResourceLoader(externalDtdResolver, externalDtdLimits ?? XmlExternalDtdLimits.Default,
                 strictUtf8Utf16, allowLatin1AndWindows1252, allowAdditionalEncodings, encodingProvider, fourthEdition)
@@ -605,7 +615,7 @@ internal sealed partial class Utf16ConformanceXmlReader
             if (!(lexicalNames ??= [with(StringComparer.Ordinal)]).Add(attributeName)) Error("Duplicate attribute name.");
             if (string.Equals(attributeName, "xmlns", StringComparison.Ordinal) || attributeName.StartsWith("xmlns:", StringComparison.Ordinal))
             {
-                if (Namespaces.ExplicitDeclarationCount + (++xmlnsAttrCount) > ReaderNamespaceContext.DefaultMaxActiveBindings)
+                if (Namespaces.ExplicitDeclarationCount + (++xmlnsAttrCount) > _maxNamespaceDeclarations)
                     _input.Throw(ParserErrorCode.NamespaceDeclarationLimit, "XML namespace declaration quota exceeded.", location);
             }
             else if (++ordinaryAttrCount > _maxAttributes)
@@ -633,7 +643,7 @@ internal sealed partial class Utf16ConformanceXmlReader
                         _input.Throw(ParserErrorCode.NameLengthLimit, "XML name length quota exceeded.", declaration.Origin.Location);
                     if (string.Equals(declaration.Name, "xmlns", StringComparison.Ordinal) || declaration.Name.StartsWith("xmlns:", StringComparison.Ordinal))
                     {
-                        if (Namespaces.ExplicitDeclarationCount + (++xmlnsAttrCount) > ReaderNamespaceContext.DefaultMaxActiveBindings)
+                        if (Namespaces.ExplicitDeclarationCount + (++xmlnsAttrCount) > _maxNamespaceDeclarations)
                             _input.Throw(ParserErrorCode.NamespaceDeclarationLimit, "XML namespace declaration quota exceeded.", declaration.Origin.Location);
                     }
                     long cost = 1L + declaration.Name.Length + declaration.DefaultValue.Length;
@@ -852,6 +862,8 @@ string.Equals(attribute.Prefix, "xml", StringComparison.Ordinal) && (attribute.L
         if (Encoding.UTF8.GetByteCount(target) > _maxNameLength)
             _input.Throw(ParserErrorCode.NameLengthLimit, "XML name length quota exceeded.", origin);
         if (string.Equals(target, "xml", StringComparison.Ordinal) && _atStart) { await ReadDeclarationAsync(origin, asynchronous, cancellationToken).ConfigureAwait(false); return; }
+        if (_rejectProcessingInstructions)
+            _input.Throw(ParserErrorCode.MalformedDocument, "Processing instructions are prohibited by XmlSerializerOptions.RejectProcessingInstructions.", origin);
         if (_atStart) _streamInput?.CompleteEncoding(null);
         if (asynchronous) await _lexer.ReadProcessingInstructionAsync(origin, ProcessingInstructionPublisher, target, cancellationToken).ConfigureAwait(false);
         else _lexer.ReadProcessingInstruction(origin, ProcessingInstructionPublisher, target);

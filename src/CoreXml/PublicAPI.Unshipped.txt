@@ -132,6 +132,16 @@ CoreXml.XmlPooledBufferWriter.WriteStrictUtf8(System.ReadOnlySpan<char> chars, i
 CoreXml.XmlProcessingFailureKind.UnsupportedXmlVersion = 7 -> CoreXml.XmlProcessingFailureKind
 CoreXml.XmlSerializerOptions.CreateEventReader(System.ReadOnlyMemory<byte> input) -> CoreXml.CoreXmlReader!
 CoreXml.XmlSerializerOptions.CreateReader(System.ReadOnlyMemory<byte> input) -> CoreXml.CoreXmlReader!
+CoreXml.XmlSerializerOptions.MaxAttributes.get -> int
+CoreXml.XmlSerializerOptions.MaxAttributes.set -> void
+CoreXml.XmlSerializerOptions.MaxNameLength.get -> int
+CoreXml.XmlSerializerOptions.MaxNameLength.set -> void
+CoreXml.XmlSerializerOptions.MaxNamespaceDeclarations.get -> int
+CoreXml.XmlSerializerOptions.MaxNamespaceDeclarations.set -> void
+CoreXml.XmlSerializerOptions.OmitXmlDeclaration.get -> bool
+CoreXml.XmlSerializerOptions.OmitXmlDeclaration.set -> void
+CoreXml.XmlSerializerOptions.RejectProcessingInstructions.get -> bool
+CoreXml.XmlSerializerOptions.RejectProcessingInstructions.set -> void
 CoreXml.XmlSerializerOptions.ValidateInternalDtd(System.ReadOnlyMemory<byte> input) -> CoreXml.XmlDtdValidationResult!
 CoreXml.XmlStreamBufferWriter.Abort() -> void
 CoreXml.XmlStreamBufferWriter.IsAborted.get -> bool
