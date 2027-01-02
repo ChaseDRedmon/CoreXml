@@ -61,6 +61,8 @@ public sealed partial class XmlElementNode : XmlNode
     public static XmlElementNode Parse(ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions? options = null)
     {
         options = XmlSerializer.PrepareOptions(options);
+        if (XmlElementNodeConverter.TryParseFastUtf8Document(utf8Xml, options, out XmlElementNode? fastRoot))
+            return fastRoot!;
         if (XmlSerializer.IsByteReaderEligible(utf8Xml, options))
         {
             byte[] rented = System.Buffers.ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
@@ -113,6 +115,8 @@ public sealed partial class XmlElementNode : XmlNode
                 try
                 {
                     int total = stream.ReadAtLeast(rented.AsSpan(0, expected), expected, throwOnEndOfStream: false);
+                    if (XmlElementNodeConverter.TryParseFastUtf8Document(rented.AsSpan(0, total), options, out XmlElementNode? fastRoot))
+                        return fastRoot!;
                     if (XmlSerializer.IsByteReaderEligible(rented.AsSpan(0, total), options))
                     {
                         using var byteReader = new Internal.Reader.Utf8CoreXmlReader(rented, total, options, normalizeParserFailures: true, validatedUtf8: true);
@@ -207,36 +211,46 @@ public sealed partial class XmlElementNode : XmlNode
     public override void WriteTo(Utf8XmlWriter writer)
     {
         ArgumentNullException.ThrowIfNull(writer);
-        var stack = new Stack<Utf8WriteFrame>();
         string rootDefaultNs = ResolveEffectiveDefaultNamespace();
         writer.StartElement(FormatQName(_prefix, _localName));
         // Read InheritsDefaultNamespace after StartElement so any pending xmlns on an open enclosing start tag is committed.
         bool outerHasDefaultNs = writer.InheritsDefaultNamespace;
         WriteUtf8RootDeclarations(writer, rootDefaultNs, outerHasDefaultNs);
         WriteUtf8Attributes(writer, this);
+        if (_children is null)
+        {
+            writer.EndElement();
+            return;
+        }
+
+        var stack = new InlineStack<Utf8WriteFrame>();
         stack.Push(new Utf8WriteFrame(this, 0, rootDefaultNs));
 
         while (stack.Count > 0)
         {
-            Utf8WriteFrame frame = stack.Pop();
+            ref Utf8WriteFrame frame = ref stack.PeekRef();
             XmlElementNode node = frame.Node;
             int childCount = node.ChildCount;
             if (frame.NextChild >= childCount)
             {
                 writer.EndElement();
+                stack.Pop();
                 continue;
             }
 
-            XmlNode child = node.GetChildAt(frame.NextChild);
-            stack.Push(new Utf8WriteFrame(node, frame.NextChild + 1, frame.DefaultNs));
+            string defaultNs = frame.DefaultNs;
+            XmlNode child = node.GetChildAt(frame.NextChild++);
 
             switch (child)
             {
                 case XmlElementNode childElem:
                     writer.StartElement(FormatQName(childElem._prefix, childElem._localName));
-                    string childDefaultNs = WriteUtf8ChildDeclarations(writer, childElem, frame.DefaultNs);
+                    string childDefaultNs = WriteUtf8ChildDeclarations(writer, childElem, defaultNs);
                     WriteUtf8Attributes(writer, childElem);
-                    stack.Push(new Utf8WriteFrame(childElem, 0, childDefaultNs));
+                    if (childElem._children is null)
+                        writer.EndElement();
+                    else
+                        stack.Push(new Utf8WriteFrame(childElem, 0, childDefaultNs));
                     break;
                 case XmlTextNode text:
                     writer.Text(text.Value);
@@ -254,10 +268,10 @@ public sealed partial class XmlElementNode : XmlNode
         }
     }
 
-    private readonly struct Utf8WriteFrame(XmlElementNode node, int nextChild, string defaultNs)
+    private struct Utf8WriteFrame(XmlElementNode node, int nextChild, string defaultNs)
     {
         internal readonly XmlElementNode Node = node;
-        internal readonly int NextChild = nextChild;
+        internal int NextChild = nextChild;
         internal readonly string DefaultNs = defaultNs;
     }
 
@@ -458,7 +472,7 @@ public sealed partial class XmlElementNode : XmlNode
         private WalkFrame _e0;
     }
 
-    private struct WalkFrame(XmlElementNode node, int nextChild)
+    internal struct WalkFrame(XmlElementNode node, int nextChild)
     {
         internal XmlElementNode Node = node;
         internal int NextChild = nextChild;
@@ -1713,6 +1727,280 @@ public sealed class XmlElementNodeConverter : XmlConverter<XmlElementNode>
             return false;
 
         namespaceBudget = tentativeBudget;
+        result = builder.Finish();
+        return true;
+    }
+
+    /// <summary>
+    /// Fast direct UTF-8 pull-reader path for standalone <see cref="XmlElementNode.Parse(ReadOnlySpan{byte}, XmlSerializerOptions?)"/>
+    /// documents (zero pooled copy, zero <see cref="Internal.Reader.Utf8CoreXmlReader"/> allocation).
+    /// Returns <see langword="false"/> on DTDs, non-UTF-8/unsupported declarations, XML 1.1, fourth-edition mode,
+    /// prefixed names/declarations, reserved URIs, <c>MaxCharactersInDocument</c> excess, or parse failures so the
+    /// caller falls back cleanly to <see cref="Internal.Reader.Utf8CoreXmlReader"/> / <see cref="Internal.Reader.Utf16ConformanceXmlReader"/>.
+    /// </summary>
+    internal static bool TryParseFastUtf8Document(
+        ReadOnlySpan<byte> utf8Xml,
+        XmlSerializerOptions options,
+        out XmlElementNode? result)
+    {
+        result = null;
+        if (utf8Xml.IsEmpty ||
+            options.AllowDtd ||
+            options.IsXml11 ||
+            options.XmlEdition != Xml10Edition.Fifth ||
+            options.MaxDepth is <= 0 or > 4096)
+        {
+            return false;
+        }
+
+        if (Internal.XmlInputRouteClassifier.ClassifyUtf8ByteHeader(utf8Xml, options) == Internal.XmlByteRouteKind.ConformanceFallback)
+            return false;
+
+        ReadOnlySpan<byte> payload = utf8Xml.Length >= 3 && utf8Xml[0] == 0xEF && utf8Xml[1] == 0xBB && utf8Xml[2] == 0xBF
+            ? utf8Xml[3..]
+            : utf8Xml;
+        long maxChars = options.MaxCharactersInDocument;
+        if (payload.Length > maxChars)
+        {
+            if ((maxChars <= long.MaxValue / 3 && payload.Length > maxChars * 3L) ||
+                !System.Text.Unicode.Utf8.IsValid(payload) ||
+                XmlEncoding.CountUtf16Chars(payload) > maxChars)
+            {
+                return false;
+            }
+        }
+
+        var readerOpts = new Utf8XmlReaderOptions
+        {
+            Edition = Xml10Edition.Fifth,
+            Version = XmlVersion.Xml10,
+            MaxDepth = options.MaxDepth,
+            MaxNameLength = Internal.Reader.Utf8CoreXmlReader.MaxNameBytes,
+            MaxAttributes = Internal.Reader.Utf8CoreXmlReader.MaxOrdinaryAttributes,
+            MaxNamespaceDeclarations = Internal.Reader.Utf8CoreXmlReader.MaxOrdinaryAttributes,
+            SkipComments = false,
+            SkipProcessingInstructions = false,
+            SkipWhitespace = false,
+        };
+        var reader = new Utf8XmlReader(utf8Xml, isFinalBlock: true, new Utf8XmlReaderState(readerOpts));
+        var builder = new XmlElementNode.Builder(options.MaxDepth, maxChars);
+
+        InlineDefaultNsStack inlineNsStack = default;
+        Span<string> nsSpan = inlineNsStack;
+        string[]? heapNsStack = null;
+        int depth = 0;
+
+        string? pendingLocal = null;
+        bool hasExplicitDefaultNs = false;
+        string explicitDefaultNs = string.Empty;
+        InlineStagedAttrs inlineAttrs = default;
+        Span<(string Name, string Value)> attrSpan = inlineAttrs;
+        List<(string Name, string Value)>? overflowAttrs = null;
+        int attrCount = 0;
+
+        bool seenRoot = false;
+        bool completedRoot = false;
+        long namespaceBudget = maxChars;
+
+        void CommitPendingStart(Span<string> curNsSpan, Span<(string Name, string Value)> curAttrSpan)
+        {
+            if (pendingLocal is null) return;
+
+            bool isRoot = !seenRoot;
+            string parentDefaultNs = depth == 0
+                ? string.Empty
+                : (heapNsStack is not null ? heapNsStack[depth - 1] : curNsSpan[depth - 1]);
+            string elemDefaultNs = hasExplicitDefaultNs ? explicitDefaultNs : parentDefaultNs;
+
+            if (isRoot)
+            {
+                if (elemDefaultNs.Length != 0)
+                {
+                    XmlElementNode.Builder.ChargeBinding(ref namespaceBudget, 0, elemDefaultNs.Length);
+                    builder.Start(string.Empty, pendingLocal, elemDefaultNs);
+                    builder.Declaration(string.Empty, elemDefaultNs);
+                }
+                else
+                {
+                    builder.Start(string.Empty, pendingLocal, string.Empty);
+                }
+                seenRoot = true;
+            }
+            else
+            {
+                builder.Start(string.Empty, pendingLocal, elemDefaultNs);
+                if (hasExplicitDefaultNs)
+                    builder.Declaration(string.Empty, explicitDefaultNs);
+            }
+
+            if (attrCount > 0)
+            {
+                int inlineN = Math.Min(attrCount, 4);
+                for (int i = 0; i < inlineN; i++)
+                    builder.Attribute(string.Empty, curAttrSpan[i].Name, string.Empty, curAttrSpan[i].Value);
+                if (overflowAttrs is not null)
+                {
+                    for (int i = 0; i < overflowAttrs.Count; i++)
+                        builder.Attribute(string.Empty, overflowAttrs[i].Name, string.Empty, overflowAttrs[i].Value);
+                    overflowAttrs.Clear();
+                }
+            }
+
+            if (heapNsStack is null)
+            {
+                if (depth < 8)
+                {
+                    curNsSpan[depth] = elemDefaultNs;
+                }
+                else
+                {
+                    heapNsStack = new string[16];
+                    curNsSpan.CopyTo(heapNsStack);
+                    heapNsStack[depth] = elemDefaultNs;
+                }
+            }
+            else
+            {
+                if (depth == heapNsStack.Length)
+                    Array.Resize(ref heapNsStack, heapNsStack.Length * 2);
+                heapNsStack[depth] = elemDefaultNs;
+            }
+
+            depth++;
+            pendingLocal = null;
+            hasExplicitDefaultNs = false;
+            explicitDefaultNs = string.Empty;
+            attrCount = 0;
+        }
+
+        try
+        {
+            while (reader.Read())
+            {
+                if (completedRoot)
+                {
+                    switch (reader.TokenType)
+                    {
+                        case XmlTokenType.Whitespace:
+                        case XmlTokenType.Comment:
+                            continue;
+                        case XmlTokenType.ProcessingInstruction:
+                            if (!reader.PrefixSpan.IsEmpty || reader.NameSpan.IndexOf((byte)':') >= 0)
+                                return false;
+                            continue;
+                        default:
+                            return false;
+                    }
+                }
+
+                switch (reader.TokenType)
+                {
+                    case XmlTokenType.XmlDeclaration:
+                        if (seenRoot || pendingLocal is not null)
+                            return false;
+                        break;
+
+                    case XmlTokenType.StartElement:
+                        CommitPendingStart(nsSpan, attrSpan);
+                        if (!reader.PrefixSpan.IsEmpty || reader.LocalNameSpan.SequenceEqual("xmlns"u8))
+                            return false;
+                        pendingLocal = reader.GetLocalName();
+                        hasExplicitDefaultNs = false;
+                        explicitDefaultNs = string.Empty;
+                        attrCount = 0;
+                        break;
+
+                    case XmlTokenType.Attribute:
+                        if (!reader.PrefixSpan.IsEmpty)
+                            return false;
+                        if (reader.LocalNameSpan.SequenceEqual("xmlns"u8))
+                        {
+                            string uri = reader.GetString();
+                            if (string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
+                                string.Equals(uri, "http://www.w3.org/XML/1998/namespace", StringComparison.Ordinal))
+                            {
+                                return false;
+                            }
+                            hasExplicitDefaultNs = true;
+                            explicitDefaultNs = uri;
+                        }
+                        else
+                        {
+                            string attrName = reader.GetLocalName();
+                            string attrVal = reader.GetString();
+                            if (attrCount < 4)
+                                attrSpan[attrCount] = (attrName, attrVal);
+                            else
+                                (overflowAttrs ??= []).Add((attrName, attrVal));
+                            attrCount++;
+                        }
+                        break;
+
+                    case XmlTokenType.EndElement:
+                        CommitPendingStart(nsSpan, attrSpan);
+                        depth--;
+                        if (builder.End())
+                            completedRoot = true;
+                        break;
+
+                    case XmlTokenType.Text:
+                        if (!seenRoot && pendingLocal is null)
+                            return false;
+                        CommitPendingStart(nsSpan, attrSpan);
+                        builder.Text(reader.GetString());
+                        break;
+
+                    case XmlTokenType.Whitespace:
+                        if (!seenRoot && pendingLocal is null)
+                            continue;
+                        CommitPendingStart(nsSpan, attrSpan);
+                        builder.Text(reader.GetString());
+                        break;
+
+                    case XmlTokenType.CData:
+                        if (!seenRoot && pendingLocal is null)
+                            return false;
+                        CommitPendingStart(nsSpan, attrSpan);
+                        builder.CData(reader.GetString());
+                        break;
+
+                    case XmlTokenType.Comment:
+                        if (!seenRoot && pendingLocal is null)
+                            continue;
+                        CommitPendingStart(nsSpan, attrSpan);
+                        builder.Comment(reader.GetString());
+                        break;
+
+                    case XmlTokenType.ProcessingInstruction:
+                        if (!reader.PrefixSpan.IsEmpty || reader.NameSpan.IndexOf((byte)':') >= 0)
+                            return false;
+                        if (!seenRoot && pendingLocal is null)
+                            continue;
+                        CommitPendingStart(nsSpan, attrSpan);
+                        builder.ProcessingInstruction(reader.GetLocalName(), reader.GetString());
+                        break;
+
+                    default:
+                        return false;
+                }
+            }
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+        catch (NotSupportedException)
+        {
+            return false;
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+        {
+            return false;
+        }
+
+        if (!completedRoot)
+            return false;
+
         result = builder.Finish();
         return true;
     }
