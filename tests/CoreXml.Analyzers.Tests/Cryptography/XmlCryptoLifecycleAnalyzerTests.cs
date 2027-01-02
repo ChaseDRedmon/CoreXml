@@ -619,21 +619,33 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             }
             """;
 
+        // Default config: EcdsaSha256 is NIST SP 800-52r2 interoperable (no CXML9003 warning),
+        // while NistP256 still reports CXML9002 and deprecated legacy enum WeakAlg still reports CXML9003.
         await AnalyzerTestHarness.VerifyAnalyzerAsync<XmlCryptoLifecycleAnalyzer>(
             source,
             [
-                new ExpectedDiagnostic("CXML9003", Severity: DiagnosticSeverity.Warning, MessageContains: "EcdsaSha384"),
                 new ExpectedDiagnostic("CXML9002", Severity: DiagnosticSeverity.Warning, MessageContains: "NistP384"),
                 new ExpectedDiagnostic("CXML9003", Severity: DiagnosticSeverity.Warning, MessageContains: "StrongAlg"),
             ],
             additionalReferences: s_cryptoRefs);
+
+        // When opt-in CXML9008 is enabled, EcdsaSha256 reports strict-classical/PQC upgrade guidance.
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<XmlCryptoLifecycleAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("CXML9008", Severity: DiagnosticSeverity.Info, MessageContains: "EcdsaSha384"),
+                new ExpectedDiagnostic("CXML9002", Severity: DiagnosticSeverity.Warning, MessageContains: "NistP384"),
+                new ExpectedDiagnostic("CXML9003", Severity: DiagnosticSeverity.Warning, MessageContains: "StrongAlg"),
+            ],
+            additionalReferences: s_cryptoRefs,
+            specificDiagnosticOptions: s_enableStx9008);
 
         const string fixSource = """
             using CoreXml.Cryptography;
 
             public static class Demo
             {
-                public static XmlSignatureAlgorithm Alg() => XmlSignatureAlgorithm.EcdsaSha256;
+                public static XmlKeyManagementAlgorithm Alg() => XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap;
             }
             """;
 
@@ -642,15 +654,67 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
 
             public static class Demo
             {
-                public static XmlSignatureAlgorithm Alg() => XmlSignatureAlgorithm.EcdsaSha384;
+                public static XmlKeyManagementAlgorithm Alg() => XmlKeyManagementAlgorithm.EcdhEsHkdfSha384Aes256KeyWrap;
             }
             """;
 
         await AnalyzerTestHarness.VerifyCodeFixAsync<XmlCryptoLifecycleAnalyzer, XmlCryptoLifecycleCodeFixProvider>(
             fixSource,
             fixExpected,
-            [new ExpectedDiagnostic("CXML9003", Severity: DiagnosticSeverity.Warning, MessageContains: "EcdsaSha384")],
+            [new ExpectedDiagnostic("CXML9003", Severity: DiagnosticSeverity.Warning, MessageContains: "EcdhEsHkdfSha384Aes256KeyWrap")],
             additionalReferences: s_cryptoRefs);
+    }
+
+    [Test]
+    public async Task ModernClassicalPresetsAndAlgorithms_ZeroDefaultWarnings_AndReportCXML9008WhenEnabled()
+    {
+        const string source = """
+            using CoreXml.Cryptography;
+            using CoreXml.Saml2;
+
+            namespace CoreXml.Saml2
+            {
+                public static class Saml2SignatureProfiles
+                {
+                    [XmlAlgorithmLifecycle(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat, Replacement = nameof(StrictClassicalV1), TargetEvictionVersion = "2.0")]
+                    public static XmlSignatureProfile ModernV1 { get; } = XmlSignatureProfile.Saml2EnvelopedStrictClassicalV1;
+                    public static XmlSignatureProfile StrictClassicalV1 { get; } = XmlSignatureProfile.Saml2EnvelopedStrictClassicalV1;
+                }
+            }
+
+            public static class Demo
+            {
+                public static XmlSignatureProfile SamlModern() => Saml2SignatureProfiles.ModernV1;
+                public static XmlSignatureProfile MultiModern() => XmlSignatureProfile.MultiReferenceModernExcC14nV1;
+                public static XmlSignatureAlgorithm Ecdsa256() => XmlSignatureAlgorithm.EcdsaSha256;
+                public static XmlContentEncryptionAlgorithm Aes128() => XmlContentEncryptionAlgorithm.Aes128Gcm;
+                public static XmlSignatureAlgorithm Rsa256() => XmlSignatureAlgorithm.RsaSha256;
+            }
+            """;
+
+        // Zero CXML9001/CXML9003 warnings by default (RsaSha256 retains its existing CXML9005 Info advisory).
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<XmlCryptoLifecycleAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("CXML9005", Severity: DiagnosticSeverity.Info, MessageContains: "RsaPssSha384"),
+            ],
+            additionalReferences: s_cryptoRefs);
+
+        // Opt-in CXML9008 reports upgrade advisories for all four modern classical members
+        // (plus the two Saml2EnvelopedStrictClassicalV1 references in the synthetic Saml2SignatureProfiles stub).
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<XmlCryptoLifecycleAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("CXML9008", Severity: DiagnosticSeverity.Info, MessageContains: "TransitionPostQuantumStrictClassicalV1"),
+                new ExpectedDiagnostic("CXML9008", Severity: DiagnosticSeverity.Info, MessageContains: "TransitionPostQuantumStrictClassicalV1"),
+                new ExpectedDiagnostic("CXML9008", Severity: DiagnosticSeverity.Info, MessageContains: "StrictClassicalV1"),
+                new ExpectedDiagnostic("CXML9008", Severity: DiagnosticSeverity.Info, MessageContains: "MultiReferenceStrictClassicalExcC14nV1"),
+                new ExpectedDiagnostic("CXML9008", Severity: DiagnosticSeverity.Info, MessageContains: "EcdsaSha384"),
+                new ExpectedDiagnostic("CXML9008", Severity: DiagnosticSeverity.Info, MessageContains: "Aes256Gcm"),
+                new ExpectedDiagnostic("CXML9005", Severity: DiagnosticSeverity.Info, MessageContains: "RsaPssSha384"),
+            ],
+            additionalReferences: s_cryptoRefs,
+            specificDiagnosticOptions: s_enableStx9008);
     }
 
     [Test]

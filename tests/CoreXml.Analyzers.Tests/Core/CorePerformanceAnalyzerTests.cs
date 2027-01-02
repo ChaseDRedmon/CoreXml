@@ -626,4 +626,70 @@ public sealed class CorePerformanceAnalyzerTests
             FixExpected,
             [new(DiagnosticIds.AvoidUtf16TagInWriterLoop, Line: 21, MessageContains: "Item")]);
     }
+
+    [Test]
+    public async Task CXML2001_OneTimeStaticLazyAndPrivateHelper_Suppressed_WhileSharedOrNonLazyStillReport()
+    {
+        const string Source = """
+            using System;
+            using System.Threading;
+            using CoreXml;
+
+            public sealed class Demo
+            {
+                private static readonly XmlSerializerOptions s_direct = new XmlSerializerOptions { WriteIndented = true };
+                private static readonly XmlSerializerOptions s_fromHelper = BuildOnlyStatic();
+                private static readonly Lazy<XmlSerializerOptions> s_lazyLambda = new(() => new XmlSerializerOptions { WriteIndented = true });
+                private static readonly Lazy<XmlSerializerOptions> s_lazyHelperLambda = new(() => BuildOnlyLazy());
+                private static readonly Lazy<XmlSerializerOptions> s_lazyMethodGroup = new(BuildOnlyMethodGroup);
+                private static XmlSerializerOptions s_ensureTarget = null!;
+
+                static Demo()
+                {
+                    s_ensureTarget = new XmlSerializerOptions();
+                }
+
+                public static XmlSerializerOptions GetEnsured() =>
+                    LazyInitializer.EnsureInitialized(ref s_ensureTarget, () => new XmlSerializerOptions());
+
+                public static XmlSerializerOptions GetEnsuredMethodGroup() =>
+                    LazyInitializer.EnsureInitialized(ref s_ensureTarget, BuildOnlyEnsureGroup);
+
+                private static readonly Func<XmlSerializerOptions> s_nonLazyFactory = () => new XmlSerializerOptions();
+
+                public XmlSerializerOptions SharedHelperCall() => BuildShared();
+
+                private static readonly XmlSerializerOptions s_sharedField = BuildShared();
+
+                private static XmlSerializerOptions BuildOnlyStatic() => new XmlSerializerOptions { WriteIndented = true };
+                private static XmlSerializerOptions BuildOnlyLazy() => new XmlSerializerOptions { WriteIndented = true };
+                private static XmlSerializerOptions BuildOnlyMethodGroup() => new XmlSerializerOptions { WriteIndented = true };
+                private static XmlSerializerOptions BuildOnlyEnsureGroup() => new XmlSerializerOptions { WriteIndented = true };
+                private static XmlSerializerOptions BuildShared() => new XmlSerializerOptions { WriteIndented = true };
+
+                public XmlSerializerOptions PerCall() => new XmlSerializerOptions();
+                private static readonly XmlSerializerOptions[] s_loopOpts = BuildLoop();
+                private static readonly Func<XmlSerializerOptions> s_helperFactory = BuildFactory();
+                private static XmlSerializerOptions[] BuildLoop()
+                {
+                    var arr = new XmlSerializerOptions[2];
+                    for (int i = 0; i < arr.Length; i++)
+                        arr[i] = new XmlSerializerOptions();
+                    return arr;
+                }
+                private static Func<XmlSerializerOptions> BuildFactory() => () => new XmlSerializerOptions();
+            }
+            """;
+
+        ExpectedDiagnostic[] expected =
+        [
+            new(DiagnosticIds.UncachedXmlSerializerOptions, Line: 25, Severity: DiagnosticSeverity.Warning),
+            new(DiagnosticIds.UncachedXmlSerializerOptions, Line: 35, Severity: DiagnosticSeverity.Warning),
+            new(DiagnosticIds.UncachedXmlSerializerOptions, Line: 37, Severity: DiagnosticSeverity.Warning),
+            new(DiagnosticIds.UncachedXmlSerializerOptions, Line: 44, Severity: DiagnosticSeverity.Warning),
+            new(DiagnosticIds.UncachedXmlSerializerOptions, Line: 47, Severity: DiagnosticSeverity.Warning),
+        ];
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<CorePerformanceAnalyzer>(Source, expected);
+    }
 }

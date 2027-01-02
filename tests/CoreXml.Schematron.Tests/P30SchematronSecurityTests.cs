@@ -216,4 +216,108 @@ public sealed class P30SchematronSecurityTests
         SchematronReport report = compiled.Validate("<r/>");
         report.Findings.ShouldHaveSingleItem().Message.ShouldBe("ok");
     }
+
+    [Test]
+    public void CCX10_MaxDepth_And_MaxDocumentBytes_EnforcedOnStringAndUtf8Overloads_WithoutMutatingDocumentOptions()
+    {
+        const string sch = """
+            <schema xmlns="http://purl.oclc.org/dsdl/schematron">
+              <pattern id="p-quota">
+                <rule context="/*">
+                  <assert test="true()">ok</assert>
+                </rule>
+              </pattern>
+            </schema>
+            """;
+        SchematronSchema schema = SchematronSchema.Compile(sch);
+
+        // Exact depth 3 vs 4
+        const string depth3Xml = "<a><b><c/></b></a>";
+        const string depth4Xml = "<a><b><c><d/></c></b></a>";
+        byte[] depth3Utf8 = Encoding.UTF8.GetBytes(depth3Xml);
+        byte[] depth4Utf8 = Encoding.UTF8.GetBytes(depth4Xml);
+
+        var depthOpts = new SchematronValidationOptions { MaxDepth = 3 };
+        schema.Validate(depth3Xml, depthOpts).IsValid.ShouldBeTrue();
+        schema.Validate(depth3Utf8, depthOpts).IsValid.ShouldBeTrue();
+
+        SchematronException strDepthEx = ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() => schema.Validate(depth4Xml, depthOpts));
+        strDepthEx.FailureCode.ShouldBe("CXML_SCH_XML_SYNTAX");
+        strDepthEx.InnerException.ShouldBeOfType<XmlProcessingException>().FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
+
+        SchematronException utf8DepthEx = ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() => schema.Validate(depth4Utf8, depthOpts));
+        utf8DepthEx.FailureCode.ShouldBe("CXML_SCH_XML_SYNTAX");
+        utf8DepthEx.InnerException.ShouldBeOfType<XmlProcessingException>().FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
+
+        // Exact byte size N vs N + 1
+        const string exactBytesXml = "<r>1234</r>"; // 11 UTF-8 bytes
+        const string overBytesXml = "<r>12345</r>"; // 12 UTF-8 bytes
+        byte[] exactUtf8 = Encoding.UTF8.GetBytes(exactBytesXml);
+        byte[] overUtf8 = Encoding.UTF8.GetBytes(overBytesXml);
+        exactUtf8.Length.ShouldBe(11);
+
+        var bytesOpts = new SchematronValidationOptions { MaxDocumentBytes = 11 };
+        schema.Validate(exactBytesXml, bytesOpts).IsValid.ShouldBeTrue();
+        schema.Validate(exactUtf8, bytesOpts).IsValid.ShouldBeTrue();
+
+        SchematronException strBytesEx = ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() => schema.Validate(overBytesXml, bytesOpts));
+        strBytesEx.FailureCode.ShouldBe("CXML_SCH_XML_SYNTAX");
+        strBytesEx.InnerException.ShouldBeOfType<XmlProcessingException>().FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
+
+        SchematronException utf8BytesEx = ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() => schema.Validate(overUtf8, bytesOpts));
+        utf8BytesEx.FailureCode.ShouldBe("CXML_SCH_XML_SYNTAX");
+        utf8BytesEx.InnerException.ShouldBeOfType<XmlProcessingException>().FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
+
+        // DocumentOptions preserved & overridden without mutating caller's instance
+        var callerDocOpts = new XmlDocumentOptions
+        {
+            BaseUri = "https://example.invalid/doc.xml",
+            XmlIdMode = XmlIdProcessingMode.Strict,
+            MaxDocumentBytes = 1024,
+            ReaderOptions = new Utf8XmlReaderOptions { MaxDepth = 16, MaxAttributes = 8 },
+        };
+        var combinedOpts = new SchematronValidationOptions
+        {
+            DocumentOptions = callerDocOpts,
+            MaxDepth = 3,
+            MaxDocumentBytes = 32,
+        };
+
+        // Override MaxDepth (3 < 16) rejects depth 4 (25 bytes <= 32) while allowing depth 3.
+        schema.Validate(depth3Xml, combinedOpts).IsValid.ShouldBeTrue();
+        ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() => schema.Validate(depth4Xml, combinedOpts))
+            .InnerException.ShouldBeOfType<XmlProcessingException>().FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
+
+        // Override MaxDocumentBytes (32 < 1024) rejects 33-byte doc while allowing 31-byte doc.
+        const string ok31Bytes = "<r>123456789012345678901234</r>"; // 31 bytes
+        const string over33Bytes = "<r>12345678901234567890123456</r>"; // 33 bytes
+        schema.Validate(ok31Bytes, combinedOpts).IsValid.ShouldBeTrue();
+        ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() => schema.Validate(over33Bytes, combinedOpts))
+            .InnerException.ShouldBeOfType<XmlProcessingException>().FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
+
+        // Caller's XmlDocumentOptions remains completely unchanged after Validate calls.
+        callerDocOpts.MaxDocumentBytes.ShouldBe(1024);
+        callerDocOpts.ReaderOptions.MaxDepth.ShouldBe(16);
+        callerDocOpts.ReaderOptions.MaxAttributes.ShouldBe(8);
+        callerDocOpts.BaseUri.ShouldBe("https://example.invalid/doc.xml");
+        callerDocOpts.XmlIdMode.ShouldBe(XmlIdProcessingMode.Strict);
+
+        // Duplicate xml:id proves XmlIdMode.Strict from callerDocOpts was preserved.
+        const string dupXmlId = """<r xml:id="a"><x xml:id="a"/></r>""";
+        ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() => schema.Validate(dupXmlId, new SchematronValidationOptions { DocumentOptions = callerDocOpts }))
+            .FailureCode.ShouldBe("CXML_SCH_XML_SYNTAX");
+
+        // MaxAttributes = 8 from callerDocOpts.ReaderOptions is preserved when MaxDepth overrides only depth.
+        const string nineAttrsXml = """<r a1="1" a2="2" a3="3" a4="4" a5="5" a6="6" a7="7" a8="8" a9="9"/>""";
+        ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() => schema.Validate(nineAttrsXml, new SchematronValidationOptions { DocumentOptions = callerDocOpts, MaxDepth = 4 }))
+            .InnerException.ShouldBeOfType<XmlProcessingException>().FailureKind.ShouldBe(XmlProcessingFailureKind.MaxAttributesExceeded);
+
+        // Bounds validation on MaxDepth and MaxDocumentBytes
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new SchematronValidationOptions { MaxDepth = 0 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new SchematronValidationOptions { MaxDepth = -1 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new SchematronValidationOptions { MaxDepth = 4097 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new SchematronValidationOptions { MaxDocumentBytes = 0 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new SchematronValidationOptions { MaxDocumentBytes = -10 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new SchematronValidationOptions { MaxDocumentBytes = (long)int.MaxValue + 1 });
+    }
 }

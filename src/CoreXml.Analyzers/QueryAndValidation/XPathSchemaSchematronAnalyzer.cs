@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using CoreXml.Analyzers.Core;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -583,7 +584,8 @@ public sealed class XPathSchemaSchematronAnalyzer : DiagnosticAnalyzer
                     && invocation.Arguments[1].Value.ConstantValue is not { HasValue: true, Value: null };
                 ValidateConstantXPathExpression(context, xpathLiteral, hasNsArg, invocation.Arguments[0].Syntax.GetLocation(), isAsNodeSet: false);
 
-                if (IsUncachedHotCall(invocation.Syntax))
+                if (!CorePerformanceAnalyzer.IsOneTimeStaticOrLazyInitializer(invocation.Syntax, context.ContainingSymbol, invocation.SemanticModel, context.CancellationToken)
+                    && IsUncachedHotCall(invocation.Syntax))
                 {
                     ImmutableDictionary<string, string?> props = CanHoistExpression(invocation, context.CancellationToken)
                         ? ImmutableDictionary<string, string?>.Empty.Add(FixKindProperty, FixKindHoistCompiled)
@@ -738,6 +740,7 @@ public sealed class XPathSchemaSchematronAnalyzer : DiagnosticAnalyzer
             && string.Equals(method.Name, "Compile", StringComparison.Ordinal)
             && invocation.Arguments.Length >= 1
             && IsConstantSchemaInput(invocation.Arguments[0].Value)
+            && !CorePerformanceAnalyzer.IsOneTimeStaticOrLazyInitializer(invocation.Syntax, context.ContainingSymbol, invocation.SemanticModel, context.CancellationToken)
             && IsUncachedHotCall(invocation.Syntax))
         {
             ImmutableDictionary<string, string?> props = CanHoistExpression(invocation, context.CancellationToken)
@@ -830,6 +833,7 @@ public sealed class XPathSchemaSchematronAnalyzer : DiagnosticAnalyzer
             && string.Equals(method.Name, "Compile", StringComparison.Ordinal)
             && invocation.Arguments.Length >= 1
             && IsConstantSchemaInput(invocation.Arguments[0].Value)
+            && !CorePerformanceAnalyzer.IsOneTimeStaticOrLazyInitializer(invocation.Syntax, context.ContainingSymbol, invocation.SemanticModel, context.CancellationToken)
             && IsUncachedHotCall(invocation.Syntax))
         {
             ImmutableDictionary<string, string?> props = CanHoistExpression(invocation, context.CancellationToken)

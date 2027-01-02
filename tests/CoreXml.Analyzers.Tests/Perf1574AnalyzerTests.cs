@@ -11,16 +11,23 @@ namespace CoreXml.Analyzers.Tests;
 [TestFixture]
 public sealed class Perf1574AnalyzerTests
 {
-    private static async Task<ImmutableArray<Diagnostic>> RunAnalyzerAsync(string source, DiagnosticAnalyzer analyzer)
+    private static async Task<ImmutableArray<Diagnostic>> RunAnalyzerAsync(
+        string source,
+        DiagnosticAnalyzer analyzer,
+        IReadOnlyDictionary<string, ReportDiagnostic>? specificDiagnosticOptions = null)
     {
         SyntaxTree tree = CSharpSyntaxTree.ParseText(source);
         MetadataReference coreLib = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
         MetadataReference runtimeRef = MetadataReference.CreateFromFile(System.Reflection.Assembly.Load("System.Runtime").Location);
+        var options = new CSharpCompilationOptions(
+            OutputKind.DynamicallyLinkedLibrary,
+            nullableContextOptions: NullableContextOptions.Enable,
+            specificDiagnosticOptions: specificDiagnosticOptions);
         var compilation = CSharpCompilation.Create(
             "Perf1574AnalyzerTestAssembly",
             [tree],
             [coreLib, runtimeRef],
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+            options);
 
         CompilationWithAnalyzers withAnalyzers = compilation.WithAnalyzers([analyzer]);
         return await withAnalyzers.GetAnalyzerDiagnosticsAsync();
@@ -60,7 +67,13 @@ public sealed class Perf1574AnalyzerTests
         ImmutableArray<Diagnostic> diagnostics = await RunAnalyzerAsync(source, new XmlCryptoLifecycleAnalyzer());
         diagnostics.ShouldContain(d => string.Equals(d.Id, "CXML9002", StringComparison.Ordinal) &&
             string.Equals(d.Properties.GetValueOrDefault(XmlCryptoLifecycleAnalyzer.ReplacementNameProperty), "NistP384", StringComparison.Ordinal));
-        diagnostics.ShouldContain(d => string.Equals(d.Id, "CXML9003", StringComparison.Ordinal) &&
+        diagnostics.ShouldNotContain(d => string.Equals(d.Id, "CXML9003", StringComparison.Ordinal));
+
+        ImmutableArray<Diagnostic> optInDiagnostics = await RunAnalyzerAsync(
+            source,
+            new XmlCryptoLifecycleAnalyzer(),
+            new Dictionary<string, ReportDiagnostic>(StringComparer.Ordinal) { ["CXML9008"] = ReportDiagnostic.Info });
+        optInDiagnostics.ShouldContain(d => string.Equals(d.Id, "CXML9008", StringComparison.Ordinal) &&
             string.Equals(d.Properties.GetValueOrDefault(XmlCryptoLifecycleAnalyzer.ReplacementNameProperty), "EcdsaSha384", StringComparison.Ordinal));
     }
 
