@@ -643,11 +643,16 @@ public sealed class AsicContainerReader : IDisposable
     {
         try
         {
-            using Stream stream = OpenZipEntryStream(path);
-            using var pooled = new XmlPooledBufferWriter(Math.Min(maxBytes, 4096), zeroBuffersOnDispose: true, maxBytes: maxBytes);
-            if (!pooled.TryReadFrom(stream))
-                throw new AsicException(AsicFailureKind.LimitExceeded, limitCode, string.Create(CultureInfo.InvariantCulture, $"Entry '{path}' exceeds maximum allowed size ({maxBytes} bytes)."), path);
-            return pooled.ToArray();
+            return _zipReader.ReadEntryBytes(path, maxBytes);
+        }
+        catch (XmlZipPackageException ex) when (ex.FailureKind == XmlZipPackageFailureKind.MaxEntryBytesExceeded)
+        {
+            throw new AsicException(
+                AsicFailureKind.LimitExceeded,
+                limitCode,
+                string.Create(CultureInfo.InvariantCulture, $"Entry '{path}' exceeds maximum allowed size ({maxBytes} bytes)."),
+                path,
+                ex);
         }
         catch (XmlZipPackageException ex)
         {

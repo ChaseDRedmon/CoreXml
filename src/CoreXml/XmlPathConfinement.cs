@@ -88,7 +88,59 @@ public enum XmlPathConfinementStatus
 
     /// <summary>An I/O error occurred while inspecting a filesystem entry.</summary>
     IoError = 21,
+
+    /// <summary>An enumerated directory or file vanished or could not be re-verified during traversal.</summary>
+    VanishedEntry = 22,
+
+    /// <summary>Directory traversal exceeded <see cref="XmlDirectoryWalkOptions.MaxDepth"/>.</summary>
+    MaxDepthExceeded = 23,
+
+    /// <summary>Directory traversal exceeded <see cref="XmlDirectoryWalkOptions.MaxEntries"/>.</summary>
+    MaxEntriesExceeded = 24,
 }
+
+/// <summary>Policy for handling symbolic links, reparse points, or vanished entries during confined directory walks.</summary>
+public enum XmlConfinedWalkPolicy
+{
+    /// <summary>Fail closed immediately and abort the walk.</summary>
+    Reject = 0,
+
+    /// <summary>Skip the offending entry and continue walking remaining entries.</summary>
+    Skip = 1,
+}
+
+/// <summary>Options controlling <see cref="XmlPathConfinement.WalkConfinedFiles"/>. Defaults to fail-closed.</summary>
+public readonly record struct XmlDirectoryWalkOptions
+{
+    /// <summary>Policy when a live symlink, dangling symlink, or non-symlink reparse point is encountered. Defaults to <see cref="XmlConfinedWalkPolicy.Reject"/>.</summary>
+    public XmlConfinedWalkPolicy SymlinkPolicy { get; init; }
+
+    /// <summary>Policy when an enumerated directory or file vanishes (TOCTOU) during traversal. Defaults to <see cref="XmlConfinedWalkPolicy.Reject"/>.</summary>
+    public XmlConfinedWalkPolicy VanishedEntryPolicy { get; init; }
+
+    /// <summary>Maximum directory nesting depth beneath root (<c>0</c> = no depth limit; root children are at depth <c>0</c>). Negative values throw <see cref="ArgumentOutOfRangeException"/>.</summary>
+    public int MaxDepth { get; init; }
+
+    /// <summary>Maximum number of yielded file entries (<c>0</c> = no limit). Negative values throw <see cref="ArgumentOutOfRangeException"/>.</summary>
+    public int MaxEntries { get; init; }
+
+    /// <summary>Optional observer callback invoked immediately before re-verifying and enumerating each queued subdirectory.</summary>
+    public Action<DirectoryInfo>? OnDirectoryEntering { get; init; }
+
+    /// <summary>Optional observer callback invoked immediately before inspecting each enumerated filesystem entry.</summary>
+    public Action<FileSystemInfo>? OnEntryInspecting { get; init; }
+}
+
+/// <summary>Describes a verified file entry yielded by <see cref="XmlPathConfinement.WalkConfinedFiles"/>.</summary>
+/// <param name="FullPath">The verified canonical full filesystem path of the file.</param>
+/// <param name="RelativePath">The normalized forward-slash relative path beneath the confinement root.</param>
+/// <param name="FileInfo">The inspected <see cref="FileInfo"/> for the file.</param>
+/// <param name="Depth">The zero-based directory nesting depth beneath the root (<c>0</c> for direct children of the root).</param>
+public readonly record struct XmlConfinedFileEntry(
+    string FullPath,
+    string RelativePath,
+    FileInfo FileInfo,
+    int Depth);
 
 /// <summary>
 /// Options controlling <see cref="XmlPathConfinement.ResolvePath"/>.
@@ -596,6 +648,203 @@ public static class XmlPathConfinement
 
         return WalkAndVerifyRelative(rootNoSep, rootWithSep, relativeToRoot, options);
     }
+
+    /// <summary>
+    /// Iteratively walks files strictly confined beneath <paramref name="canonicalRoot"/>,
+    /// inspecting every directory and file for live/dangling symbolic links, reparse points,
+    /// vanished entries (TOCTOU), and boundary escapes without recursion.
+    /// </summary>
+    /// <param name="canonicalRoot">The already-canonicalized confinement root directory path.</param>
+    /// <param name="onFile">Callback invoked for each verified file entry. Caller exceptions propagate untouched.</param>
+    /// <param name="options">Traversal policies, bounds, and optional observer hooks. Defaults to fail-closed.</param>
+    /// <param name="cancellationToken">Optional token to cancel the directory walk.</param>
+    /// <returns>A confinement result with <see cref="XmlPathConfinementStatus.Ok"/> on completion or the failing status.</returns>
+    public static XmlPathConfinementResult WalkConfinedFiles(
+        string canonicalRoot,
+        Action<XmlConfinedFileEntry> onFile,
+        XmlDirectoryWalkOptions options = default,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(onFile);
+        ArgumentOutOfRangeException.ThrowIfNegative(options.MaxDepth, nameof(options));
+        ArgumentOutOfRangeException.ThrowIfNegative(options.MaxEntries, nameof(options));
+
+        if (string.IsNullOrEmpty(canonicalRoot))
+            return new XmlPathConfinementResult(XmlPathConfinementStatus.EmptyPath);
+
+        if (HasControlCharacters(canonicalRoot.AsSpan()))
+            return new XmlPathConfinementResult(XmlPathConfinementStatus.ControlCharacter);
+
+        if (IsUncOrRemotePath(canonicalRoot.AsSpan()))
+            return new XmlPathConfinementResult(ClassifyUncOrRemote(canonicalRoot.AsSpan()));
+
+        string rootNoSep = TrimTrailingSeparator(canonicalRoot);
+        string rootWithSep = EnsureTrailingSeparator(rootNoSep);
+        var rootInfo = new DirectoryInfo(rootNoSep);
+
+        // Always inspect root itself without following symlinks (detects dangling/live symlink roots).
+        XmlPathConfinementResult rootInspect = InspectEntryNoFollow(rootInfo);
+        if (!rootInspect.IsValid)
+            return rootInspect;
+
+        if (!rootInfo.Exists)
+            return new XmlPathConfinementResult(XmlPathConfinementStatus.RootNotFound);
+
+        var pendingDirs = new Stack<(DirectoryInfo Dir, int Depth)>();
+        pendingDirs.Push((rootInfo, 0));
+        int fileCount = 0;
+
+        while (pendingDirs.Count > 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            (DirectoryInfo currentDir, int depth) = pendingDirs.Pop();
+
+            if (options.MaxDepth > 0 && depth > options.MaxDepth)
+                return new XmlPathConfinementResult(XmlPathConfinementStatus.MaxDepthExceeded, OffendingSegment: currentDir.Name);
+
+            if (!ReferenceEquals(currentDir, rootInfo))
+            {
+                options.OnDirectoryEntering?.Invoke(currentDir);
+                XmlPathConfinementResult dirCheck = InspectAndRefreshEntry(currentDir);
+                if (!dirCheck.IsValid)
+                {
+                    if (ShouldSkipWalkFailure(dirCheck.Status, options))
+                        continue;
+                    return dirCheck;
+                }
+            }
+
+            IEnumerator<FileSystemInfo> enumerator;
+            try
+            {
+                enumerator = currentDir.EnumerateFileSystemInfos().GetEnumerator();
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                if (options.VanishedEntryPolicy == XmlConfinedWalkPolicy.Skip)
+                    continue;
+                return new XmlPathConfinementResult(XmlPathConfinementStatus.VanishedEntry, OffendingSegment: currentDir.Name);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return new XmlPathConfinementResult(XmlPathConfinementStatus.AccessDenied, OffendingSegment: currentDir.Name);
+            }
+            catch (IOException)
+            {
+                return new XmlPathConfinementResult(XmlPathConfinementStatus.IoError, OffendingSegment: currentDir.Name);
+            }
+
+            using (enumerator)
+            {
+                while (true)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    FileSystemInfo fsi;
+                    try
+                    {
+                        if (!enumerator.MoveNext())
+                            break;
+                        fsi = enumerator.Current;
+                    }
+                    catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+                    {
+                        if (options.VanishedEntryPolicy == XmlConfinedWalkPolicy.Skip)
+                            break;
+                        return new XmlPathConfinementResult(XmlPathConfinementStatus.VanishedEntry, OffendingSegment: currentDir.Name);
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                        return new XmlPathConfinementResult(XmlPathConfinementStatus.AccessDenied, OffendingSegment: currentDir.Name);
+                    }
+                    catch (IOException)
+                    {
+                        return new XmlPathConfinementResult(XmlPathConfinementStatus.IoError, OffendingSegment: currentDir.Name);
+                    }
+
+                    options.OnEntryInspecting?.Invoke(fsi);
+
+                    XmlPathConfinementResult entryCheck = InspectAndRefreshEntry(fsi);
+                    if (!entryCheck.IsValid)
+                    {
+                        if (ShouldSkipWalkFailure(entryCheck.Status, options))
+                            continue;
+                        return entryCheck;
+                    }
+
+                    string canonicalItem = Path.GetFullPath(fsi.FullName);
+                    if (!canonicalItem.StartsWith(rootWithSep, s_pathComparison))
+                        return new XmlPathConfinementResult(XmlPathConfinementStatus.EscapesRoot, OffendingSegment: fsi.Name);
+
+                    if (fsi is DirectoryInfo subDir)
+                    {
+                        if (options.MaxDepth > 0 && depth + 1 > options.MaxDepth)
+                            return new XmlPathConfinementResult(XmlPathConfinementStatus.MaxDepthExceeded, OffendingSegment: subDir.Name);
+
+                        pendingDirs.Push((subDir, depth + 1));
+                        continue;
+                    }
+
+                    if (fsi is FileInfo file)
+                    {
+                        fileCount++;
+                        if (options.MaxEntries > 0 && fileCount > options.MaxEntries)
+                            return new XmlPathConfinementResult(XmlPathConfinementStatus.MaxEntriesExceeded, OffendingSegment: file.Name);
+
+                        string rel = canonicalItem[rootWithSep.Length..];
+                        if (Path.DirectorySeparatorChar != '/')
+                            rel = rel.Replace('\\', '/');
+
+                        onFile(new XmlConfinedFileEntry(canonicalItem, rel, file, depth));
+                    }
+                }
+            }
+        }
+
+        return new XmlPathConfinementResult(XmlPathConfinementStatus.Ok, rootNoSep);
+    }
+
+    private static XmlPathConfinementResult InspectAndRefreshEntry(FileSystemInfo info)
+    {
+        // Inspect LinkTarget / ReparsePoint BEFORE Refresh/Exists so dangling symlinks always report SymlinkDetected.
+        XmlPathConfinementResult preCheck = InspectEntryNoFollow(info);
+        if (!preCheck.IsValid)
+            return preCheck;
+
+        try
+        {
+            info.Refresh();
+            XmlPathConfinementResult postCheck = InspectEntryNoFollow(info);
+            if (!postCheck.IsValid)
+                return postCheck;
+
+            if (!info.Exists || info.Attributes == (FileAttributes)(-1))
+                return new XmlPathConfinementResult(XmlPathConfinementStatus.VanishedEntry, OffendingSegment: info.Name);
+
+            return new XmlPathConfinementResult(XmlPathConfinementStatus.Ok);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return new XmlPathConfinementResult(XmlPathConfinementStatus.VanishedEntry, OffendingSegment: info.Name);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return new XmlPathConfinementResult(XmlPathConfinementStatus.AccessDenied, OffendingSegment: info.Name);
+        }
+        catch (IOException)
+        {
+            return new XmlPathConfinementResult(XmlPathConfinementStatus.IoError, OffendingSegment: info.Name);
+        }
+    }
+
+    private static bool ShouldSkipWalkFailure(XmlPathConfinementStatus status, XmlDirectoryWalkOptions options) =>
+        status switch
+        {
+            XmlPathConfinementStatus.SymlinkDetected or XmlPathConfinementStatus.ReparsePointDetected =>
+                options.SymlinkPolicy == XmlConfinedWalkPolicy.Skip,
+            XmlPathConfinementStatus.VanishedEntry =>
+                options.VanishedEntryPolicy == XmlConfinedWalkPolicy.Skip,
+            _ => false,
+        };
 
     internal static XmlVirtualPathStatus TryUnwrapLocalFileUri(
         ReadOnlySpan<char> uri,

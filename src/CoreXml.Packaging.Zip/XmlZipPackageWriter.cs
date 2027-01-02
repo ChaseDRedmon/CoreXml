@@ -451,7 +451,7 @@ public sealed class XmlZipPackageWriter : IDisposable
             throw new XmlZipPackageException(XmlZipPackageFailureKind.MaxEntriesExceeded, string.Create(CultureInfo.InvariantCulture, $"Package exceeds MaxEntries ({_limits.MaxEntries})."), rawPath);
 
         string normalized = ZipPathValidator.ValidateZipEntryPath(rawPath, _limits, allowDirectoryTrailingSlash: false);
-        lower = ZipPathValidator.ToAsciiLowerKey(normalized);
+        lower = XmlZipPathValidator.ToAsciiLowerKey(normalized);
         if (_caseSeen.Contains(lower))
             throw new XmlZipPackageException(XmlZipPackageFailureKind.CaseCollision, $"Duplicate or ASCII case-colliding ZIP entry '{normalized}'.", normalized);
 

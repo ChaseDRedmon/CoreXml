@@ -207,7 +207,37 @@ public sealed class CsdbPackageReader : IDisposable
 
         string canonicalRoot = CsdbPathGuard.CanonicalizeRootDirectory(rootDirectory, opts.PrivacySafeDiagnostics);
         var entries = new List<string>();
-        EnumerateContainedFiles(canonicalRoot, canonicalRoot.TrimEnd(Path.DirectorySeparatorChar), entries, opts, depth: 0);
+        XmlPathConfinementResult walkResult = XmlPathConfinement.WalkConfinedFiles(
+            canonicalRoot,
+            entry => entries.Add(entry.RelativePath),
+            new XmlDirectoryWalkOptions
+            {
+                SymlinkPolicy = XmlConfinedWalkPolicy.Skip,
+                VanishedEntryPolicy = XmlConfinedWalkPolicy.Skip,
+                MaxDepth = MaxDirectoryDepth,
+                MaxEntries = opts.ZipLimits.MaxEntries,
+            });
+        if (!walkResult.IsValid)
+        {
+            throw walkResult.Status switch
+            {
+                XmlPathConfinementStatus.MaxDepthExceeded => S1000DDiagnostics.Create(
+                    S1000DFailureKind.LimitExceeded,
+                    "S1000D_CSDB_MAX_DIR_DEPTH",
+                    "CSDB directory exceeded maximum allowed nesting depth.",
+                    opts.PrivacySafeDiagnostics),
+                XmlPathConfinementStatus.MaxEntriesExceeded => S1000DDiagnostics.Create(
+                    S1000DFailureKind.LimitExceeded,
+                    "S1000D_CSDB_MAX_ENTRIES",
+                    "CSDB directory exceeded maximum allowed entry count.",
+                    opts.PrivacySafeDiagnostics),
+                _ => S1000DDiagnostics.Create(
+                    S1000DFailureKind.PathTraversalBlocked,
+                    "S1000D_CSDB_ENUM_FAILED",
+                    "Failed to enumerate contained CSDB directory.",
+                    opts.PrivacySafeDiagnostics),
+            };
+        }
 
         XmlCatalog catalog = LoadDirectoryCatalog(canonicalRoot, opts, catalogOpts);
         var resolver = new CatalogRestrictedResolver(catalog, canonicalRoot, catalogOpts);
@@ -522,12 +552,15 @@ public sealed class CsdbPackageReader : IDisposable
 
             try
             {
-                using Stream stream = _zip.OpenEntryStream(normalized);
-                return ReadStreamBounded(stream, maxBytes, _options.PrivacySafeDiagnostics);
+                return _zip.ReadEntryBytes(normalized, maxBytes);
             }
-            catch (S1000DException)
+            catch (XmlZipPackageException ex) when (ex.FailureKind == XmlZipPackageFailureKind.MaxEntryBytesExceeded)
             {
-                throw;
+                throw S1000DDiagnostics.Create(
+                    S1000DFailureKind.LimitExceeded,
+                    "S1000D_CSDB_ENTRY_TOO_LARGE",
+                    "Requested CSDB entry exceeds configured byte limit.",
+                    _options.PrivacySafeDiagnostics);
             }
             catch (Exception ex) when (ex is XmlZipPackageException or IOException or InvalidDataException or InvalidOperationException)
             {
@@ -630,9 +663,16 @@ public sealed class CsdbPackageReader : IDisposable
 
         try
         {
-            using Stream stream = zip.OpenEntryStream(normalizedCat);
-            byte[] bytes = ReadStreamBounded(stream, catalogOpts.MaxCatalogBytes, opts.PrivacySafeDiagnostics);
+            byte[] bytes = zip.ReadEntryBytes(normalizedCat, catalogOpts.MaxCatalogBytes);
             return XmlCatalog.Parse(bytes, catalogOpts, baseUri: null, key => TryReadZipEntryForCatalog(zip, key, opts, catalogOpts));
+        }
+        catch (XmlZipPackageException ex) when (ex.FailureKind == XmlZipPackageFailureKind.MaxEntryBytesExceeded)
+        {
+            throw S1000DDiagnostics.Create(
+                S1000DFailureKind.LimitExceeded,
+                "S1000D_CSDB_STREAM_TOO_LARGE",
+                "CSDB asset stream exceeded configured byte limit.",
+                opts.PrivacySafeDiagnostics);
         }
         catch (Exception ex) when (ex is XmlCatalogException or XmlZipPackageException or IOException or InvalidDataException)
         {
@@ -648,17 +688,18 @@ public sealed class CsdbPackageReader : IDisposable
     private static ReadOnlyMemory<byte>? TryReadZipEntryForCatalog(XmlZipPackageReader zip, string key, CsdbPackageOptions opts, XmlCatalogOptions catalogOpts)
     {
         string normalized = CsdbPathGuard.ValidateAndNormalizeRelativePath(key, opts.MaxPathLength, opts.PrivacySafeDiagnostics);
-        if (!zip.EntryExists(normalized))
-            return null;
-
         try
         {
-            using Stream stream = zip.OpenEntryStream(normalized);
-            return ReadStreamBounded(stream, catalogOpts.MaxCatalogBytes, opts.PrivacySafeDiagnostics);
+            byte[]? bytes = zip.TryReadEntryBytes(normalized, catalogOpts.MaxCatalogBytes);
+            return bytes is null ? null : new ReadOnlyMemory<byte>(bytes);
         }
-        catch (S1000DException)
+        catch (XmlZipPackageException ex) when (ex.FailureKind == XmlZipPackageFailureKind.MaxEntryBytesExceeded)
         {
-            throw;
+            throw S1000DDiagnostics.Create(
+                S1000DFailureKind.LimitExceeded,
+                "S1000D_CSDB_STREAM_TOO_LARGE",
+                "CSDB asset stream exceeded configured byte limit.",
+                opts.PrivacySafeDiagnostics);
         }
         catch (Exception ex) when (ex is XmlZipPackageException or IOException or InvalidDataException or InvalidOperationException)
         {
@@ -694,90 +735,4 @@ public sealed class CsdbPackageReader : IDisposable
     }
 
     private const int MaxDirectoryDepth = 32;
-
-    private static void EnumerateContainedFiles(string canonicalRootWithSep, string currentDir, List<string> entries, CsdbPackageOptions opts, int depth)
-    {
-        if (depth > MaxDirectoryDepth)
-        {
-            throw S1000DDiagnostics.Create(
-                S1000DFailureKind.LimitExceeded,
-                "S1000D_CSDB_MAX_DIR_DEPTH",
-                "CSDB directory exceeded maximum allowed nesting depth.",
-                opts.PrivacySafeDiagnostics);
-        }
-
-        IEnumerable<string> children;
-        try
-        {
-            children = Directory.EnumerateFileSystemEntries(currentDir);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            throw S1000DDiagnostics.WrapUnexpected(
-                S1000DFailureKind.PathTraversalBlocked,
-                "S1000D_CSDB_ENUM_FAILED",
-                "Failed to enumerate contained CSDB directory.",
-                ex,
-                opts.PrivacySafeDiagnostics);
-        }
-
-        try
-        {
-            foreach (string entry in children)
-            {
-                bool isDir = Directory.Exists(entry);
-                FileSystemInfo info = isDir ? new DirectoryInfo(entry) : new FileInfo(entry);
-                if (info.LinkTarget is not null)
-                    continue; // Never follow symlinks inside contained CSDB enumeration.
-
-                FileAttributes attrs;
-                try
-                {
-                    attrs = File.GetAttributes(entry);
-                }
-                catch (FileNotFoundException)
-                {
-                    continue;
-                }
-                catch (DirectoryNotFoundException)
-                {
-                    continue;
-                }
-
-                if (attrs.HasFlag(FileAttributes.ReparsePoint))
-                    continue; // Never follow junctions or reparse points.
-
-                if (isDir)
-                {
-                    EnumerateContainedFiles(canonicalRootWithSep, entry, entries, opts, depth + 1);
-                    continue;
-                }
-
-                if (entries.Count >= opts.ZipLimits.MaxEntries)
-                {
-                    throw S1000DDiagnostics.Create(
-                        S1000DFailureKind.LimitExceeded,
-                        "S1000D_CSDB_MAX_ENTRIES",
-                        "CSDB directory exceeded maximum allowed entry count.",
-                        opts.PrivacySafeDiagnostics);
-                }
-
-                string rel = Path.GetRelativePath(canonicalRootWithSep, entry).Replace('\\', '/');
-                entries.Add(rel);
-            }
-        }
-        catch (S1000DException)
-        {
-            throw;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            throw S1000DDiagnostics.WrapUnexpected(
-                S1000DFailureKind.PathTraversalBlocked,
-                "S1000D_CSDB_ENUM_FAILED",
-                "Failed to enumerate contained CSDB directory.",
-                ex,
-                opts.PrivacySafeDiagnostics);
-        }
-    }
 }

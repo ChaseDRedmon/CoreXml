@@ -97,6 +97,7 @@ internal sealed class BoundedCountingStream : Stream
     private readonly CountingSliceStream _compressedSlice;
     private readonly PackageByteBudget _budget;
     private readonly XmlZipPackageLimits _limits;
+    private readonly long _maxEntryBytes;
     private readonly string _entryPath;
     private readonly bool _isCompressed;
     private long _entryBytesRead;
@@ -108,12 +109,16 @@ internal sealed class BoundedCountingStream : Stream
         PackageByteBudget budget,
         XmlZipPackageLimits limits,
         string entryPath,
-        bool isCompressed)
+        bool isCompressed,
+        long? maxEntryBytes = null)
     {
         _inner = inner;
         _compressedSlice = compressedSlice;
         _budget = budget;
         _limits = limits;
+        _maxEntryBytes = maxEntryBytes.HasValue
+            ? Math.Min(limits.MaxEntryBytes, maxEntryBytes.Value)
+            : limits.MaxEntryBytes;
         _entryPath = entryPath;
         _isCompressed = isCompressed;
     }
@@ -202,11 +207,11 @@ internal sealed class BoundedCountingStream : Stream
     private void AccountAndValidate(int read)
     {
         long nextEntry = _entryBytesRead + read;
-        if (nextEntry > _limits.MaxEntryBytes)
+        if (nextEntry > _maxEntryBytes)
         {
             throw new XmlZipPackageException(
                 XmlZipPackageFailureKind.MaxEntryBytesExceeded,
-                string.Create(CultureInfo.InvariantCulture, $"Entry '{_entryPath}' exceeded MaxEntryBytes ({_limits.MaxEntryBytes}) while reading."),
+                string.Create(CultureInfo.InvariantCulture, $"Entry '{_entryPath}' exceeded MaxEntryBytes ({_maxEntryBytes}) while reading."),
                 _entryPath);
         }
 

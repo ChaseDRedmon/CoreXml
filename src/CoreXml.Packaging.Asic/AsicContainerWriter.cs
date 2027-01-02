@@ -75,7 +75,7 @@ public static class AsicContainerWriter
             if (entry.CompressionLevel is { } entryLevel && !Enum.IsDefined(entryLevel))
                 throw new ArgumentOutOfRangeException(nameof(entries), "Invalid compression level on ASiC entry.");
 
-            if (!limits.AllowNestedArchives && AsicUriCodec.HasNestedArchiveExtension(entry.Path.AsSpan()))
+            if (!limits.AllowNestedArchives && XmlZipPathValidator.HasNestedArchiveExtension(entry.Path.AsSpan()))
                 throw new AsicException(AsicFailureKind.ZipPackageError, "CXML_ASIC_ZIP_NestedArchive", $"Nested archive entry '{entry.Path}' is disallowed by AsicLimits.AllowNestedArchives.", entry.Path);
 
             if (effective.Kind == AsicContainerKind.AsicE)

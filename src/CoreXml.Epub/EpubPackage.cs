@@ -226,26 +226,25 @@ public sealed class EpubPackage : IDisposable
 
         try
         {
-            using Stream stream = zipReader.OpenEntryStream(normalizedPath);
-            int initialCapacity = info.UncompressedLength > 0 && info.UncompressedLength <= 1024 * 1024
-                ? (int)info.UncompressedLength
-                : 0;
-            using var pooled = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true, maxBytes: maxBytes);
-            if (!pooled.TryReadFrom(stream))
-            {
-                throw new EpubException(
-                    EpubFailureKind.LimitExceeded,
-                    privacySafe
-                        ? string.Create(CultureInfo.InvariantCulture, $"EPUB archive entry exceeded configured byte limit ({maxBytes}) during decompression.")
-                        : string.Create(CultureInfo.InvariantCulture, $"Entry '{normalizedPath}' exceeded MaxXmlBytes ({maxBytes}) during decompression."),
-                    privacySafe ? null : normalizedPath);
-            }
-
-            return pooled.ToArray();
+            return zipReader.ReadEntryBytes(normalizedPath, maxBytes);
         }
-        catch (EpubException)
+        catch (XmlZipPackageException ex) when (ex.FailureKind == XmlZipPackageFailureKind.EntryNotFound)
         {
-            throw;
+            throw new EpubException(
+                EpubFailureKind.InvalidPath,
+                privacySafe ? "Required EPUB archive entry was not found." : $"Required entry '{normalizedPath}' was not found in the EPUB archive.",
+                privacySafe ? null : normalizedPath,
+                privacySafe ? null : ex);
+        }
+        catch (XmlZipPackageException ex) when (ex.FailureKind == XmlZipPackageFailureKind.MaxEntryBytesExceeded)
+        {
+            throw new EpubException(
+                EpubFailureKind.LimitExceeded,
+                privacySafe
+                    ? string.Create(CultureInfo.InvariantCulture, $"EPUB archive entry exceeded configured byte limit ({maxBytes}) during decompression.")
+                    : string.Create(CultureInfo.InvariantCulture, $"Entry '{normalizedPath}' exceeded MaxXmlBytes ({maxBytes}) during decompression."),
+                privacySafe ? null : normalizedPath,
+                privacySafe ? null : ex);
         }
         catch (XmlZipPackageException ex)
         {

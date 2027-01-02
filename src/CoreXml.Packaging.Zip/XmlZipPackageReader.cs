@@ -145,12 +145,41 @@ public sealed class XmlZipPackageReader : IDisposable
         return OpenEntryStreamCore(entry);
     }
 
+    /// <summary>
+    /// Opens a bounded runtime-counting stream for reading the specified entry's decompressed bytes,
+    /// enforcing the stricter of <see cref="XmlZipPackageLimits.MaxEntryBytes"/> and <paramref name="maxBytes"/>
+    /// along with <see cref="XmlZipPackageLimits.MaxTotalBytes"/> and <see cref="XmlZipPackageLimits.MaxCompressionRatio"/>.
+    /// </summary>
+    /// <param name="normalizedPath">The exact normalized entry path.</param>
+    /// <param name="maxBytes">The per-call maximum decompressed byte cap (must be positive; cannot relax <see cref="XmlZipPackageLimits.MaxEntryBytes"/>).</param>
+    public Stream OpenEntryStream(string normalizedPath, long maxBytes)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBytes);
+        XmlZipEntryInfo entry = GetRequiredEntry(normalizedPath);
+        return OpenEntryStreamCore(entry, maxBytes);
+    }
+
     /// <summary>Reads all decompressed bytes for the specified entry under runtime limit enforcement.</summary>
     public byte[] ReadEntryBytes(string normalizedPath)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         XmlZipEntryInfo entry = GetRequiredEntry(normalizedPath);
         return ReadEntryBytesCore(entry);
+    }
+
+    /// <summary>
+    /// Reads all decompressed bytes for the specified entry under runtime limit enforcement,
+    /// enforcing the stricter of <see cref="XmlZipPackageLimits.MaxEntryBytes"/> and <paramref name="maxBytes"/>.
+    /// </summary>
+    /// <param name="normalizedPath">The exact normalized entry path.</param>
+    /// <param name="maxBytes">The per-call maximum decompressed byte cap (must be positive; cannot relax <see cref="XmlZipPackageLimits.MaxEntryBytes"/>).</param>
+    public byte[] ReadEntryBytes(string normalizedPath, long maxBytes)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBytes);
+        XmlZipEntryInfo entry = GetRequiredEntry(normalizedPath);
+        return ReadEntryBytesCore(entry, maxBytes);
     }
 
     /// <summary>
@@ -163,6 +192,22 @@ public sealed class XmlZipPackageReader : IDisposable
         if (string.IsNullOrEmpty(normalizedPath) || !_byNormalizedPath.TryGetValue(normalizedPath, out XmlZipEntryInfo? entry))
             return null;
         return ReadEntryBytesCore(entry);
+    }
+
+    /// <summary>
+    /// Virtual-root read delegate hook: returns the decompressed bytes for <paramref name="normalizedPath"/>
+    /// under the stricter of <see cref="XmlZipPackageLimits.MaxEntryBytes"/> and <paramref name="maxBytes"/>
+    /// if the entry exists, or <see langword="null"/> if not found.
+    /// </summary>
+    /// <param name="normalizedPath">The exact normalized entry path.</param>
+    /// <param name="maxBytes">The per-call maximum decompressed byte cap (must be positive; cannot relax <see cref="XmlZipPackageLimits.MaxEntryBytes"/>).</param>
+    public byte[]? TryReadEntryBytes(string normalizedPath, long maxBytes)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBytes);
+        if (string.IsNullOrEmpty(normalizedPath) || !_byNormalizedPath.TryGetValue(normalizedPath, out XmlZipEntryInfo? entry))
+            return null;
+        return ReadEntryBytesCore(entry, maxBytes);
     }
 
     /// <summary>Opens a streaming <see cref="XmlZipXmlPartReader"/> over the specified entry.</summary>
@@ -275,8 +320,11 @@ public sealed class XmlZipPackageReader : IDisposable
         return entry;
     }
 
-    internal Stream OpenEntryStreamCore(XmlZipEntryInfo entry)
+    internal Stream OpenEntryStreamCore(XmlZipEntryInfo entry, long? maxEntryBytes = null)
     {
+        long effectiveMaxBytes = maxEntryBytes.HasValue
+            ? Math.Min(_limits.MaxEntryBytes, maxEntryBytes.Value)
+            : _limits.MaxEntryBytes;
         var slice = new CountingSliceStream(_stream, entry.DataOffset, entry.CompressedLength, _seekLock);
         Stream inner;
         bool isCompressed;
@@ -298,16 +346,22 @@ public sealed class XmlZipPackageReader : IDisposable
                     entry.NormalizedPath);
         }
 
-        return new BoundedCountingStream(inner, slice, _budget, _limits, entry.NormalizedPath, isCompressed);
+        return new BoundedCountingStream(inner, slice, _budget, _limits, entry.NormalizedPath, isCompressed, effectiveMaxBytes);
     }
 
-    internal byte[] ReadEntryBytesCore(XmlZipEntryInfo entry)
+    internal byte[] ReadEntryBytesCore(XmlZipEntryInfo entry, long? maxEntryBytes = null)
     {
-        using Stream stream = OpenEntryStreamCore(entry);
+        long effectiveMaxBytes = maxEntryBytes.HasValue
+            ? Math.Min(_limits.MaxEntryBytes, maxEntryBytes.Value)
+            : _limits.MaxEntryBytes;
+        using Stream stream = OpenEntryStreamCore(entry, effectiveMaxBytes);
         // Never pre-allocate from untrusted ZIP header UncompressedLength.
-        // BoundedCountingStream enforces MaxEntryUncompressedBytes with XmlZipPackageException.
-        int initialCapacity = entry.CompressedLength > 0 ? (int)Math.Min(entry.CompressedLength, 1024 * 1024) : 256;
-        using var pooled = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true, maxBytes: int.MaxValue);
+        // BoundedCountingStream enforces MaxEntryBytes (and any stricter per-call maxBytes) with XmlZipPackageException.
+        int pooledMax = (int)Math.Min(effectiveMaxBytes, Array.MaxLength);
+        int initialCapacity = entry.CompressedLength > 0
+            ? (int)Math.Min(Math.Min(entry.CompressedLength, pooledMax), 1024 * 1024)
+            : Math.Min(256, pooledMax);
+        using var pooled = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true, maxBytes: pooledMax);
         try
         {
             if (!pooled.TryReadFrom(stream))
