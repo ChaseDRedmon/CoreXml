@@ -11,11 +11,11 @@ namespace CoreXml.Trivia;
 /// </summary>
 public sealed class XmlSpanPatcher
 {
-    private readonly List<RangeEdit> _rangeEdits = [];
-    private readonly SortedSet<int> _emptyReplacementOffsets = [];
-    private readonly Dictionary<int, ArenaSlice> _emptyReplacements = [];
-    private readonly SortedSet<int> _insertionOffsets = [];
-    private readonly Dictionary<int, InsertionChain> _insertions = [];
+    private const byte FlagHasRange = 1;
+    private const byte FlagHasEmpty = 2;
+    private const byte FlagHasInsertions = 4;
+
+    private EditTree _edits;
     private List<InsertionNode>? _insertionNodes;
     private HashSet<(int ElementIndex, string Name)>? _addedAttributes;
     private Dictionary<int, int>? _addedAttributeCounts;
@@ -53,12 +53,12 @@ public sealed class XmlSpanPatcher
         }
 
         XmlTriviaSpan span = attribute.RawValueSpan;
-        int insertAt = ValidateReplacementSpan(span);
+        ValidateReplacementSpan(span);
         int arenaStart = _arena.Length;
         try
         {
             XmlTriviaTextCodec.WriteEscapedAttributeValueUtf8(value, attribute.QuoteChar, Document.Options.XmlVersion, ref _arena, out int written);
-            CommitReplacement(span, insertAt, new ArenaSlice(arenaStart, written));
+            CommitReplacement(span, new ArenaSlice(arenaStart, written));
         }
         catch
         {
@@ -143,15 +143,16 @@ public sealed class XmlSpanPatcher
         EnsureOwned(attribute);
 
         XmlTriviaSpan span = attribute.FullSpan;
-        int insertAt = ValidateReplacementSpan(span);
-        CommitReplacement(span, insertAt, default);
+        ValidateReplacementSpan(span);
+        CommitReplacement(span, default);
 
         int parentIndex = attribute.ParentElementIndex;
         if (parentIndex >= 0)
         {
             _removedAttributeCounts ??= [];
-            ref int count = ref CollectionsMarshal.GetValueRefOrAddDefault(_removedAttributeCounts, parentIndex, out _);
-            count++;
+            _removedAttributeCounts[parentIndex] = _removedAttributeCounts.TryGetValue(parentIndex, out int removed)
+                ? removed + 1
+                : 1;
         }
 
         return this;
@@ -170,7 +171,7 @@ public sealed class XmlSpanPatcher
         if (element.IsSelfClosing)
         {
             var slashCloseSpan = new XmlTriviaSpan(element.OpenTagSpan.End - 2, 2);
-            int insertAt = ValidateReplacementSpan(slashCloseSpan);
+            ValidateReplacementSpan(slashCloseSpan);
             int arenaStart = _arena.Length;
             try
             {
@@ -179,7 +180,7 @@ public sealed class XmlSpanPatcher
                 _arena.WriteBytes("</"u8);
                 _arena.WriteBytes(element.NameSpan.Slice(Document.SourceUtf8.Span));
                 _arena.WriteByte((byte)'>');
-                CommitReplacement(slashCloseSpan, insertAt, new ArenaSlice(arenaStart, _arena.Length - arenaStart));
+                CommitReplacement(slashCloseSpan, new ArenaSlice(arenaStart, _arena.Length - arenaStart));
             }
             catch
             {
@@ -190,12 +191,12 @@ public sealed class XmlSpanPatcher
         else
         {
             XmlTriviaSpan contentSpan = element.ContentSpan;
-            int insertAt = ValidateReplacementSpan(contentSpan);
+            ValidateReplacementSpan(contentSpan);
             int arenaStart = _arena.Length;
             try
             {
                 XmlTriviaTextCodec.WriteEscapedElementTextUtf8(text, Document.Options.XmlVersion, ref _arena, out int written);
-                CommitReplacement(contentSpan, insertAt, new ArenaSlice(arenaStart, written));
+                CommitReplacement(contentSpan, new ArenaSlice(arenaStart, written));
             }
             catch
             {
@@ -314,9 +315,9 @@ public sealed class XmlSpanPatcher
         }
 
         XmlTriviaSpan span = element.FullSpan;
-        int insertAt = ValidateReplacementSpan(span);
+        ValidateReplacementSpan(span);
         ArenaSlice slice = ValidateAndWriteStructuredFragment(writeReplacement, element.ParentElementIndex);
-        CommitReplacement(span, insertAt, slice);
+        CommitReplacement(span, slice);
         return this;
     }
 
@@ -331,8 +332,8 @@ public sealed class XmlSpanPatcher
         }
 
         XmlTriviaSpan span = element.FullSpan;
-        int insertAt = ValidateReplacementSpan(span);
-        CommitReplacement(span, insertAt, default);
+        ValidateReplacementSpan(span);
+        CommitReplacement(span, default);
         return this;
     }
 
@@ -350,84 +351,70 @@ public sealed class XmlSpanPatcher
     {
         byte[] source = Document.RawBuffer;
 
-        if (_editCount == 0)
+        if (_editCount == 0 || _edits.IsEmpty)
         {
             WriteBytes(ref destination, source);
             return;
         }
 
-        int rangeIdx = 0;
-        using SortedSet<int>.Enumerator insEnum = _insertionOffsets.GetEnumerator();
-        bool hasIns = insEnum.MoveNext();
-        using SortedSet<int>.Enumerator emptyEnum = _emptyReplacementOffsets.GetEnumerator();
-        bool hasEmpty = emptyEnum.MoveNext();
-
+        StackBuffer64<int> stackStorage = default;
+        Span<int> stack = stackStorage.AsSpan();
+        int sp = 0;
+        int cur = _edits.RootIndex;
         int cursor = 0;
-        while (rangeIdx < _rangeEdits.Count || hasIns || hasEmpty)
+        List<InsertionNode>? nodes = _insertionNodes;
+
+        while (cur >= 0 || sp > 0)
         {
-            int nextOffset = int.MaxValue;
-            if (rangeIdx < _rangeEdits.Count && _rangeEdits[rangeIdx].Span.Start < nextOffset)
+            while (cur >= 0)
             {
-                nextOffset = _rangeEdits[rangeIdx].Span.Start;
+                stack[sp++] = cur;
+                cur = _edits.GetNode(cur).Left;
             }
 
-            if (hasIns && insEnum.Current < nextOffset)
+            cur = stack[--sp];
+            ref readonly Node node = ref _edits.GetNode(cur);
+            int offset = node.Offset;
+
+            if (offset > cursor)
             {
-                nextOffset = insEnum.Current;
+                WriteBytes(ref destination, source.AsSpan(cursor, offset - cursor));
+                cursor = offset;
             }
 
-            if (hasEmpty && emptyEnum.Current < nextOffset)
+            byte flags = node.Flags;
+            // Insertions at offset always precede empty replacement, which precedes range replacement.
+            if ((flags & FlagHasInsertions) != 0)
             {
-                nextOffset = emptyEnum.Current;
-            }
-
-            if (nextOffset > cursor)
-            {
-                WriteBytes(ref destination, source.AsSpan(cursor, nextOffset - cursor));
-                cursor = nextOffset;
-            }
-
-            // Insertions at nextOffset always precede any replacement starting at nextOffset.
-            if (hasIns && insEnum.Current == nextOffset)
-            {
-                InsertionChain chain = _insertions[nextOffset];
-                List<InsertionNode> nodes = _insertionNodes!;
-                int idx = chain.HeadIndex;
+                int idx = node.Insertions.HeadIndex;
                 while (idx >= 0)
                 {
-                    InsertionNode node = nodes[idx];
-                    if (node.Slice.Length > 0)
+                    InsertionNode ins = nodes![idx];
+                    if (ins.Slice.Length > 0)
                     {
-                        WriteBytes(ref destination, _arena.Slice(node.Slice.Offset, node.Slice.Length));
+                        WriteBytes(ref destination, _arena.Slice(ins.Slice.Offset, ins.Slice.Length));
                     }
 
-                    idx = node.NextIndex;
+                    idx = ins.NextIndex;
                 }
-
-                hasIns = insEnum.MoveNext();
             }
 
-            if (hasEmpty && emptyEnum.Current == nextOffset)
+            if ((flags & FlagHasEmpty) != 0 && node.EmptyReplacement.Length > 0)
             {
-                ArenaSlice payload = _emptyReplacements[nextOffset];
-                if (payload.Length > 0)
-                {
-                    WriteBytes(ref destination, _arena.Slice(payload.Offset, payload.Length));
-                }
-
-                hasEmpty = emptyEnum.MoveNext();
+                WriteBytes(ref destination, _arena.Slice(node.EmptyReplacement.Offset, node.EmptyReplacement.Length));
             }
 
-            if (rangeIdx < _rangeEdits.Count && _rangeEdits[rangeIdx].Span.Start == nextOffset)
+            if ((flags & FlagHasRange) != 0)
             {
-                RangeEdit edit = _rangeEdits[rangeIdx++];
-                if (edit.Replacement.Length > 0)
+                if (node.RangeReplacement.Length > 0)
                 {
-                    WriteBytes(ref destination, _arena.Slice(edit.Replacement.Offset, edit.Replacement.Length));
+                    WriteBytes(ref destination, _arena.Slice(node.RangeReplacement.Offset, node.RangeReplacement.Length));
                 }
 
-                cursor = edit.Span.End;
+                cursor = node.RangeEnd;
             }
+
+            cur = node.Right;
         }
 
         if (cursor < source.Length)
@@ -657,143 +644,419 @@ public sealed class XmlSpanPatcher
         int nodeIndex = nodes.Count;
         nodes.Add(new InsertionNode(slice, NextIndex: -1));
 
-        ref InsertionChain chain = ref CollectionsMarshal.GetValueRefOrAddDefault(_insertions, offset, out bool exists);
-        if (!exists)
-        {
-            chain = new InsertionChain(nodeIndex, nodeIndex);
-            _insertionOffsets.Add(offset);
-        }
-        else
-        {
-            InsertionNode tail = nodes[chain.TailIndex];
-            nodes[chain.TailIndex] = tail with { NextIndex = nodeIndex };
-            chain = new InsertionChain(chain.HeadIndex, nodeIndex);
-        }
-
+        _edits.AddInsertion(offset, nodeIndex, nodes);
         _totalDelta += slice.Length;
         _editCount++;
     }
 
-    private int ValidateReplacementSpan(XmlTriviaSpan span)
+    private void ValidateReplacementSpan(XmlTriviaSpan span)
     {
+        _edits.FindNeighbors(span.Start, out int prevIdx, out int exactIdx, out int nextIdx);
         if (span.IsEmpty)
         {
-            EnsureNotStrictlyInsideRange(span.Start, "replacement");
-            return -1;
-        }
-
-        int index = BinarySearchRangeStart(span.Start);
-        if (index >= 0)
-        {
-            throw new InvalidOperationException($"Edit at {span} conflicts with an existing edit at {_rangeEdits[index].Span}.");
-        }
-
-        int insertAt = ~index;
-        if (insertAt > 0 && _rangeEdits[insertAt - 1].Span.End > span.Start)
-        {
-            throw new InvalidOperationException($"Edit at {span} conflicts with an existing edit at {_rangeEdits[insertAt - 1].Span}.");
-        }
-
-        if (insertAt < _rangeEdits.Count && _rangeEdits[insertAt].Span.Start < span.End)
-        {
-            throw new InvalidOperationException($"Edit at {span} conflicts with an existing edit at {_rangeEdits[insertAt].Span}.");
-        }
-
-        if (HasAnyOffsetStrictlyBetween(_emptyReplacementOffsets, span.Start, span.End))
-        {
-            throw new InvalidOperationException($"Edit at {span} conflicts with an existing empty-span replacement.");
-        }
-
-        if (HasAnyOffsetStrictlyBetween(_insertionOffsets, span.Start, span.End))
-        {
-            throw new InvalidOperationException($"Edit at {span} conflicts with an existing insertion.");
-        }
-
-        return insertAt;
-    }
-
-    private void CommitReplacement(XmlTriviaSpan span, int insertAt, ArenaSlice replacement)
-    {
-        if (span.IsEmpty)
-        {
-            ref ArenaSlice slot = ref CollectionsMarshal.GetValueRefOrAddDefault(_emptyReplacements, span.Start, out bool exists);
-            if (exists)
+            if (exactIdx >= 0)
             {
-                throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"Edit at {span} conflicts with an existing replacement at byte offset {span.Start}."));
+                if ((_edits.GetNode(exactIdx).Flags & FlagHasEmpty) != 0)
+                {
+                    throw new InvalidOperationException(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"Edit at {span} conflicts with an existing replacement at byte offset {span.Start}."));
+                }
+            }
+            else if (prevIdx >= 0)
+            {
+                ref readonly Node prev = ref _edits.GetNode(prevIdx);
+                if ((prev.Flags & FlagHasRange) != 0 && prev.RangeEnd > span.Start)
+                {
+                    var existing = new XmlTriviaSpan(prev.Offset, prev.RangeEnd - prev.Offset);
+                    throw new InvalidOperationException(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"The replacement at byte offset {span.Start} conflicts with an existing edit at {existing}."));
+                }
             }
 
-            slot = replacement;
-            _emptyReplacementOffsets.Add(span.Start);
-            _totalDelta += replacement.Length;
-            _editCount++;
             return;
         }
 
-        _rangeEdits.Insert(insertAt, new RangeEdit(span, replacement));
-        _totalDelta += replacement.Length - span.Length;
+        if (exactIdx >= 0)
+        {
+            ref readonly Node exact = ref _edits.GetNode(exactIdx);
+            if ((exact.Flags & FlagHasRange) != 0)
+            {
+                var existing = new XmlTriviaSpan(exact.Offset, exact.RangeEnd - exact.Offset);
+                throw new InvalidOperationException($"Edit at {span} conflicts with an existing edit at {existing}.");
+            }
+        }
+        else if (prevIdx >= 0)
+        {
+            ref readonly Node prev = ref _edits.GetNode(prevIdx);
+            if ((prev.Flags & FlagHasRange) != 0 && prev.RangeEnd > span.Start)
+            {
+                var existing = new XmlTriviaSpan(prev.Offset, prev.RangeEnd - prev.Offset);
+                throw new InvalidOperationException($"Edit at {span} conflicts with an existing edit at {existing}.");
+            }
+        }
+
+        if (nextIdx >= 0)
+        {
+            ref readonly Node next = ref _edits.GetNode(nextIdx);
+            if (next.Offset < span.End)
+            {
+                if ((next.Flags & FlagHasRange) != 0)
+                {
+                    var existing = new XmlTriviaSpan(next.Offset, next.RangeEnd - next.Offset);
+                    throw new InvalidOperationException($"Edit at {span} conflicts with an existing edit at {existing}.");
+                }
+
+                if ((next.Flags & FlagHasEmpty) != 0)
+                {
+                    throw new InvalidOperationException($"Edit at {span} conflicts with an existing empty-span replacement.");
+                }
+
+                throw new InvalidOperationException($"Edit at {span} conflicts with an existing insertion.");
+            }
+        }
+    }
+
+    private void CommitReplacement(XmlTriviaSpan span, ArenaSlice replacement)
+    {
+        if (span.IsEmpty)
+        {
+            _edits.SetEmptyReplacement(span.Start, replacement);
+            _totalDelta += replacement.Length;
+        }
+        else
+        {
+            _edits.SetRangeReplacement(span.Start, span.End, replacement);
+            _totalDelta += replacement.Length - span.Length;
+        }
+
         _editCount++;
     }
 
     private void EnsureNotStrictlyInsideRange(int offset, string editKind)
     {
-        int index = BinarySearchRangeStart(offset);
-        if (index >= 0)
+        _edits.FindFloor(offset, out int prevIdx, out int exactIdx);
+        if (exactIdx >= 0)
         {
-            return; // At exact start boundary, not strictly inside.
+            return; // At exact boundary, not strictly inside.
         }
 
-        int insertAt = ~index;
-        if (insertAt > 0 && _rangeEdits[insertAt - 1].Span.End > offset)
+        if (prevIdx >= 0)
         {
-            throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"The {editKind} at byte offset {offset} conflicts with an existing edit at {_rangeEdits[insertAt - 1].Span}."));
+            ref readonly Node prev = ref _edits.GetNode(prevIdx);
+            if ((prev.Flags & FlagHasRange) != 0 && prev.RangeEnd > offset)
+            {
+                var existing = new XmlTriviaSpan(prev.Offset, prev.RangeEnd - prev.Offset);
+                throw new InvalidOperationException(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"The {editKind} at byte offset {offset} conflicts with an existing edit at {existing}."));
+            }
         }
     }
 
-    private int BinarySearchRangeStart(int start)
+    [StructLayout(LayoutKind.Auto)]
+    private struct EditTree
     {
-        int lo = 0;
-        int hi = _rangeEdits.Count - 1;
-        while (lo <= hi)
+        private Node[]? _nodes;
+        private int _rootPlusOne; // 0 represents an empty tree (_root == -1).
+        private int _count;
+
+        public readonly bool IsEmpty => _rootPlusOne == 0;
+        public readonly int RootIndex => _rootPlusOne - 1;
+        public readonly ref readonly Node GetNode(int idx) => ref _nodes![idx];
+
+        public readonly void FindNeighbors(int offset, out int prevIdx, out int exactIdx, out int nextIdx)
         {
-            int mid = lo + ((hi - lo) >> 1);
-            int cmp = _rangeEdits[mid].Span.Start.CompareTo(start);
-            if (cmp == 0)
+            prevIdx = -1;
+            exactIdx = -1;
+            nextIdx = -1;
+
+            int cur = _rootPlusOne - 1;
+            if (cur < 0)
             {
-                return mid;
+                return;
             }
 
-            if (cmp < 0)
+            Node[] nodes = _nodes!;
+            while (cur >= 0)
             {
-                lo = mid + 1;
+                int curOffset = nodes[cur].Offset;
+                if (offset == curOffset)
+                {
+                    exactIdx = cur;
+                    // Strict successor when an exact match exists is the leftmost node of cur.Right,
+                    // NOT the ancestor nextIdx recorded during descent.
+                    int right = nodes[cur].Right;
+                    if (right >= 0)
+                    {
+                        while (nodes[right].Left >= 0)
+                        {
+                            right = nodes[right].Left;
+                        }
+
+                        nextIdx = right;
+                    }
+
+                    return;
+                }
+
+                if (offset < curOffset)
+                {
+                    nextIdx = cur;
+                    cur = nodes[cur].Left;
+                }
+                else
+                {
+                    prevIdx = cur;
+                    cur = nodes[cur].Right;
+                }
+            }
+        }
+
+        public readonly void FindFloor(int offset, out int prevIdx, out int exactIdx)
+        {
+            prevIdx = -1;
+            exactIdx = -1;
+
+            int cur = _rootPlusOne - 1;
+            if (cur < 0)
+            {
+                return;
+            }
+
+            Node[] nodes = _nodes!;
+            while (cur >= 0)
+            {
+                int curOffset = nodes[cur].Offset;
+                if (offset == curOffset)
+                {
+                    exactIdx = cur;
+                    return;
+                }
+
+                if (offset < curOffset)
+                {
+                    cur = nodes[cur].Left;
+                }
+                else
+                {
+                    prevIdx = cur;
+                    cur = nodes[cur].Right;
+                }
+            }
+        }
+
+        public void SetEmptyReplacement(int offset, ArenaSlice replacement)
+        {
+            int idx = GetOrInsert(offset);
+            ref Node node = ref _nodes![idx];
+            node.EmptyReplacement = replacement;
+            node.Flags |= FlagHasEmpty;
+        }
+
+        public void SetRangeReplacement(int start, int end, ArenaSlice replacement)
+        {
+            int idx = GetOrInsert(start);
+            ref Node node = ref _nodes![idx];
+            node.RangeEnd = end;
+            node.RangeReplacement = replacement;
+            node.Flags |= FlagHasRange;
+        }
+
+        public void AddInsertion(int offset, int nodeIndex, List<InsertionNode> nodes)
+        {
+            int idx = GetOrInsert(offset);
+            ref Node node = ref _nodes![idx];
+            if ((node.Flags & FlagHasInsertions) == 0)
+            {
+                node.Insertions = new InsertionChain(nodeIndex, nodeIndex);
+                node.Flags |= FlagHasInsertions;
             }
             else
             {
-                hi = mid - 1;
+                InsertionNode tail = nodes[node.Insertions.TailIndex];
+                nodes[node.Insertions.TailIndex] = tail with { NextIndex = nodeIndex };
+                node.Insertions = new InsertionChain(node.Insertions.HeadIndex, nodeIndex);
             }
         }
 
-        return ~lo;
+        private int GetOrInsert(int offset)
+        {
+            int root = _rootPlusOne - 1;
+            if (root < 0)
+            {
+                int first = AllocateNode(offset);
+                _rootPlusOne = first + 1;
+                return first;
+            }
+
+            Node[] nodes = _nodes!;
+            StackBuffer64<int> pathStorage = default;
+            Span<int> path = pathStorage.AsSpan();
+            int depth = 0;
+
+            int cur = root;
+            while (cur >= 0)
+            {
+                int curOffset = nodes[cur].Offset;
+                if (offset == curOffset)
+                {
+                    return cur;
+                }
+
+                path[depth++] = cur;
+                cur = offset < curOffset ? nodes[cur].Left : nodes[cur].Right;
+            }
+
+            int newIdx = AllocateNode(offset);
+            nodes = _nodes!;
+
+            int parent = path[depth - 1];
+            if (offset < nodes[parent].Offset)
+            {
+                nodes[parent].Left = newIdx;
+            }
+            else
+            {
+                nodes[parent].Right = newIdx;
+            }
+
+            for (int i = depth - 1; i >= 0; i--)
+            {
+                int nodeIdx = path[i];
+                int lh = GetHeight(nodes[nodeIdx].Left);
+                int rh = GetHeight(nodes[nodeIdx].Right);
+                byte newHeight = (byte)((lh > rh ? lh : rh) + 1);
+                if (newHeight == nodes[nodeIdx].Height)
+                {
+                    break;
+                }
+
+                nodes[nodeIdx].Height = newHeight;
+                int balance = lh - rh;
+                int rotated = nodeIdx;
+
+                if (balance > 1)
+                {
+                    int leftChild = nodes[nodeIdx].Left;
+                    if (offset > nodes[leftChild].Offset)
+                    {
+                        nodes[nodeIdx].Left = RotateLeft(leftChild);
+                    }
+
+                    rotated = RotateRight(nodeIdx);
+                }
+                else if (balance < -1)
+                {
+                    int rightChild = nodes[nodeIdx].Right;
+                    if (offset < nodes[rightChild].Offset)
+                    {
+                        nodes[nodeIdx].Right = RotateRight(rightChild);
+                    }
+
+                    rotated = RotateLeft(nodeIdx);
+                }
+
+                if (rotated != nodeIdx)
+                {
+                    if (i == 0)
+                    {
+                        _rootPlusOne = rotated + 1;
+                    }
+                    else
+                    {
+                        int ancestor = path[i - 1];
+                        if (nodes[ancestor].Left == nodeIdx)
+                        {
+                            nodes[ancestor].Left = rotated;
+                        }
+                        else
+                        {
+                            nodes[ancestor].Right = rotated;
+                        }
+                    }
+
+                    break;
+                }
+            }
+
+            return newIdx;
+        }
+
+        private int AllocateNode(int offset)
+        {
+            if (_nodes is null)
+            {
+                _nodes = new Node[8];
+            }
+            else if (_count == _nodes.Length)
+            {
+                Array.Resize(ref _nodes, _nodes.Length * 2);
+            }
+
+            int idx = _count++;
+            _nodes[idx] = new Node
+            {
+                Offset = offset,
+                Left = -1,
+                Right = -1,
+                Height = 1,
+            };
+            return idx;
+        }
+
+        private readonly int GetHeight(int idx) => idx < 0 ? 0 : _nodes![idx].Height;
+
+        private readonly void UpdateHeight(int idx)
+        {
+            Node[] nodes = _nodes!;
+            int lh = GetHeight(nodes[idx].Left);
+            int rh = GetHeight(nodes[idx].Right);
+            nodes[idx].Height = (byte)((lh > rh ? lh : rh) + 1);
+        }
+
+        private readonly int RotateRight(int y)
+        {
+            Node[] nodes = _nodes!;
+            int x = nodes[y].Left;
+            int t2 = nodes[x].Right;
+            nodes[x].Right = y;
+            nodes[y].Left = t2;
+            UpdateHeight(y);
+            UpdateHeight(x);
+            return x;
+        }
+
+        private readonly int RotateLeft(int x)
+        {
+            Node[] nodes = _nodes!;
+            int y = nodes[x].Right;
+            int t2 = nodes[y].Left;
+            nodes[y].Left = x;
+            nodes[x].Right = t2;
+            UpdateHeight(x);
+            UpdateHeight(y);
+            return y;
+        }
     }
 
-    private static bool HasAnyOffsetStrictlyBetween(SortedSet<int> offsets, int start, int end)
+    [StructLayout(LayoutKind.Auto)]
+    private struct Node
     {
-        if (offsets.Count == 0 || end - start <= 1)
-        {
-            return false;
-        }
-
-        foreach (int _ in offsets.GetViewBetween(start + 1, end - 1))
-        {
-            return true;
-        }
-
-        return false;
+        public int Offset;
+        public int RangeEnd;
+        public ArenaSlice RangeReplacement;
+        public ArenaSlice EmptyReplacement;
+        public InsertionChain Insertions;
+        public int Left;
+        public int Right;
+        public byte Height;
+        public byte Flags;
     }
 
     [StructLayout(LayoutKind.Auto)]
     private readonly record struct ArenaSlice(int Offset, int Length);
-    [StructLayout(LayoutKind.Auto)]
-    private readonly record struct RangeEdit(XmlTriviaSpan Span, ArenaSlice Replacement);
     [StructLayout(LayoutKind.Auto)]
     private readonly record struct InsertionNode(ArenaSlice Slice, int NextIndex);
     [StructLayout(LayoutKind.Auto)]

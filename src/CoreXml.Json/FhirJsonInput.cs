@@ -146,7 +146,7 @@ internal sealed class FhirJsonInput : JsonSource
         ReadOnlySpan<byte> pending = _pending.Written;
         while (!pending.IsEmpty)
             _mapper.Entry(FhirTokens.Take(ref pending));
-        _pending.Reset();
+        _pending.Release();
     }
 
     public override void Dispose()

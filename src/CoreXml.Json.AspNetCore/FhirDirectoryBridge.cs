@@ -17,6 +17,10 @@ public sealed class FhirDirectoryBridge
     private const string Json = "application/fhir+json";
     private const string XmlContentType = "application/fhir+xml; charset=utf-8; fhirVersion=4.0";
     private const string JsonContentType = "application/fhir+json; charset=utf-8; fhirVersion=4.0";
+    private const string XmlCharsetContentType = "application/fhir+xml; charset=utf-8";
+    private const string JsonCharsetContentType = "application/fhir+json; charset=utf-8";
+    private const string XmlVersionContentType = "application/fhir+xml; fhirVersion=4.0";
+    private const string JsonVersionContentType = "application/fhir+json; fhirVersion=4.0";
     private const string ActivityXmlToJson = "fhir-bridge.xml-to-json";
     private const string ActivityJsonToXml = "fhir-bridge.json-to-xml";
     private const string ActivityRejected = "fhir-bridge.rejected";
@@ -62,12 +66,10 @@ public sealed class FhirDirectoryBridge
 
         long startTs = Stopwatch.GetTimestamp();
 
-        if (!MediaTypeHeaderValue.TryParse(input.ContentType, out MediaTypeHeaderValue? content) ||
-            !ValidParameters(content, allowWeight: false, out _) ||
-            (!content.MediaType.Equals(Xml, StringComparison.OrdinalIgnoreCase) &&
-             !content.MediaType.Equals(Json, StringComparison.OrdinalIgnoreCase)) ||
+        if (!TryParseInputContentType(input.ContentType, out bool fromXml) ||
             (!StringValues.IsNullOrEmpty(input.Headers.ContentEncoding) &&
-             !string.Equals(input.Headers.ContentEncoding.ToString(), "identity", StringComparison.OrdinalIgnoreCase)))
+             !(input.Headers.ContentEncoding.Count == 1 &&
+               string.Equals(input.Headers.ContentEncoding[0], "identity", StringComparison.OrdinalIgnoreCase))))
         {
             return Reject(context, output, StatusCodes.Status415UnsupportedMediaType, "FHIR_BRIDGE_UNSUPPORTED_MEDIA_TYPE", startTs);
         }
@@ -75,33 +77,13 @@ public sealed class FhirDirectoryBridge
         if (input.ContentLength > _limit)
             return Reject(context, output, StatusCodes.Status413PayloadTooLarge, "FHIR_BRIDGE_PAYLOAD_TOO_LARGE", startTs);
 
-        bool fromXml = content.MediaType.Equals(Xml, StringComparison.OrdinalIgnoreCase);
-        string target = fromXml ? Json : Xml;
         string direction = fromXml ? "xml-to-json" : "json-to-xml";
         output.Headers.Append(HeaderNames.Vary, HeaderNames.Accept);
-        if (!StringValues.IsNullOrEmpty(input.Headers.Accept))
-        {
-            if (!MediaTypeHeaderValue.TryParseStrictList(input.Headers.Accept, out var accept))
-                return Reject(context, output, StatusCodes.Status400BadRequest, "FHIR_BRIDGE_INVALID_ACCEPT", startTs);
-            int priority = -1;
-            double quality = 0;
-            foreach (MediaTypeHeaderValue candidate in accept)
-            {
-                if (!HasValidQuality(candidate))
-                    return Reject(context, output, StatusCodes.Status400BadRequest, "FHIR_BRIDGE_INVALID_ACCEPT", startTs);
-                int match = candidate.MediaType.Equals(target, StringComparison.OrdinalIgnoreCase) ? 2 :
-                    candidate.MediaType.Equals("application/*", StringComparison.OrdinalIgnoreCase) ? 1 :
-                    candidate.MediaType.Equals("*/*", StringComparison.Ordinal) ? 0 : -1;
-                if (match == -1 || !ValidParameters(candidate, allowWeight: true, out int attributes)) continue;
-                int specificity = match * 4 + attributes;
-                if (specificity < priority) continue;
-                double q = candidate.Quality ?? 1;
-                quality = specificity == priority ? Math.Min(quality, q) : q;
-                priority = specificity;
-            }
-            if (quality == 0)
-                return Reject(context, output, StatusCodes.Status406NotAcceptable, "FHIR_BRIDGE_NOT_ACCEPTABLE", startTs);
-        }
+        AcceptResult acceptResult = NegotiateAccept(input.Headers.Accept, fromXml);
+        if (acceptResult == AcceptResult.Invalid)
+            return Reject(context, output, StatusCodes.Status400BadRequest, "FHIR_BRIDGE_INVALID_ACCEPT", startTs);
+        if (acceptResult == AcceptResult.NotAcceptable)
+            return Reject(context, output, StatusCodes.Status406NotAcceptable, "FHIR_BRIDGE_NOT_ACCEPTABLE", startTs);
 
         string targetContentType = fromXml ? JsonContentType : XmlContentType;
         return TranscodeWithAuditAsync(context, fromXml, direction, targetContentType, input, output, startTs, context.RequestAborted);
@@ -239,6 +221,115 @@ public sealed class FhirDirectoryBridge
         return string.IsNullOrWhiteSpace(context.TraceIdentifier) ? null : context.TraceIdentifier;
     }
 
+    private enum AcceptResult
+    {
+        Accepted,
+        Invalid,
+        NotAcceptable,
+    }
+
+    private static bool TryParseInputContentType(string? contentType, out bool fromXml)
+    {
+        if (string.IsNullOrEmpty(contentType))
+        {
+            fromXml = false;
+            return false;
+        }
+
+        ReadOnlySpan<char> span = contentType.AsSpan();
+        if (span.Equals(Xml.AsSpan(), StringComparison.OrdinalIgnoreCase) ||
+            span.Equals(XmlContentType.AsSpan(), StringComparison.OrdinalIgnoreCase) ||
+            span.Equals(XmlCharsetContentType.AsSpan(), StringComparison.OrdinalIgnoreCase) ||
+            span.Equals(XmlVersionContentType.AsSpan(), StringComparison.OrdinalIgnoreCase))
+        {
+            fromXml = true;
+            return true;
+        }
+
+        if (span.Equals(Json.AsSpan(), StringComparison.OrdinalIgnoreCase) ||
+            span.Equals(JsonContentType.AsSpan(), StringComparison.OrdinalIgnoreCase) ||
+            span.Equals(JsonCharsetContentType.AsSpan(), StringComparison.OrdinalIgnoreCase) ||
+            span.Equals(JsonVersionContentType.AsSpan(), StringComparison.OrdinalIgnoreCase))
+        {
+            fromXml = false;
+            return true;
+        }
+
+        if (!MediaTypeHeaderValue.TryParse(contentType, out MediaTypeHeaderValue? content) ||
+            !ValidParameters(content, allowWeight: false, out _))
+        {
+            fromXml = false;
+            return false;
+        }
+
+        if (content.MediaType.Equals(Xml, StringComparison.OrdinalIgnoreCase))
+        {
+            fromXml = true;
+            return true;
+        }
+
+        if (content.MediaType.Equals(Json, StringComparison.OrdinalIgnoreCase))
+        {
+            fromXml = false;
+            return true;
+        }
+
+        fromXml = false;
+        return false;
+    }
+
+    private static AcceptResult NegotiateAccept(StringValues acceptHeader, bool fromXml)
+    {
+        if (StringValues.IsNullOrEmpty(acceptHeader))
+            return AcceptResult.Accepted;
+
+        if (acceptHeader.Count == 1)
+        {
+            ReadOnlySpan<char> single = acceptHeader[0].AsSpan();
+            if (fromXml
+                ? (single.Equals(Json.AsSpan(), StringComparison.OrdinalIgnoreCase) ||
+                   single.Equals(JsonContentType.AsSpan(), StringComparison.OrdinalIgnoreCase) ||
+                   single.Equals(JsonCharsetContentType.AsSpan(), StringComparison.OrdinalIgnoreCase) ||
+                   single.Equals(JsonVersionContentType.AsSpan(), StringComparison.OrdinalIgnoreCase))
+                : (single.Equals(Xml.AsSpan(), StringComparison.OrdinalIgnoreCase) ||
+                   single.Equals(XmlContentType.AsSpan(), StringComparison.OrdinalIgnoreCase) ||
+                   single.Equals(XmlCharsetContentType.AsSpan(), StringComparison.OrdinalIgnoreCase) ||
+                   single.Equals(XmlVersionContentType.AsSpan(), StringComparison.OrdinalIgnoreCase)))
+            {
+                return AcceptResult.Accepted;
+            }
+
+            if (single.Equals("*/*".AsSpan(), StringComparison.Ordinal) ||
+                single.Equals("application/*".AsSpan(), StringComparison.OrdinalIgnoreCase))
+            {
+                return AcceptResult.Accepted;
+            }
+        }
+
+        if (!MediaTypeHeaderValue.TryParseStrictList(acceptHeader, out var accept))
+            return AcceptResult.Invalid;
+
+        string target = fromXml ? Json : Xml;
+        int priority = -1;
+        double quality = 0;
+        foreach (MediaTypeHeaderValue candidate in accept)
+        {
+            if (!HasValidQuality(candidate))
+                return AcceptResult.Invalid;
+            int match = candidate.MediaType.Equals(target, StringComparison.OrdinalIgnoreCase) ? 2 :
+                candidate.MediaType.Equals("application/*", StringComparison.OrdinalIgnoreCase) ? 1 :
+                candidate.MediaType.Equals("*/*", StringComparison.Ordinal) ? 0 : -1;
+            if (match == -1 || !ValidParameters(candidate, allowWeight: true, out int attributes)) continue;
+            int specificity = match * 4 + attributes;
+            if (specificity < priority) continue;
+            double q = candidate.Quality ?? 1;
+            quality = specificity == priority ? Math.Min(quality, q) : q;
+            priority = specificity;
+        }
+
+        return quality == 0 ? AcceptResult.NotAcceptable : AcceptResult.Accepted;
+    }
+
     // The generic media type parser accepts token-valued parameters. Enforce
     // the narrower qvalue grammar from RFC 9110 section 12.4.2 before scoring.
     private static bool HasValidQuality(MediaTypeHeaderValue candidate)
@@ -295,7 +386,6 @@ public sealed class FhirDirectoryBridge
     private sealed class StagingResponsePipeWriter(HttpResponse response, string contentType, int stagingThreshold) : PipeWriter, IDisposable
     {
         private const int InitialCapacity = 4096;
-        private const int CopySliceBytes = 16 * 1024;
 
         private XmlPooledBufferWriter? _stage = new(InitialCapacity, zeroBuffersOnDispose: true);
         private PipeWriter? _inner;
@@ -388,8 +478,11 @@ public sealed class FhirDirectoryBridge
         {
             while (!source.IsEmpty)
             {
-                int chunk = Math.Min(source.Length, CopySliceBytes);
-                source[..chunk].CopyTo(destination.GetSpan(chunk));
+                Span<byte> span = destination.GetSpan();
+                if (span.IsEmpty)
+                    throw new InvalidOperationException("Destination PipeWriter returned an empty span.");
+                int chunk = Math.Min(source.Length, span.Length);
+                source[..chunk].CopyTo(span);
                 destination.Advance(chunk);
                 source = source[chunk..];
             }

@@ -862,4 +862,181 @@ public sealed class XmlTriviaTests
         for (int i = 1; i < depth; i++) cursor = cursor.Element("n")!;
         cursor.GetInnerText().ShouldBe("deep-leaf");
     }
+
+    [TestCase("forward")]
+    [TestCase("reverse")]
+    [TestCase("random")]
+    public void Patch_LargeMixedEdits_ForwardReverseAndRandom_ProduceExactOutput(string order)
+    {
+        const int count = 20_000;
+        var sb = new StringBuilder(count * 16 + 16);
+        sb.Append("<root>");
+        for (int i = 0; i < count; i++)
+        {
+            sb.Append(CultureInfo.InvariantCulture, $"<i a=\"{i}\" e=\"\"/>");
+        }
+
+        sb.Append("</root>");
+        XmlTriviaDocument doc = XmlTriviaDocument.Parse(sb.ToString());
+        XmlTriviaElement[] items = doc.Root.Elements("i").ToArray();
+
+        int[] indices = Enumerable.Range(0, count).ToArray();
+        if (string.Equals(order, "reverse", StringComparison.Ordinal))
+        {
+            Array.Reverse(indices);
+        }
+        else if (string.Equals(order, "random", StringComparison.Ordinal))
+        {
+            var rng = new Random(1576);
+            for (int i = indices.Length - 1; i > 0; i--)
+            {
+                int j = rng.Next(i + 1);
+                (indices[i], indices[j]) = (indices[j], indices[i]);
+            }
+        }
+
+        var patcher = new XmlSpanPatcher(doc);
+        foreach (int idx in indices)
+        {
+            XmlTriviaElement item = items[idx];
+            switch (idx % 3)
+            {
+                case 0:
+                    patcher.ReplaceAttributeValue(item.GetAttribute("a")!, string.Create(CultureInfo.InvariantCulture, $"r{idx}"));
+                    break;
+                case 1:
+                    patcher.ReplaceAttributeValue(item.GetAttribute("e")!, string.Create(CultureInfo.InvariantCulture, $"e{idx}"));
+                    break;
+                default:
+                    patcher.InsertElementBefore(item, "<p/>");
+                    break;
+            }
+        }
+
+        patcher.EditCount.ShouldBe(count);
+
+        var expected = new StringBuilder(count * 20 + 16);
+        expected.Append("<root>");
+        for (int i = 0; i < count; i++)
+        {
+            switch (i % 3)
+            {
+                case 0:
+                    expected.Append(CultureInfo.InvariantCulture, $"<i a=\"r{i}\" e=\"\"/>");
+                    break;
+                case 1:
+                    expected.Append(CultureInfo.InvariantCulture, $"<i a=\"{i}\" e=\"e{i}\"/>");
+                    break;
+                default:
+                    expected.Append(CultureInfo.InvariantCulture, $"<p/><i a=\"{i}\" e=\"\"/>");
+                    break;
+            }
+        }
+
+        expected.Append("</root>");
+        patcher.ToXmlString().ShouldBe(expected.ToString());
+    }
+
+    [Test]
+    public void Patch_ConflictMatrix_ExactOffsetWithRightChild_DetectsStrictlyContainedEdits()
+    {
+        const string input = "<root><a/><b x=\"\"/><c/><d/><e/></root>";
+        XmlTriviaDocument doc = XmlTriviaDocument.Parse(input);
+        XmlTriviaElement b = doc.Root.Element("b")!;
+        XmlTriviaElement d = doc.Root.Element("d")!;
+        XmlTriviaElement e = doc.Root.Element("e")!;
+
+        // Insert offsets in order p0, p2, p3 so AVL rotates root to p2 (left=p0, right=p3).
+        // Then insert p1 strictly inside b.FullSpan so p1 becomes p0.Right (NOT ancestor p2).
+        var emptyContained = new XmlSpanPatcher(doc);
+        emptyContained.InsertElementBefore(b, "<i0/>");
+        emptyContained.InsertElementBefore(d, "<i2/>");
+        emptyContained.InsertElementBefore(e, "<i3/>");
+        emptyContained.ReplaceAttributeValue(b.GetAttribute("x")!, "filled");
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => emptyContained.RemoveElement(b));
+
+        var insertionContained = new XmlSpanPatcher(doc);
+        insertionContained.InsertElementBefore(b, "<i0/>");
+        insertionContained.InsertElementBefore(d, "<i2/>");
+        insertionContained.InsertElementBefore(e, "<i3/>");
+        insertionContained.SetAttribute(b, "y", "1");
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => insertionContained.RemoveElement(b));
+
+        const string rangeInput = "<root><a/><b x=\"1\"/><c/><d/><e/></root>";
+        XmlTriviaDocument rangeDoc = XmlTriviaDocument.Parse(rangeInput);
+        XmlTriviaElement rb = rangeDoc.Root.Element("b")!;
+        XmlTriviaElement rd = rangeDoc.Root.Element("d")!;
+        XmlTriviaElement re = rangeDoc.Root.Element("e")!;
+        var rangeContained = new XmlSpanPatcher(rangeDoc);
+        rangeContained.InsertElementBefore(rb, "<i0/>");
+        rangeContained.InsertElementBefore(rd, "<i2/>");
+        rangeContained.InsertElementBefore(re, "<i3/>");
+        rangeContained.ReplaceAttributeValue(rb.GetAttribute("x")!, "2");
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => rangeContained.RemoveElement(rb));
+
+        // Same start offset range conflict, partial overlaps, and duplicate empty replacement.
+        var overlap = new XmlSpanPatcher(rangeDoc);
+        overlap.RemoveElement(rb);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => overlap.RemoveElement(rb));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => overlap.ReplaceAttributeValue(rb.GetAttribute("x")!, "3"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => overlap.InsertElementAfter(rb.OwnerDocument.Root.Element("a")!, "<bad/>")
+            .RemoveElement(rb)); // Insert at rb.Start is valid; second RemoveElement must still throw.
+        overlap.EditCount.ShouldBe(2);
+
+        var dupEmpty = new XmlSpanPatcher(doc);
+        dupEmpty.ReplaceAttributeValue(b.GetAttribute("x")!, "first");
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => dupEmpty.ReplaceAttributeValue(b.GetAttribute("x")!, "second"));
+    }
+
+    [Test]
+    public void Patch_AdjacentRangesAndColocatedEdits_PreserveFifoEmissionOrder()
+    {
+        const string input = "<root><a/><b/><c/><empty a=\"\"></empty></root>";
+        XmlTriviaDocument doc = XmlTriviaDocument.Parse(input);
+        XmlTriviaElement a = doc.Root.Element("a")!;
+        XmlTriviaElement b = doc.Root.Element("b")!;
+        XmlTriviaElement c = doc.Root.Element("c")!;
+        XmlTriviaElement empty = doc.Root.Element("empty")!;
+
+        string patched = new XmlSpanPatcher(doc)
+            .RemoveElement(a)
+            .InsertElementBefore(b, "<b1/>")
+            .InsertElementBefore(b, "<b2/>")
+            .ReplaceElement(b, static w => { w.StartElement("b-new"); w.EndElement(); })
+            .RemoveElement(c)
+            .ReplaceAttributeValue(empty.GetAttribute("a")!, "v")
+            .ReplaceElementText(empty, "body")
+            .ToXmlString();
+
+        patched.ShouldBe("<root><b1/><b2/><b-new/><empty a=\"v\">body</empty></root>");
+    }
+
+    [Test]
+    public void Patch_AtomicRollback_PreservesEditCountAndOutputOnValidationFailures()
+    {
+        const string input = "<root xmlns=\"urn:ok\"><a x=\"1\"/><b/></root>";
+        XmlTriviaDocument doc = XmlTriviaDocument.Parse(input);
+        XmlTriviaElement a = doc.Root.Element("a")!;
+        XmlTriviaElement b = doc.Root.Element("b")!;
+
+        var patcher = new XmlSpanPatcher(doc);
+        patcher.ReplaceAttributeValue(a.GetAttribute("x")!, "2");
+        string baseline = patcher.ToXmlString();
+
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() =>
+            patcher.ReplaceAttributeValue(doc.Root.GetAttribute("xmlns")!, "http://www.w3.org/2000/xmlns/"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
+            patcher.ReplaceAttributeValue(a.GetAttribute("x")!, "3"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
+            patcher.ReplaceElement(a, static w => { w.StartElement("dup"); w.EndElement(); }));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() =>
+            patcher.ReplaceElement(b, static _ => { }));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() =>
+            patcher.SetAttribute(b, "bad name", "1"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() =>
+            patcher.InsertElementAfter(b, "<unclosed>"));
+
+        patcher.EditCount.ShouldBe(1);
+        patcher.ToXmlString().ShouldBe(baseline);
+    }
 }
