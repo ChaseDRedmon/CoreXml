@@ -173,24 +173,88 @@ public static class XmlElementNodeExtensions
     public static IEnumerable<XmlElementNode> InDocumentOrder(this IEnumerable<XmlElementNode> source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        int cap = source is ICollection<XmlElementNode> col ? col.Count : 0;
-#pragma warning disable IDE0028 // Conditional expression has no target type for []
-        var unique = cap > 0 ? new List<XmlElementNode>(cap) : new List<XmlElementNode>();
-#pragma warning restore IDE0028
-        var seen = cap > 0
-            ? new HashSet<XmlElementNode>(cap, ReferenceEqualityComparer.Instance)
-            : [with(ReferenceEqualityComparer.Instance)];
+
+        XmlElementNode? first = null;
+        HashSet<XmlElementNode>? seen = null;
         foreach (XmlElementNode? elem in source)
         {
-            if (elem is not null && seen.Add(elem))
-                unique.Add(elem);
+            if (elem is null)
+                continue;
+
+            if (first is null)
+            {
+                first = elem;
+            }
+            else if (seen is null)
+            {
+                if (!ReferenceEquals(first, elem))
+                {
+                    int cap = source is ICollection<XmlElementNode> col ? col.Count : 0;
+                    seen = cap > 0
+                        ? new HashSet<XmlElementNode>(cap, ReferenceEqualityComparer.Instance)
+                        : [with(ReferenceEqualityComparer.Instance)];
+                    seen.Add(first);
+                    seen.Add(elem);
+                }
+            }
+            else
+            {
+                seen.Add(elem);
+            }
         }
 
-        if (unique.Count <= 1)
-            return unique;
+        if (first is null)
+            return [];
+        if (seen is null)
+            return [first];
 
-        unique.Sort(CompareDocumentOrder);
-        return unique;
+        XmlElementNode root = first;
+        while (root.Parent is { } parent)
+            root = parent;
+
+        var ordered = new List<XmlElementNode>(seen.Count);
+        if (seen.Contains(root))
+            ordered.Add(root);
+
+        int remaining = seen.Count - ordered.Count;
+        if (root.HasChildren && remaining > 0)
+        {
+            var stack = new InlineStack<XmlElementNode.WalkFrame>();
+            stack.Push(new XmlElementNode.WalkFrame(root, 0));
+            while (stack.Count > 0)
+            {
+                ref XmlElementNode.WalkFrame frame = ref stack.PeekRef();
+                XmlElementNode node = frame.Node;
+                int childCount = node.ChildCount;
+                bool descended = false;
+                while (frame.NextChild < childCount)
+                {
+                    XmlNode child = node.GetChildAt(frame.NextChild++);
+                    if (child is XmlElementNode childElem)
+                    {
+                        if (seen.Contains(childElem))
+                        {
+                            ordered.Add(childElem);
+                            if (--remaining == 0)
+                                return ordered;
+                        }
+                        if (childElem.HasChildren)
+                        {
+                            stack.Push(new XmlElementNode.WalkFrame(childElem, 0));
+                            descended = true;
+                            break;
+                        }
+                    }
+                }
+                if (!descended)
+                    stack.Pop();
+            }
+        }
+
+        if (ordered.Count != seen.Count)
+            throw new InvalidOperationException("Cannot order XmlElementNode instances that do not share a common root element.");
+
+        return ordered;
     }
 
     /// <summary>Removes every element in <paramref name="source"/> from its parent (snapshot-safe against mutation during iteration).</summary>
@@ -205,55 +269,5 @@ public static class XmlElementNodeExtensions
         }
         for (int i = 0; i < snapshot.Count; i++)
             snapshot[i].Remove();
-    }
-
-    private static int CompareDocumentOrder(XmlElementNode a, XmlElementNode b)
-    {
-        if (ReferenceEquals(a, b))
-            return 0;
-
-        int depthA = 0;
-        XmlElementNode rootA = a;
-        while (rootA.Parent is { } pa)
-        {
-            rootA = pa;
-            depthA++;
-        }
-
-        int depthB = 0;
-        XmlElementNode rootB = b;
-        while (rootB.Parent is { } pb)
-        {
-            rootB = pb;
-            depthB++;
-        }
-
-        if (!ReferenceEquals(rootA, rootB))
-            throw new InvalidOperationException("Cannot order XmlElementNode instances that do not share a common root element.");
-
-        while (depthA > depthB)
-        {
-            if (ReferenceEquals(a.Parent, b))
-                return 1; // b is ancestor of a
-            a = a.Parent!;
-            depthA--;
-        }
-
-        while (depthB > depthA)
-        {
-            if (ReferenceEquals(b.Parent, a))
-                return -1; // a is ancestor of b
-            b = b.Parent!;
-            depthB--;
-        }
-
-        while (!ReferenceEquals(a.Parent, b.Parent))
-        {
-            a = a.Parent!;
-            b = b.Parent!;
-        }
-
-        XmlElementNode lca = a.Parent!;
-        return lca.IndexOfChild(a).CompareTo(lca.IndexOfChild(b));
     }
 }
