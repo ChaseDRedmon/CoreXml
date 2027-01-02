@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using CoreXml.Internal;
@@ -159,7 +160,9 @@ public static class XmlSignatureCrypto
                 string.Equals(keyOid, RsaPublicKeyOid, StringComparison.Ordinal),
             XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512 =>
                 string.Equals(keyOid, RsaPublicKeyOid, StringComparison.Ordinal) ||
-                string.Equals(keyOid, RsaPssPublicKeyOid, StringComparison.Ordinal),
+                (string.Equals(keyOid, RsaPssPublicKeyOid, StringComparison.Ordinal) &&
+                 TryParseRsaPssSpkiParameters(certificate, out HashAlgorithmName? restrictedHash) &&
+                 (restrictedHash is null || restrictedHash.Value == GetHashAlgorithmName(algorithm))),
             XmlSignatureAlgorithm.EcdsaSha256 or XmlSignatureAlgorithm.EcdsaSha384 or XmlSignatureAlgorithm.EcdsaSha512 =>
                 string.Equals(keyOid, EccPublicKeyOid, StringComparison.Ordinal),
             _ => true,
@@ -419,26 +422,183 @@ public static class XmlSignatureCrypto
         throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_SIGNATURE_ALG");
     }
 
-    private const string RsaPublicKeyOid = "1.2.840.113549.1.1.1";
-    private const string RsaPssPublicKeyOid = "1.2.840.113549.1.1.10";
-    private const string EccPublicKeyOid = "1.2.840.10045.2.1";
+    internal const string RsaPublicKeyOid = "1.2.840.113549.1.1.1";
+    internal const string RsaPssPublicKeyOid = "1.2.840.113549.1.1.10";
+    internal const string EccPublicKeyOid = "1.2.840.10045.2.1";
+    private const string Mgf1Oid = "1.2.840.113549.1.1.8";
+    private const string Sha256Oid = "2.16.840.1.101.3.4.2.1";
+    private const string Sha384Oid = "2.16.840.1.101.3.4.2.2";
+    private const string Sha512Oid = "2.16.840.1.101.3.4.2.3";
 
-    internal static bool IsCertificateKeyCompatibleWithBuiltInAlgorithm(X509Certificate2 certificate, XmlSignatureAlgorithm? builtInAlgorithm)
+    private static readonly Asn1Tag Context0Constructed = new(TagClass.ContextSpecific, 0, isConstructed: true);
+    private static readonly Asn1Tag Context1Constructed = new(TagClass.ContextSpecific, 1, isConstructed: true);
+    private static readonly Asn1Tag Context2Constructed = new(TagClass.ContextSpecific, 2, isConstructed: true);
+    private static readonly Asn1Tag Context3Constructed = new(TagClass.ContextSpecific, 3, isConstructed: true);
+
+    internal static bool IsCertificateKeyCompatibleWithBuiltInAlgorithm(X509Certificate2 certificate, XmlSignatureAlgorithm? builtInAlgorithm) =>
+        builtInAlgorithm is not { } alg || IsCertificateKeyCompatible(certificate, alg);
+
+    internal static RSA? TryExtractRsaPublicKey(X509Certificate2 certificate, out HashAlgorithmName? pssRestrictedHash)
     {
-        if (builtInAlgorithm is not { } alg)
+        pssRestrictedHash = null;
+        string? keyOid = certificate.PublicKey.Oid?.Value;
+        if (string.Equals(keyOid, RsaPublicKeyOid, StringComparison.Ordinal))
+            return certificate.GetRSAPublicKey();
+
+        if (!string.Equals(keyOid, RsaPssPublicKeyOid, StringComparison.Ordinal))
+            return null;
+
+        if (!TryParseRsaPssSpkiParameters(certificate, out pssRestrictedHash))
+            return null;
+
+        RSA? bclRsa = certificate.GetRSAPublicKey();
+        if (bclRsa is not null)
+            return bclRsa;
+
+        byte[] keyBytes;
+        try
+        {
+            keyBytes = certificate.PublicKey.EncodedKeyValue.RawData;
+        }
+        catch (CryptographicException)
+        {
+            return null;
+        }
+
+        if (keyBytes.Length == 0)
+            return null;
+
+        RSA? imported = RSA.Create();
+        try
+        {
+            imported.ImportRSAPublicKey(keyBytes, out int bytesRead);
+            if (bytesRead != keyBytes.Length)
+                return null;
+
+            RSA result = imported;
+            imported = null;
+            return result;
+        }
+        catch (CryptographicException)
+        {
+            return null;
+        }
+        finally
+        {
+            imported?.Dispose();
+        }
+    }
+
+    private static bool TryParseRsaPssSpkiParameters(X509Certificate2 certificate, out HashAlgorithmName? restrictedHash)
+    {
+        restrictedHash = null;
+        byte[]? rawParams;
+        try
+        {
+            rawParams = certificate.PublicKey.EncodedParameters?.RawData;
+        }
+        catch (CryptographicException)
+        {
+            return false;
+        }
+
+        if (rawParams is null || rawParams.Length == 0)
             return true;
 
-        string? keyOid = certificate.PublicKey.Oid?.Value;
-        return alg switch
+        try
         {
-            XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512
-                or XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512 =>
-                string.Equals(keyOid, RsaPublicKeyOid, StringComparison.Ordinal) ||
-                string.Equals(keyOid, RsaPssPublicKeyOid, StringComparison.Ordinal),
-            XmlSignatureAlgorithm.EcdsaSha256 or XmlSignatureAlgorithm.EcdsaSha384 or XmlSignatureAlgorithm.EcdsaSha512 =>
-                string.Equals(keyOid, EccPublicKeyOid, StringComparison.Ordinal),
-            _ => true,
-        };
+            var reader = new AsnReader(rawParams, AsnEncodingRules.DER);
+            if (!reader.HasData || reader.PeekTag() != Asn1Tag.Sequence)
+                return false;
+
+            AsnReader pss = reader.ReadSequence();
+            reader.ThrowIfNotEmpty();
+
+            // Per RFC 4055 §3.1, omitting hashAlgorithm/maskGenAlgorithm defaults to SHA-1/MGF1-SHA-1, which is disallowed.
+            if (!pss.HasData || pss.PeekTag() != Context0Constructed)
+                return false;
+
+            AsnReader hashCtx = pss.ReadSequence(Context0Constructed);
+            if (!TryReadStrongDigestAlgorithmId(hashCtx, out string digestOid, out HashAlgorithmName hashAlg, out int hashByteLen))
+                return false;
+            hashCtx.ThrowIfNotEmpty();
+
+            if (!pss.HasData || pss.PeekTag() != Context1Constructed)
+                return false;
+
+            AsnReader mgfCtx = pss.ReadSequence(Context1Constructed);
+            AsnReader mgfAlg = mgfCtx.ReadSequence();
+            if (!string.Equals(mgfAlg.ReadObjectIdentifier(), Mgf1Oid, StringComparison.Ordinal))
+                return false;
+            if (!TryReadStrongDigestAlgorithmId(mgfAlg, out string mgfDigestOid, out _, out _) ||
+                !string.Equals(mgfDigestOid, digestOid, StringComparison.Ordinal))
+            {
+                return false;
+            }
+            mgfAlg.ThrowIfNotEmpty();
+            mgfCtx.ThrowIfNotEmpty();
+
+            if (pss.HasData && pss.PeekTag() == Context2Constructed)
+            {
+                AsnReader saltCtx = pss.ReadSequence(Context2Constructed);
+                if (!saltCtx.TryReadInt32(out int saltLength) || saltLength < 0 || saltLength > hashByteLen)
+                    return false;
+                saltCtx.ThrowIfNotEmpty();
+            }
+
+            if (pss.HasData && pss.PeekTag() == Context3Constructed)
+            {
+                AsnReader trailerCtx = pss.ReadSequence(Context3Constructed);
+                if (!trailerCtx.TryReadInt32(out int trailer) || trailer != 1)
+                    return false;
+                trailerCtx.ThrowIfNotEmpty();
+            }
+
+            pss.ThrowIfNotEmpty();
+            restrictedHash = hashAlg;
+            return true;
+        }
+        catch (AsnContentException)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryReadStrongDigestAlgorithmId(
+        AsnReader parent,
+        out string digestOid,
+        out HashAlgorithmName hashAlg,
+        out int hashByteLen)
+    {
+        digestOid = string.Empty;
+        hashAlg = default;
+        hashByteLen = 0;
+        if (!parent.HasData || parent.PeekTag() != Asn1Tag.Sequence)
+            return false;
+
+        AsnReader seq = parent.ReadSequence();
+        digestOid = seq.ReadObjectIdentifier();
+        if (seq.HasData && seq.PeekTag() == Asn1Tag.Null)
+            seq.ReadNull();
+        seq.ThrowIfNotEmpty();
+
+        switch (digestOid)
+        {
+            case Sha256Oid:
+                hashAlg = HashAlgorithmName.SHA256;
+                hashByteLen = SHA256.HashSizeInBytes;
+                return true;
+            case Sha384Oid:
+                hashAlg = HashAlgorithmName.SHA384;
+                hashByteLen = SHA384.HashSizeInBytes;
+                return true;
+            case Sha512Oid:
+                hashAlg = HashAlgorithmName.SHA512;
+                hashByteLen = SHA512.HashSizeInBytes;
+                return true;
+            default:
+                return false;
+        }
     }
 
     internal static bool VerifyByUri(
@@ -492,6 +652,9 @@ public static class XmlSignatureCrypto
         if (!IsSignatureValueLengthValid(algorithm, signatureBytes.Length, minimumRsaKeySizeBits))
             return false;
 
+        if (!IsCertificateKeyCompatible(candidateCertificate, algorithm))
+            return false;
+
         if (algorithm == XmlSignatureAlgorithm.Ed25519 || (customProvider is not null && customProvider.Supports(algorithm)))
         {
             if (customProvider is null || !customProvider.Supports(algorithm))
@@ -508,13 +671,16 @@ public static class XmlSignatureCrypto
 
         if (IsRsaAlgorithm(algorithm))
         {
-            using RSA? rsa = candidateCertificate.GetRSAPublicKey();
+            using RSA? rsa = TryExtractRsaPublicKey(candidateCertificate, out HashAlgorithmName? pssRestrictedHash);
             if (rsa is null || rsa.KeySize < minimumRsaKeySizeBits)
                 return false;
             if (signatureBytes.Length != (rsa.KeySize + 7) >> 3)
                 return false;
 
             HashAlgorithmName hashName = GetHashAlgorithmName(algorithm);
+            if (pssRestrictedHash is { } restricted && restricted != hashName)
+                return false;
+
             RSASignaturePadding padding = GetRsaPadding(algorithm);
             try
             {

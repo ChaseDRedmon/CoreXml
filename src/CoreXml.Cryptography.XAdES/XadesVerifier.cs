@@ -685,6 +685,8 @@ public static class XadesVerifier
             builtInSigAlg = sigAlg;
         }
 
+        XmlSignatureMethodParameters? sigMethodParams = ParseSignatureMethodParameters(sigMethodElem, sigMethodUri!, customSigProv);
+
         var refs = new List<ParsedReference>(4);
         int c14nMethodCount = 0;
         int sigMethodCount = 0;
@@ -803,20 +805,36 @@ public static class XadesVerifier
             cancellationToken);
 
         byte[] sigBytes = XadesXmlHelpers.DecodeBase64Bounded(sigValue.Value.GetInnerText(), limits.MaxDecodedBase64Bytes, "CXML_XADES_LIMIT_BASE64");
+        if (customSigProv is not null && !customSigProv.IsSignatureLengthValid(sigMethodUri!, sigBytes.Length, keyConstraints))
+            throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XADES_SIGNATURE_INVALID", "SignatureValue length is invalid for the configured signature provider.");
+
         X509Certificate2? verifiedCert = null;
         XmlVerifiedSigner? verifiedSigner = null;
         int verificationAttempts = 0;
         for (int i = 0; i < trustedCandidates.Count; i++)
         {
             X509Certificate2 candidateCert = trustedCandidates[i].Cert;
-            if (customSigProv is null && !IsCertificateKeyCompatibleWithBuiltInAlgorithm(candidateCert, sigAlg))
+            if (customSigProv is null && !XmlSignatureCrypto.IsCertificateKeyCompatible(candidateCert, sigAlg))
                 continue;
             if (++verificationAttempts > limits.MaxCandidateVerificationAttempts)
                 throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "CXML_XADES_CANDIDATE_KEY_LIMIT", "Candidate signer certificate verification attempts exceeded configured limit.");
 
-            bool valid = customSigProv is not null
-                ? customSigProv.Verify(canonicalSignedInfo, sigBytes, sigMethodUri!, candidateCert)
-                : VerifyXmlDsig(canonicalSignedInfo, sigBytes, sigAlg, candidateCert, options.MinimumRsaKeySizeBits, options.AllowedEcCurves);
+            bool valid;
+            if (customSigProv is not null)
+            {
+                try
+                {
+                    valid = customSigProv.Verify(canonicalSignedInfo, sigBytes, sigMethodUri!, candidateCert, sigMethodParams);
+                }
+                catch (CryptographicException)
+                {
+                    valid = false;
+                }
+            }
+            else
+            {
+                valid = VerifyXmlDsig(canonicalSignedInfo, sigBytes, sigAlg, candidateCert, options.MinimumRsaKeySizeBits, options.AllowedEcCurves);
+            }
             if (valid)
             {
                 verifiedCert = candidateCert;
@@ -974,6 +992,21 @@ public static class XadesVerifier
         {
             if (rsa is not null)
                 rsaBits = rsa.KeySize;
+        }
+        if (rsaBits is null && string.Equals(verifiedCert.PublicKey.Oid?.Value, XadesConstants.RsaPssOid, StringComparison.Ordinal))
+        {
+            try
+            {
+                byte[] keyBytes = verifiedCert.PublicKey.EncodedKeyValue.RawData;
+                using RSA fallbackRsa = RSA.Create();
+                fallbackRsa.ImportRSAPublicKey(keyBytes, out int bytesRead);
+                if (bytesRead == keyBytes.Length)
+                    rsaBits = fallbackRsa.KeySize;
+            }
+            catch (CryptographicException)
+            {
+                // Leave rsaBits null when the SPKI key value cannot be imported.
+            }
         }
         return XmlSecurityAlgorithmUris.GetSecurityTier(sigMethodUri, rsaBits);
     }
@@ -1715,20 +1748,31 @@ public static class XadesVerifier
         return inclusivePrefixes ?? [];
     }
 
-    private static bool IsCertificateKeyCompatibleWithBuiltInAlgorithm(X509Certificate2 cert, XmlSignatureAlgorithm algorithm)
+    private static XmlSignatureMethodParameters? ParseSignatureMethodParameters(
+        XmlElementView sigMethodElem,
+        string sigMethodUri,
+        IXmlSignatureAlgorithmProvider? customSigProv)
     {
-        string? oid = cert.PublicKey.Oid?.Value;
-        return algorithm switch
+        bool allowsParams = customSigProv is not null && customSigProv.AllowsSignatureMethodParameters(sigMethodUri);
+        byte[]? contextBytes = null;
+        foreach (XmlElementView child in sigMethodElem.EnumerateElements())
         {
-            XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512 =>
-                string.Equals(oid, "1.2.840.113549.1.1.1", StringComparison.Ordinal),
-            XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512 =>
-                string.Equals(oid, "1.2.840.113549.1.1.1", StringComparison.Ordinal) ||
-                string.Equals(oid, "1.2.840.113549.1.1.10", StringComparison.Ordinal),
-            XmlSignatureAlgorithm.EcdsaSha256 or XmlSignatureAlgorithm.EcdsaSha384 or XmlSignatureAlgorithm.EcdsaSha512 =>
-                string.Equals(oid, "1.2.840.10045.2.1", StringComparison.Ordinal),
-            _ => true,
-        };
+            if (!allowsParams)
+                throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "CXML_XADES_UNEXPECTED_SIG_PARAMS", "Unexpected child parameter element inside ds:SignatureMethod.");
+
+            if (!child.NamespaceUriEquals(XadesConstants.XmlDsigMore2026Namespace) || !child.LocalNameEquals("SignatureContext"))
+                throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "CXML_XADES_UNEXPECTED_SIG_PARAMS", "Unexpected child parameter element inside ds:SignatureMethod.");
+
+            if (contextBytes is not null)
+                throw new XmlSecurityException(XmlSecurityFailureKind.ProfileMismatch, "CXML_XADES_DUPLICATE_SIG_CONTEXT", "Multiple dsig-more:SignatureContext elements inside ds:SignatureMethod.");
+
+            foreach (XmlElementView _ in child.EnumerateElements())
+                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_UNEXPECTED_SIG_PARAMS", "dsig-more:SignatureContext cannot contain child elements.");
+
+            contextBytes = XadesXmlHelpers.DecodeBase64Bounded(child.GetInnerText(), 255, "CXML_XADES_LIMIT_SIGNATURE_CONTEXT");
+        }
+
+        return contextBytes is not null ? new XmlSignatureMethodParameters(contextBytes) : null;
     }
 
     private static byte[] ReadEncapsulatedTimeStamp(XmlElementView timestampElem, XadesLimits limits)
@@ -1746,56 +1790,37 @@ public static class XadesVerifier
         int minimumRsaKeySizeBits,
         IReadOnlyList<XmlEcCurve> allowedEcCurves)
     {
+        if (!XmlSignatureCrypto.IsCertificateKeyCompatible(cert, algorithm))
+            return false;
+
         try
         {
-            HashAlgorithmName hashAlg = XadesConstants.GetHashAlgorithmName(algorithm);
-            switch (algorithm)
+            if (XmlSignatureCrypto.IsRsaAlgorithm(algorithm))
+                return XmlSignatureCrypto.VerifyData(canonicalSignedInfo, sigBytes, algorithm, cert, minimumRsaKeySizeBits);
+
+            if (XmlSignatureCrypto.IsEcdsaAlgorithm(algorithm))
             {
-                case XmlSignatureAlgorithm.RsaSha256:
-                case XmlSignatureAlgorithm.RsaSha384:
-                case XmlSignatureAlgorithm.RsaSha512:
-                {
-                    using RSA? rsa = cert.GetRSAPublicKey();
-                    return rsa is not null && rsa.KeySize >= minimumRsaKeySizeBits && rsa.VerifyData(canonicalSignedInfo, sigBytes, hashAlg, RSASignaturePadding.Pkcs1);
-                }
-                case XmlSignatureAlgorithm.RsaPssSha256:
-                case XmlSignatureAlgorithm.RsaPssSha384:
-                case XmlSignatureAlgorithm.RsaPssSha512:
-                {
-                    using RSA? rsa = cert.GetRSAPublicKey();
-                    return rsa is not null && rsa.KeySize >= minimumRsaKeySizeBits && rsa.VerifyData(canonicalSignedInfo, sigBytes, hashAlg, RSASignaturePadding.Pss);
-                }
-                case XmlSignatureAlgorithm.EcdsaSha256:
-                case XmlSignatureAlgorithm.EcdsaSha384:
-                case XmlSignatureAlgorithm.EcdsaSha512:
-                {
-                    using ECDsa? ecdsa = cert.GetECDsaPublicKey();
-                    if (ecdsa is null)
-                        return false;
-                    try
-                    {
-                        XadesSigner.ValidateEcdsaCurve(ecdsa, algorithm);
-                        ECParameters ecParams = ecdsa.ExportParameters(includePrivateParameters: false);
-                        var keyPolicy = new XmlKeyConstraintPolicy(minimumRsaKeySizeBits, allowedEcCurves);
-                        if (!keyPolicy.IsEcCurveAllowed(ecParams.Curve.Oid?.Value))
-                            return false;
-                    }
-                    catch (XmlSecurityException)
-                    {
-                        return false;
-                    }
-                    int expectedLen = algorithm switch
-                    {
-                        XmlSignatureAlgorithm.EcdsaSha256 => 64,
-                        XmlSignatureAlgorithm.EcdsaSha384 => 96,
-                        XmlSignatureAlgorithm.EcdsaSha512 => 132,
-                        _ => -1,
-                    };
-                    return sigBytes.Length == expectedLen && ecdsa.VerifyData(canonicalSignedInfo, sigBytes, hashAlg, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
-                }
-                default:
+                HashAlgorithmName hashAlg = XadesConstants.GetHashAlgorithmName(algorithm);
+                using ECDsa? ecdsa = cert.GetECDsaPublicKey();
+                if (ecdsa is null)
                     return false;
+                try
+                {
+                    XadesSigner.ValidateEcdsaCurve(ecdsa, algorithm);
+                    ECParameters ecParams = ecdsa.ExportParameters(includePrivateParameters: false);
+                    var keyPolicy = new XmlKeyConstraintPolicy(minimumRsaKeySizeBits, allowedEcCurves);
+                    if (!keyPolicy.IsEcCurveAllowed(ecParams.Curve.Oid?.Value))
+                        return false;
+                }
+                catch (XmlSecurityException)
+                {
+                    return false;
+                }
+                int expectedLen = XmlSignatureCrypto.GetExpectedEcdsaSignatureByteLength(algorithm);
+                return sigBytes.Length == expectedLen && ecdsa.VerifyData(canonicalSignedInfo, sigBytes, hashAlg, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
             }
+
+            return false;
         }
         catch (CryptographicException)
         {

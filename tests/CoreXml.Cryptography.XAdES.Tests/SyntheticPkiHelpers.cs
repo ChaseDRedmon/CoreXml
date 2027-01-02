@@ -68,7 +68,11 @@ internal sealed class SyntheticPki : IDisposable
         DateTimeOffset nextUpdateUtc,
         X509Certificate2? revokedCert = null,
         bool includeCriticalExtension = false,
-        bool includeNegativeSerial = false)
+        bool includeNegativeSerial = false,
+        bool omitNextUpdate = false,
+        bool includeCriticalEntryExtension = false,
+        bool includeNonCriticalEntryExtension = false,
+        bool mismatchOuterAlgDer = false)
     {
         var ctx0 = new Asn1Tag(TagClass.ContextSpecific, 0, isConstructed: true);
         var tbsWriter = new AsnWriter(AsnEncodingRules.DER);
@@ -78,8 +82,9 @@ internal sealed class SyntheticPki : IDisposable
             XadesTimestampCodec.WriteSignatureAlgorithmIdentifier(tbsWriter, XmlSignatureAlgorithm.RsaSha256);
             tbsWriter.WriteEncodedValue(caCert.SubjectName.RawData);
             tbsWriter.WriteGeneralizedTime(thisUpdateUtc.ToUniversalTime(), omitFractionalSeconds: true);
-            tbsWriter.WriteGeneralizedTime(nextUpdateUtc.ToUniversalTime(), omitFractionalSeconds: true);
-            if (revokedCert is not null || includeNegativeSerial)
+            if (!omitNextUpdate)
+                tbsWriter.WriteGeneralizedTime(nextUpdateUtc.ToUniversalTime(), omitFractionalSeconds: true);
+            if (revokedCert is not null || includeNegativeSerial || includeCriticalEntryExtension || includeNonCriticalEntryExtension)
             {
                 using (tbsWriter.PushSequence())
                 {
@@ -87,9 +92,34 @@ internal sealed class SyntheticPki : IDisposable
                     {
                         BigInteger serial = includeNegativeSerial
                             ? new BigInteger(-7)
-                            : new BigInteger(revokedCert!.SerialNumberBytes.Span, isUnsigned: true, isBigEndian: true);
+                            : revokedCert is not null
+                                ? new BigInteger(revokedCert.SerialNumberBytes.Span, isUnsigned: true, isBigEndian: true)
+                                : new BigInteger(0x9999);
                         tbsWriter.WriteInteger(serial);
                         tbsWriter.WriteGeneralizedTime(thisUpdateUtc.AddHours(-1).ToUniversalTime(), omitFractionalSeconds: true);
+                        if (includeCriticalEntryExtension || includeNonCriticalEntryExtension)
+                        {
+                            using (tbsWriter.PushSequence())
+                            {
+                                if (includeCriticalEntryExtension)
+                                {
+                                    using (tbsWriter.PushSequence())
+                                    {
+                                        tbsWriter.WriteObjectIdentifier("2.5.29.29"); // certificateIssuer (critical)
+                                        tbsWriter.WriteBoolean(true);
+                                        tbsWriter.WriteOctetString([0x30, 0x00]);
+                                    }
+                                }
+                                if (includeNonCriticalEntryExtension)
+                                {
+                                    using (tbsWriter.PushSequence())
+                                    {
+                                        tbsWriter.WriteObjectIdentifier("2.5.29.21"); // reasonCode (non-critical)
+                                        tbsWriter.WriteOctetString([0x0A, 0x01, 0x01]);
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -117,7 +147,15 @@ internal sealed class SyntheticPki : IDisposable
         using (crlWriter.PushSequence())
         {
             crlWriter.WriteEncodedValue(tbsDer);
-            XadesTimestampCodec.WriteSignatureAlgorithmIdentifier(crlWriter, XmlSignatureAlgorithm.RsaSha256);
+            if (mismatchOuterAlgDer)
+            {
+                using (crlWriter.PushSequence())
+                    crlWriter.WriteObjectIdentifier(XadesConstants.Sha256WithRsaOid); // omits NULL -> differs in raw DER
+            }
+            else
+            {
+                XadesTimestampCodec.WriteSignatureAlgorithmIdentifier(crlWriter, XmlSignatureAlgorithm.RsaSha256);
+            }
             crlWriter.WriteBitString(sig);
         }
         return crlWriter.Encode();
@@ -130,7 +168,11 @@ internal sealed class SyntheticPki : IDisposable
         DateTimeOffset producedAtUtc,
         bool revoked = false,
         bool unknown = false,
-        DateTimeOffset? nextUpdateUtc = null)
+        DateTimeOffset? nextUpdateUtc = null,
+        bool includeCriticalSingleExtension = false,
+        bool includeNonCriticalSingleExtension = false,
+        bool includeCriticalResponseExtension = false,
+        bool includeNonCriticalResponseExtension = false)
     {
         var ctx0Constructed = new Asn1Tag(TagClass.ContextSpecific, 0, isConstructed: true);
         var ctx0Primitive = new Asn1Tag(TagClass.ContextSpecific, 0, isConstructed: false);
@@ -181,6 +223,54 @@ internal sealed class SyntheticPki : IDisposable
                         using (tbsWriter.PushSequence(ctx0Constructed))
                         {
                             tbsWriter.WriteGeneralizedTime(nu.ToUniversalTime(), omitFractionalSeconds: true);
+                        }
+                    }
+                    if (includeCriticalSingleExtension || includeNonCriticalSingleExtension)
+                    {
+                        using (tbsWriter.PushSequence(ctx1Constructed))
+                        using (tbsWriter.PushSequence())
+                        {
+                            if (includeCriticalSingleExtension)
+                            {
+                                using (tbsWriter.PushSequence())
+                                {
+                                    tbsWriter.WriteObjectIdentifier("1.3.6.1.5.5.7.48.1.99");
+                                    tbsWriter.WriteBoolean(true);
+                                    tbsWriter.WriteOctetString([0x04, 0x02, 0x01, 0x02]);
+                                }
+                            }
+                            if (includeNonCriticalSingleExtension)
+                            {
+                                using (tbsWriter.PushSequence())
+                                {
+                                    tbsWriter.WriteObjectIdentifier("1.3.6.1.5.5.7.48.1.6"); // archiveCutoff (non-critical)
+                                    tbsWriter.WriteOctetString([0x04, 0x02, 0x03, 0x04]);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (includeCriticalResponseExtension || includeNonCriticalResponseExtension)
+            {
+                using (tbsWriter.PushSequence(ctx1Constructed))
+                using (tbsWriter.PushSequence())
+                {
+                    if (includeCriticalResponseExtension)
+                    {
+                        using (tbsWriter.PushSequence())
+                        {
+                            tbsWriter.WriteObjectIdentifier("1.3.6.1.5.5.7.48.1.98");
+                            tbsWriter.WriteBoolean(true);
+                            tbsWriter.WriteOctetString([0x04, 0x02, 0xAA, 0xBB]);
+                        }
+                    }
+                    if (includeNonCriticalResponseExtension)
+                    {
+                        using (tbsWriter.PushSequence())
+                        {
+                            tbsWriter.WriteObjectIdentifier("1.3.6.1.5.5.7.48.1.2"); // id-pkix-ocsp-nonce (non-critical)
+                            tbsWriter.WriteOctetString([0x04, 0x04, 0xDE, 0xAD, 0xBE, 0xEF]);
                         }
                     }
                 }
@@ -306,6 +396,91 @@ internal sealed class SyntheticPki : IDisposable
             }
         }
         return writer.Encode();
+    }
+
+    public static X509Certificate2 CreateRsaPssSpkiCert(
+        string subject,
+        RSA key,
+        DateTimeOffset notBefore,
+        DateTimeOffset notAfter,
+        bool isCa = false,
+        X509KeyUsageFlags keyUsage = X509KeyUsageFlags.DigitalSignature,
+        bool includeSha256PssParams = false,
+        bool tsaEku = false)
+    {
+        var ctx0 = new Asn1Tag(TagClass.ContextSpecific, 0, isConstructed: true);
+        var ctx3 = new Asn1Tag(TagClass.ContextSpecific, 3, isConstructed: true);
+        X500DistinguishedName dn = new(subject);
+        byte[] rsaPubKeyDer = key.ExportRSAPublicKey();
+
+        var tbsWriter = new AsnWriter(AsnEncodingRules.DER);
+        using (tbsWriter.PushSequence())
+        {
+            using (tbsWriter.PushSequence(ctx0))
+                tbsWriter.WriteInteger(2); // v3
+            tbsWriter.WriteInteger(new BigInteger([0x15, 0x71, 0x30], isUnsigned: true, isBigEndian: true));
+            XadesTimestampCodec.WriteSignatureAlgorithmIdentifier(tbsWriter, XmlSignatureAlgorithm.RsaPssSha256);
+            tbsWriter.WriteEncodedValue(dn.RawData);
+            using (tbsWriter.PushSequence())
+            {
+                tbsWriter.WriteUtcTime(notBefore.ToUniversalTime());
+                tbsWriter.WriteUtcTime(notAfter.ToUniversalTime());
+            }
+            tbsWriter.WriteEncodedValue(dn.RawData);
+            using (tbsWriter.PushSequence())
+            {
+                if (includeSha256PssParams)
+                {
+                    XadesTimestampCodec.WriteSignatureAlgorithmIdentifier(tbsWriter, XmlSignatureAlgorithm.RsaPssSha256);
+                }
+                else
+                {
+                    using (tbsWriter.PushSequence())
+                        tbsWriter.WriteObjectIdentifier(XadesConstants.RsaPssOid);
+                }
+                tbsWriter.WriteBitString(rsaPubKeyDer, unusedBitCount: 0);
+            }
+            using (tbsWriter.PushSequence(ctx3))
+            using (tbsWriter.PushSequence())
+            {
+                var bcExt = new X509BasicConstraintsExtension(isCa, hasPathLengthConstraint: false, pathLengthConstraint: 0, critical: true);
+                using (tbsWriter.PushSequence())
+                {
+                    tbsWriter.WriteObjectIdentifier(bcExt.Oid!.Value!);
+                    tbsWriter.WriteBoolean(true);
+                    tbsWriter.WriteOctetString(bcExt.RawData);
+                }
+                var kuExt = new X509KeyUsageExtension(keyUsage, critical: true);
+                using (tbsWriter.PushSequence())
+                {
+                    tbsWriter.WriteObjectIdentifier(kuExt.Oid!.Value!);
+                    tbsWriter.WriteBoolean(true);
+                    tbsWriter.WriteOctetString(kuExt.RawData);
+                }
+                if (tsaEku)
+                {
+                    var ekuExt = new X509EnhancedKeyUsageExtension(new OidCollection { new(XadesConstants.TimeStampingEkuOid) }, critical: true);
+                    using (tbsWriter.PushSequence())
+                    {
+                        tbsWriter.WriteObjectIdentifier(ekuExt.Oid!.Value!);
+                        tbsWriter.WriteBoolean(true);
+                        tbsWriter.WriteOctetString(ekuExt.RawData);
+                    }
+                }
+            }
+        }
+
+        byte[] tbsDer = tbsWriter.Encode();
+        byte[] sig = key.SignData(tbsDer, HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
+
+        var certWriter = new AsnWriter(AsnEncodingRules.DER);
+        using (certWriter.PushSequence())
+        {
+            certWriter.WriteEncodedValue(tbsDer);
+            XadesTimestampCodec.WriteSignatureAlgorithmIdentifier(certWriter, XmlSignatureAlgorithm.RsaPssSha256);
+            certWriter.WriteBitString(sig, unusedBitCount: 0);
+        }
+        return X509CertificateLoader.LoadCertificate(certWriter.Encode());
     }
 
     public static X509Certificate2 CreateSelfSignedRsa(

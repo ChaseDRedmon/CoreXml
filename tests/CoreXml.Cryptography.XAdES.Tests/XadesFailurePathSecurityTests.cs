@@ -797,6 +797,553 @@ public sealed class XadesFailurePathSecurityTests : IDisposable
             => ValueTask.FromResult(new XadesRevocationMaterial(certs, crls, ocsps));
     }
 
+    [Test]
+    public void Issue1571_CrlHardening_MissingNextUpdate_CriticalEntryExtensions_AlgMismatch_AndAntiOracle()
+    {
+        var caTrust = new PinnedCertificateTrustPolicy([_pki.CaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: false);
+
+        // 1. Signed CRL missing nextUpdate fails closed with CXML_XADES_CRL_MISSING_NEXT_UPDATE.
+        byte[] noNextUpdateCrl = SyntheticPki.CreateSyntheticCrlDer(
+            _pki.CaRsa,
+            _pki.CaCert,
+            _pki.BaseTimeUtc.AddHours(-1),
+            _pki.BaseTimeUtc.AddDays(7),
+            omitNextUpdate: true);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+            XadesRevocationCodec.ValidateCrlDer(
+                noNextUpdateCrl,
+                _pki.SignerRsaCert,
+                [XmlDigestAlgorithm.Sha256],
+                XadesLimits.Default,
+                caTrust,
+                requireSignature: true,
+                minimumRsaKeySizeBits: 2048,
+                allowedEcCurves: [XmlEcCurve.NistP256, XmlEcCurve.NistP384],
+                _pki.BaseTimeUtc,
+                out _)).FailureCode.ShouldBe("CXML_XADES_CRL_MISSING_NEXT_UPDATE");
+
+        // 2. Forged CRL missing nextUpdate AND having critical crlEntryExtension fails FIRST with CXML_XADES_CRL_SIGNATURE_INVALID.
+        using RSA rogueCaKey = RSA.Create(2048);
+        using X509Certificate2 rogueCaCert = SyntheticPki.CreateSelfSignedRsa(
+            _pki.CaCert.Subject,
+            rogueCaKey,
+            _pki.BaseTimeUtc.AddDays(-10),
+            _pki.BaseTimeUtc.AddDays(30),
+            isCa: true,
+            X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign);
+        byte[] forgedNoNuAndCritEntry = SyntheticPki.CreateSyntheticCrlDer(
+            rogueCaKey,
+            rogueCaCert,
+            _pki.BaseTimeUtc.AddHours(-1),
+            _pki.BaseTimeUtc.AddDays(7),
+            omitNextUpdate: true,
+            includeCriticalEntryExtension: true);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+            XadesRevocationCodec.ValidateCrlDer(
+                forgedNoNuAndCritEntry,
+                _pki.SignerRsaCert,
+                [XmlDigestAlgorithm.Sha256],
+                XadesLimits.Default,
+                caTrust,
+                requireSignature: true,
+                minimumRsaKeySizeBits: 2048,
+                allowedEcCurves: [XmlEcCurve.NistP256, XmlEcCurve.NistP384],
+                _pki.BaseTimeUtc,
+                out _)).FailureCode.ShouldBe("CXML_XADES_CRL_SIGNATURE_INVALID");
+
+        // 3. Signed CRL with critical crlEntryExtension fails closed with CXML_XADES_CRL_UNHANDLED_CRITICAL_EXT.
+        byte[] critEntryCrl = SyntheticPki.CreateSyntheticCrlDer(
+            _pki.CaRsa,
+            _pki.CaCert,
+            _pki.BaseTimeUtc.AddHours(-1),
+            _pki.BaseTimeUtc.AddDays(7),
+            includeCriticalEntryExtension: true);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+            XadesRevocationCodec.ValidateCrlDer(
+                critEntryCrl,
+                _pki.SignerRsaCert,
+                [XmlDigestAlgorithm.Sha256],
+                XadesLimits.Default,
+                caTrust,
+                requireSignature: true,
+                minimumRsaKeySizeBits: 2048,
+                allowedEcCurves: [XmlEcCurve.NistP256, XmlEcCurve.NistP384],
+                _pki.BaseTimeUtc,
+                out _)).FailureCode.ShouldBe("CXML_XADES_CRL_UNHANDLED_CRITICAL_EXT");
+
+        // 4. Signed CRL with non-critical crlEntryExtension (reasonCode on unrelated serial) succeeds.
+        byte[] nonCritEntryCrl = SyntheticPki.CreateSyntheticCrlDer(
+            _pki.CaRsa,
+            _pki.CaCert,
+            _pki.BaseTimeUtc.AddHours(-1),
+            _pki.BaseTimeUtc.AddDays(7),
+            includeNonCriticalEntryExtension: true);
+        XadesRevocationCodec.ValidateCrlDer(
+            nonCritEntryCrl,
+            _pki.SignerRsaCert,
+            [XmlDigestAlgorithm.Sha256],
+            XadesLimits.Default,
+            caTrust,
+            requireSignature: true,
+            minimumRsaKeySizeBits: 2048,
+            allowedEcCurves: [XmlEcCurve.NistP256, XmlEcCurve.NistP384],
+            _pki.BaseTimeUtc,
+            out bool nonCritSigOk).ShouldBeTrue();
+        nonCritSigOk.ShouldBeTrue();
+
+        // 5. Mismatched inner/outer AlgorithmIdentifier DER bytes (with vs without NULL) fails with CXML_XADES_CRL_ALG_MISMATCH.
+        byte[] algDerMismatchCrl = SyntheticPki.CreateSyntheticCrlDer(
+            _pki.CaRsa,
+            _pki.CaCert,
+            _pki.BaseTimeUtc.AddHours(-1),
+            _pki.BaseTimeUtc.AddDays(7),
+            mismatchOuterAlgDer: true);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+            XadesRevocationCodec.ValidateCrlDer(
+                algDerMismatchCrl,
+                _pki.SignerRsaCert,
+                [XmlDigestAlgorithm.Sha256],
+                XadesLimits.Default,
+                caTrust,
+                requireSignature: true,
+                minimumRsaKeySizeBits: 2048,
+                allowedEcCurves: [XmlEcCurve.NistP256, XmlEcCurve.NistP384],
+                _pki.BaseTimeUtc,
+                out _)).FailureCode.ShouldBe("CXML_XADES_CRL_ALG_MISMATCH");
+    }
+
+    [Test]
+    public void Issue1571_OcspHardening_MissingNextUpdateMaxAge_CriticalExtensions_AndAntiOracle()
+    {
+        var caTrust = new PinnedCertificateTrustPolicy([_pki.CaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: false);
+
+        // 1. OCSP without nextUpdate within 24h max-age succeeds; older than 24h fails closed with CXML_XADES_OCSP_EXPIRED.
+        byte[] freshNoNuOcsp = SyntheticPki.CreateSyntheticOcspResponseDer(
+            _pki.CaRsa,
+            _pki.CaCert,
+            _pki.SignerRsaCert,
+            _pki.BaseTimeUtc.AddHours(-23).AddMinutes(-59),
+            nextUpdateUtc: null);
+        XadesRevocationCodec.ValidateOcspResponseDer(
+            freshNoNuOcsp,
+            _pki.SignerRsaCert,
+            [XmlDigestAlgorithm.Sha256],
+            XadesLimits.Default,
+            caTrust,
+            requireSignature: true,
+            minimumRsaKeySizeBits: 2048,
+            allowedEcCurves: [XmlEcCurve.NistP256, XmlEcCurve.NistP384],
+            _pki.BaseTimeUtc,
+            out bool freshSigOk).ShouldBeTrue();
+        freshSigOk.ShouldBeTrue();
+
+        byte[] staleNoNuOcsp = SyntheticPki.CreateSyntheticOcspResponseDer(
+            _pki.CaRsa,
+            _pki.CaCert,
+            _pki.SignerRsaCert,
+            _pki.BaseTimeUtc.AddHours(-24).AddMinutes(-1),
+            nextUpdateUtc: null);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+            XadesRevocationCodec.ValidateOcspResponseDer(
+                staleNoNuOcsp,
+                _pki.SignerRsaCert,
+                [XmlDigestAlgorithm.Sha256],
+                XadesLimits.Default,
+                caTrust,
+                requireSignature: true,
+                minimumRsaKeySizeBits: 2048,
+                allowedEcCurves: [XmlEcCurve.NistP256, XmlEcCurve.NistP384],
+                _pki.BaseTimeUtc,
+                out _)).FailureCode.ShouldBe("CXML_XADES_OCSP_EXPIRED");
+
+        // 2. Signed OCSP with critical singleExtension / responseExtension fails closed; non-critical extensions succeed.
+        byte[] critSingleOcsp = SyntheticPki.CreateSyntheticOcspResponseDer(
+            _pki.CaRsa,
+            _pki.CaCert,
+            _pki.SignerRsaCert,
+            _pki.BaseTimeUtc,
+            includeCriticalSingleExtension: true);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+            XadesRevocationCodec.ValidateOcspResponseDer(
+                critSingleOcsp,
+                _pki.SignerRsaCert,
+                [XmlDigestAlgorithm.Sha256],
+                XadesLimits.Default,
+                caTrust,
+                requireSignature: true,
+                minimumRsaKeySizeBits: 2048,
+                allowedEcCurves: [XmlEcCurve.NistP256, XmlEcCurve.NistP384],
+                _pki.BaseTimeUtc,
+                out _)).FailureCode.ShouldBe("CXML_XADES_OCSP_UNHANDLED_CRITICAL_EXT");
+
+        byte[] critRespOcsp = SyntheticPki.CreateSyntheticOcspResponseDer(
+            _pki.CaRsa,
+            _pki.CaCert,
+            _pki.SignerRsaCert,
+            _pki.BaseTimeUtc,
+            includeCriticalResponseExtension: true);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+            XadesRevocationCodec.ValidateOcspResponseDer(
+                critRespOcsp,
+                _pki.SignerRsaCert,
+                [XmlDigestAlgorithm.Sha256],
+                XadesLimits.Default,
+                caTrust,
+                requireSignature: true,
+                minimumRsaKeySizeBits: 2048,
+                allowedEcCurves: [XmlEcCurve.NistP256, XmlEcCurve.NistP384],
+                _pki.BaseTimeUtc,
+                out _)).FailureCode.ShouldBe("CXML_XADES_OCSP_UNHANDLED_CRITICAL_EXT");
+
+        byte[] nonCritExtsOcsp = SyntheticPki.CreateSyntheticOcspResponseDer(
+            _pki.CaRsa,
+            _pki.CaCert,
+            _pki.SignerRsaCert,
+            _pki.BaseTimeUtc,
+            includeNonCriticalSingleExtension: true,
+            includeNonCriticalResponseExtension: true);
+        XadesRevocationCodec.ValidateOcspResponseDer(
+            nonCritExtsOcsp,
+            _pki.SignerRsaCert,
+            [XmlDigestAlgorithm.Sha256],
+            XadesLimits.Default,
+            caTrust,
+            requireSignature: true,
+            minimumRsaKeySizeBits: 2048,
+            allowedEcCurves: [XmlEcCurve.NistP256, XmlEcCurve.NistP384],
+            _pki.BaseTimeUtc,
+            out bool nonCritOcspSigOk).ShouldBeTrue();
+        nonCritOcspSigOk.ShouldBeTrue();
+
+        // 3. Anti-oracle: forged OCSP older than 24h AND containing critical single/response extensions fails FIRST with CXML_XADES_OCSP_SIGNATURE_INVALID.
+        using RSA rogueKey = RSA.Create(2048);
+        using X509Certificate2 rogueCert = CreateSelfSignedOcspCert("CN=rogue-ocsp-1571.example.invalid", rogueKey, _pki.BaseTimeUtc.AddDays(-5), _pki.BaseTimeUtc.AddDays(30));
+        byte[] forgedStaleCritOcsp = SyntheticPki.CreateSyntheticOcspResponseDer(
+            rogueKey,
+            rogueCert,
+            _pki.SignerRsaCert,
+            _pki.BaseTimeUtc.AddDays(-3),
+            includeCriticalSingleExtension: true,
+            includeCriticalResponseExtension: true);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+            XadesRevocationCodec.ValidateOcspResponseDer(
+                forgedStaleCritOcsp,
+                _pki.SignerRsaCert,
+                [XmlDigestAlgorithm.Sha256],
+                XadesLimits.Default,
+                caTrust,
+                requireSignature: true,
+                minimumRsaKeySizeBits: 2048,
+                allowedEcCurves: [XmlEcCurve.NistP256, XmlEcCurve.NistP384],
+                _pki.BaseTimeUtc,
+                out _)).FailureCode.ShouldBe("CXML_XADES_OCSP_SIGNATURE_INVALID");
+    }
+
+    [Test]
+    public async Task Issue1571_XadesVerifier_And_TimestampCodec_EnforceRsaPssSpkiSeparation()
+    {
+        using RSA key = RSA.Create(2048);
+        using X509Certificate2 pssSpkiCert = SyntheticPki.CreateRsaPssSpkiCert(
+            "CN=xades-pss-spki.example.invalid",
+            key,
+            _pki.BaseTimeUtc.AddDays(-1),
+            _pki.BaseTimeUtc.AddDays(30),
+            includeSha256PssParams: true);
+        pssSpkiCert.PublicKey.Oid.Value.ShouldBe("1.2.840.113549.1.1.10");
+
+        // XadesTimestampCodec.VerifyRawSignature rejects PKCS#1 v1.5 and accepts RSASSA-PSS.
+        byte[] rawData = "xades-raw-sig-1571"u8.ToArray();
+        byte[] pkcs1Sig = key.SignData(rawData, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        byte[] pssSig = key.SignData(rawData, HashAlgorithmName.SHA256, RSASignaturePadding.Pss);
+
+        XadesTimestampCodec.VerifyRawSignature(rawData, pkcs1Sig, XmlSignatureAlgorithm.RsaSha256, pssSpkiCert, 2048).ShouldBeFalse();
+        XadesTimestampCodec.VerifyRawSignature(rawData, pssSig, XmlSignatureAlgorithm.RsaPssSha256, pssSpkiCert, 2048).ShouldBeTrue();
+
+        // XadesVerifier.Verify rejects PKCS#1 v1.5 and accepts RSASSA-PSS with id-RSASSA-PSS SPKI cert.
+        XmlSigningCredentials creds = XmlSigningCredentials.FromRsa(key, pssSpkiCert);
+        var pssTrust = new PinnedCertificateTrustPolicy([pssSpkiCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
+
+        byte[] pkcs1Signed = await XadesSigner.SignAsync(
+            SampleXml,
+            creds,
+            new XadesSigningOptions
+            {
+                Level = XadesLevel.BaselineB,
+                Packaging = XadesPackaging.Enveloped,
+                SignatureAlgorithm = XmlSignatureAlgorithm.RsaSha256,
+                SigningTimeUtc = _pki.BaseTimeUtc,
+            });
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+            XadesVerifier.Verify(pkcs1Signed, pssTrust, new XadesVerificationOptions { EvaluationTimeUtc = _pki.BaseTimeUtc }))
+            .FailureCode.ShouldBe("CXML_TRUST_KEY_TYPE_MISMATCH");
+
+        byte[] pssSigned = await XadesSigner.SignAsync(
+            SampleXml,
+            creds,
+            new XadesSigningOptions
+            {
+                Level = XadesLevel.BaselineB,
+                Packaging = XadesPackaging.Enveloped,
+                SignatureAlgorithm = XmlSignatureAlgorithm.RsaPssSha256,
+                SigningTimeUtc = _pki.BaseTimeUtc,
+            });
+        XmlAlgorithmSecurityTier? auditedTier = null;
+        XadesVerificationResult pssResult = XadesVerifier.Verify(
+            pssSigned,
+            pssTrust,
+            new XadesVerificationOptions
+            {
+                EvaluationTimeUtc = _pki.BaseTimeUtc,
+                AuditCallback = e => auditedTier = e.SecurityTier,
+            });
+        pssResult.IsValid.ShouldBeTrue();
+        pssResult.SignatureAlgorithm.ShouldBe(XmlSignatureAlgorithm.RsaPssSha256);
+        auditedTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
+    }
+
+    [Test]
+    public async Task Issue1571_XadesVerifier_And_Signer_CustomProviderHardening()
+    {
+        const string customUri = "urn:example:test-custom-sig#1571";
+        XmlSigningCredentials creds = XmlSigningCredentials.FromRsa(_pki.SignerRsa, _pki.SignerRsaCert);
+
+        // 1. IsSignatureLengthValid returning false rejects BEFORE Verify is ever called.
+        var lengthRejectingProvider = new TestCustomSignatureProvider(customUri);
+        XmlCryptoProviderSet lengthProviders = XmlCryptoProviderSet.Empty.WithSignatureProvider(lengthRejectingProvider);
+
+        byte[] signed = await XadesSigner.SignAsync(
+            SampleXml,
+            creds,
+            new XadesSigningOptions
+            {
+                Level = XadesLevel.BaselineB,
+                Packaging = XadesPackaging.Enveloped,
+                SignatureAlgorithmUri = customUri,
+                CryptoProviders = lengthProviders,
+                SigningTimeUtc = _pki.BaseTimeUtc,
+            });
+
+        lengthRejectingProvider.ForceInvalidVerifyLength = true;
+        var signerTrust = new PinnedCertificateTrustPolicy([_pki.SignerRsaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
+        XmlSecurityException lenEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+            XadesVerifier.Verify(
+                signed,
+                signerTrust,
+                new XadesVerificationOptions
+                {
+                    AllowedSignatureAlgorithmUris = [customUri],
+                    CryptoProviders = lengthProviders,
+                    EvaluationTimeUtc = _pki.BaseTimeUtc,
+                }));
+        lenEx.FailureCode.ShouldBe("CXML_XADES_SIGNATURE_INVALID");
+        lengthRejectingProvider.VerifyCallCount.ShouldBe(0);
+
+        // 2. CryptographicException on candidate 1 is caught safely and candidate 2 succeeds (or fails closed with CXML_XADES_SIGNATURE_INVALID if none match).
+        var throwingOnFirstProvider = new TestCustomSignatureProvider(customUri) { ThrowCryptoOnCert = _pki.OtherRsaCert };
+        XmlCryptoProviderSet throwProviders = XmlCryptoProviderSet.Empty.WithSignatureProvider(throwingOnFirstProvider);
+        var twoCandidateTrust = new PinnedCertificateTrustPolicy([_pki.OtherRsaCert, _pki.SignerRsaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
+
+        // Remove KeyInfo so both pinned candidates are tried in order: OtherRsaCert (throws CryptographicException) -> SignerRsaCert (succeeds).
+        string signedXmlText = Encoding.UTF8.GetString(signed);
+        int kiStart = signedXmlText.IndexOf("<KeyInfo>", StringComparison.Ordinal);
+        int kiEnd = signedXmlText.IndexOf("</KeyInfo>", StringComparison.Ordinal) + "</KeyInfo>".Length;
+        byte[] signedWithoutKeyInfo = Encoding.UTF8.GetBytes(signedXmlText.Remove(kiStart, kiEnd - kiStart));
+
+        XadesVerificationResult recovered = XadesVerifier.Verify(
+            signedWithoutKeyInfo,
+            twoCandidateTrust,
+            new XadesVerificationOptions
+            {
+                AllowedSignatureAlgorithmUris = [customUri],
+                CryptoProviders = throwProviders,
+                EvaluationTimeUtc = _pki.BaseTimeUtc,
+            });
+        recovered.IsValid.ShouldBeTrue();
+        throwingOnFirstProvider.VerifyCallCount.ShouldBe(2);
+
+        // Only throwing candidate -> fails closed with CXML_XADES_SIGNATURE_INVALID (never leaks CryptographicException).
+        var onlyThrowingTrust = new PinnedCertificateTrustPolicy([_pki.OtherRsaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+            XadesVerifier.Verify(
+                signedWithoutKeyInfo,
+                onlyThrowingTrust,
+                new XadesVerificationOptions
+                {
+                    AllowedSignatureAlgorithmUris = [customUri],
+                    CryptoProviders = throwProviders,
+                    EvaluationTimeUtc = _pki.BaseTimeUtc,
+                })).FailureCode.ShouldBe("CXML_XADES_SIGNATURE_INVALID");
+
+        // 3. SignatureMethod child parameters gated by AllowsSignatureMethodParameters.
+        byte[] ctxBytes = "xades-context-1571"u8.ToArray();
+        string sigMethodTag = $"<SignatureMethod Algorithm=\"{customUri}\"/>";
+        signedXmlText.ShouldContain(sigMethodTag, Shouldly.Case.Sensitive);
+        string sigMethodWithCtx =
+            $"<SignatureMethod Algorithm=\"{customUri}\">" +
+            $"<dsig-more:SignatureContext xmlns:dsig-more=\"http://www.w3.org/2026/08/xmldsig-more#\">{Convert.ToBase64String(ctxBytes)}</dsig-more:SignatureContext>" +
+            "</SignatureMethod>";
+        byte[] xmlWithCtx = Encoding.UTF8.GetBytes(signedXmlText.Replace(sigMethodTag, sigMethodWithCtx, StringComparison.Ordinal));
+
+        var disallowParamsProvider = new TestCustomSignatureProvider(customUri) { AllowParams = false };
+        XmlCryptoProviderSet disallowProviders = XmlCryptoProviderSet.Empty.WithSignatureProvider(disallowParamsProvider);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+            XadesVerifier.Verify(
+                xmlWithCtx,
+                signerTrust,
+                new XadesVerificationOptions
+                {
+                    AllowedSignatureAlgorithmUris = [customUri],
+                    CryptoProviders = disallowProviders,
+                    EvaluationTimeUtc = _pki.BaseTimeUtc,
+                })).FailureCode.ShouldBe("CXML_XADES_UNEXPECTED_SIG_PARAMS");
+
+        var allowParamsProvider = new TestCustomSignatureProvider(customUri) { AllowParams = true };
+        XmlCryptoProviderSet allowProviders = XmlCryptoProviderSet.Empty.WithSignatureProvider(allowParamsProvider);
+        // Verify fails signature check only because SignedInfo changed, AFTER forwarding decoded SignatureContext!
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+            XadesVerifier.Verify(
+                xmlWithCtx,
+                signerTrust,
+                new XadesVerificationOptions
+                {
+                    AllowedSignatureAlgorithmUris = [customUri],
+                    CryptoProviders = allowProviders,
+                    EvaluationTimeUtc = _pki.BaseTimeUtc,
+                })).FailureCode.ShouldBe("CXML_XADES_SIGNATURE_INVALID");
+        allowParamsProvider.LastReceivedParams.ShouldNotBeNull();
+        allowParamsProvider.LastReceivedParams!.ContextBytes.ToArray().ShouldBe(ctxBytes);
+
+        // Unknown child element under SignatureMethod rejected even when AllowsSignatureMethodParameters == true.
+        string sigMethodWithUnknown = $"<SignatureMethod Algorithm=\"{customUri}\"><UnknownParam xmlns=\"urn:evil\"/></SignatureMethod>";
+        byte[] xmlWithUnknown = Encoding.UTF8.GetBytes(signedXmlText.Replace(sigMethodTag, sigMethodWithUnknown, StringComparison.Ordinal));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+            XadesVerifier.Verify(
+                xmlWithUnknown,
+                signerTrust,
+                new XadesVerificationOptions
+                {
+                    AllowedSignatureAlgorithmUris = [customUri],
+                    CryptoProviders = allowProviders,
+                    EvaluationTimeUtc = _pki.BaseTimeUtc,
+                })).FailureCode.ShouldBe("CXML_XADES_UNEXPECTED_SIG_PARAMS");
+
+        // Built-in RSA-SHA256 rejects any child element under ds:SignatureMethod.
+        byte[] builtInSigned = await XadesSigner.SignAsync(
+            SampleXml,
+            creds,
+            new XadesSigningOptions
+            {
+                Level = XadesLevel.BaselineB,
+                Packaging = XadesPackaging.Enveloped,
+                SignatureAlgorithm = XmlSignatureAlgorithm.RsaSha256,
+                SigningTimeUtc = _pki.BaseTimeUtc,
+            });
+        string builtInXml = Encoding.UTF8.GetString(builtInSigned);
+        string builtInSigTag = $"<SignatureMethod Algorithm=\"{XmlSecurityAlgorithmUris.RsaSha256}\"/>";
+        builtInXml.ShouldContain(builtInSigTag, Shouldly.Case.Sensitive);
+        byte[] builtInWithParam = Encoding.UTF8.GetBytes(builtInXml.Replace(
+            builtInSigTag,
+            $"<SignatureMethod Algorithm=\"{XmlSecurityAlgorithmUris.RsaSha256}\"><HMACOutputLength>128</HMACOutputLength></SignatureMethod>",
+            StringComparison.Ordinal));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+            XadesVerifier.Verify(builtInWithParam, signerTrust, new XadesVerificationOptions { EvaluationTimeUtc = _pki.BaseTimeUtc }))
+            .FailureCode.ShouldBe("CXML_XADES_UNEXPECTED_SIG_PARAMS");
+
+        // 4. XadesSigner wraps CryptographicException from custom provider and rejects invalid returned signature length.
+        var signThrowingProvider = new TestCustomSignatureProvider(customUri) { ThrowCryptoOnSign = true };
+        XmlCryptoProviderSet signThrowProviders = XmlCryptoProviderSet.Empty.WithSignatureProvider(signThrowingProvider);
+        XmlSecurityException signThrowEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
+            await XadesSigner.SignAsync(
+                SampleXml,
+                creds,
+                new XadesSigningOptions
+                {
+                    Level = XadesLevel.BaselineB,
+                    Packaging = XadesPackaging.Enveloped,
+                    SignatureAlgorithmUri = customUri,
+                    CryptoProviders = signThrowProviders,
+                    SigningTimeUtc = _pki.BaseTimeUtc,
+                }));
+        signThrowEx.FailureCode.ShouldBe("CXML_XADES_SIGN_FAILED");
+
+        var badSignLenProvider = new TestCustomSignatureProvider(customUri) { ReturnShortSignature = true };
+        XmlCryptoProviderSet badSignLenProviders = XmlCryptoProviderSet.Empty.WithSignatureProvider(badSignLenProvider);
+        XmlSecurityException badLenEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
+            await XadesSigner.SignAsync(
+                SampleXml,
+                creds,
+                new XadesSigningOptions
+                {
+                    Level = XadesLevel.BaselineB,
+                    Packaging = XadesPackaging.Enveloped,
+                    SignatureAlgorithmUri = customUri,
+                    CryptoProviders = badSignLenProviders,
+                    SigningTimeUtc = _pki.BaseTimeUtc,
+                }));
+        badLenEx.FailureCode.ShouldBe("CXML_XADES_SIGN_FAILED");
+    }
+
+    private sealed class TestCustomSignatureProvider(string algorithmUri) : IXmlSignatureAlgorithmProvider
+    {
+        private readonly XmlAlgorithmUri[] _supported = [new(algorithmUri, XmlAlgorithmSecurityTier.ClassicalStrong, XmlCryptoLifecycleStage.Active)];
+
+        public bool ForceInvalidVerifyLength { get; set; }
+        public X509Certificate2? ThrowCryptoOnCert { get; init; }
+        public bool AllowParams { get; init; }
+        public bool ThrowCryptoOnSign { get; init; }
+        public bool ReturnShortSignature { get; init; }
+        public int VerifyCallCount { get; private set; }
+        public XmlSignatureMethodParameters? LastReceivedParams { get; private set; }
+
+        public IReadOnlyList<XmlAlgorithmUri> SupportedAlgorithms => _supported;
+        public bool Supports(string uri) => string.Equals(uri, algorithmUri, StringComparison.Ordinal);
+        public bool IsSupportedOnCurrentPlatform(string uri) => Supports(uri);
+        public bool AllowsSignatureMethodParameters(string uri) => Supports(uri) && AllowParams;
+
+        public bool IsSignatureLengthValid(string uri, int signatureByteLength, XmlKeyConstraintPolicy keyConstraints) =>
+            Supports(uri) && !ForceInvalidVerifyLength && signatureByteLength == 256;
+
+        public void ValidateSigningKey(string uri, XmlSigningCredentials credentials, XmlKeyConstraintPolicy keyConstraints)
+        {
+            _ = uri;
+            _ = credentials;
+            _ = keyConstraints;
+        }
+
+        public XmlTrustDecision ValidateVerificationKey(string uri, X509Certificate2 certificate, XmlKeyConstraintPolicy keyConstraints)
+        {
+            _ = uri;
+            _ = keyConstraints;
+            return XmlTrustDecision.Trusted(new XmlVerifiedSigner(
+                certificate.Subject,
+                certificate.GetCertHashString(HashAlgorithmName.SHA256),
+                new DateTimeOffset(certificate.NotBefore.ToUniversalTime(), TimeSpan.Zero),
+                new DateTimeOffset(certificate.NotAfter.ToUniversalTime(), TimeSpan.Zero)));
+        }
+
+        public byte[] Sign(ReadOnlySpan<byte> canonicalSignedInfo, string uri, XmlSigningCredentials credentials, XmlSignatureMethodParameters? parameters = null)
+        {
+            _ = uri;
+            _ = parameters;
+            if (ThrowCryptoOnSign)
+                throw new CryptographicException("Simulated custom sign failure.");
+            if (ReturnShortSignature)
+                return [0x01, 0x02, 0x03];
+            return credentials.RsaPrivateKey!.SignData(canonicalSignedInfo, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        }
+
+        public bool Verify(ReadOnlySpan<byte> canonicalSignedInfo, ReadOnlySpan<byte> signatureBytes, string uri, X509Certificate2 signerCertificate, XmlSignatureMethodParameters? parameters = null)
+        {
+            _ = uri;
+            VerifyCallCount++;
+            LastReceivedParams = parameters;
+            if (ThrowCryptoOnCert is not null && signerCertificate.RawDataMemory.Span.SequenceEqual(ThrowCryptoOnCert.RawDataMemory.Span))
+                throw new CryptographicException("Simulated candidate crypto failure.");
+            using RSA? rsa = signerCertificate.GetRSAPublicKey();
+            return rsa is not null && rsa.VerifyData(canonicalSignedInfo, signatureBytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        }
+    }
+
     private enum OcspStatus
     {
         Successful = 0,

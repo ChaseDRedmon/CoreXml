@@ -451,8 +451,26 @@ public static class XadesSigner
                 if (!customSigProv.IsSupportedOnCurrentPlatform(options.SignatureAlgorithmUri))
                     throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedProvider, "CXML_SEC_UNSUPPORTED_PROVIDER_SIGNATURE", "The registered signature algorithm provider is not supported on the current platform.");
                 var keyPolicy = new XmlKeyConstraintPolicy(options.MinimumRsaKeySizeBits, options.AllowedEcCurves);
-                customSigProv.ValidateSigningKey(options.SignatureAlgorithmUri, credentials, keyPolicy);
-                sigBytes = customSigProv.Sign(canonicalSignedInfo, options.SignatureAlgorithmUri, credentials);
+                try
+                {
+                    customSigProv.ValidateSigningKey(options.SignatureAlgorithmUri, credentials, keyPolicy);
+                    sigBytes = customSigProv.Sign(canonicalSignedInfo, options.SignatureAlgorithmUri, credentials);
+                }
+                catch (XmlSecurityException)
+                {
+                    throw;
+                }
+                catch (CryptographicException ex)
+                {
+                    throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XADES_SIGN_FAILED", "Signature provider failed during signing.", ex);
+                }
+
+                if (sigBytes is null || !customSigProv.IsSignatureLengthValid(options.SignatureAlgorithmUri, sigBytes.Length, keyPolicy))
+                {
+                    if (sigBytes is not null)
+                        CryptographicOperations.ZeroMemory(sigBytes);
+                    throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XADES_SIGN_FAILED", "Signature provider returned an invalid signature length.");
+                }
             }
             else
             {
