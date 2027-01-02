@@ -295,15 +295,39 @@ public static class XmlEnvelopedSignature
             // Stage 1: Single-pass bounded UTF-8 preflight + structural signature inspection (zero DOM, zero StringBuilder Base64).
             EnvelopedVerifyPlan plan = RunVerifyPreflight(utf8, targetSelector, profile, limits, effectiveOptions, cancellationToken);
 
-            // Stage 2: Resolve and evaluate caller-trusted candidate certificates (ds:KeyInfo is strictly an untrusted hint).
-            IReadOnlyList<X509Certificate2> candidates = trustPolicy.ResolveCandidateCertificates(plan.UntrustedSignerHint);
-            if (candidates is null || candidates.Count == 0)
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.UntrustedSigner, "CXML_SEC_NO_TRUSTED_CANDIDATE");
+            // Stage 2: Resolve untrusted STR / KeyInfo hints and evaluate caller-trusted candidate certificates.
+            StrResolutionResult strResolution = ResolveStrAndIntermediates(
+                utf8,
+                utf8Memory: effectiveOptions.SecurityTokenReferenceResolver is not null && plan.UntrustedSignerHint.SecurityTokenReference is not null
+                    ? utf8.ToArray()
+                    : ReadOnlyMemory<byte>.Empty,
+                plan.UntrustedSignerHint,
+                limits,
+                effectiveOptions);
 
             InlineBuffer16<(X509Certificate2 Cert, XmlTrustDecision Decision)> candInline = default;
             var trustedCandidates = new StackList<(X509Certificate2 Cert, XmlTrustDecision Decision)>(candInline, clearOnReturn: true);
             try
             {
+                IReadOnlyList<X509Certificate2> candidates = CollectAndFilterCandidates(
+                    trustPolicy.ResolveCandidateCertificates(strResolution.EffectiveHint),
+                    in strResolution);
+                if (strResolution.AdditionalCandidateHints is { Count: > 0 } extraHints)
+                {
+                    List<X509Certificate2> combined = [.. candidates];
+                    for (int h = 0; h < extraHints.Count; h++)
+                    {
+                        IReadOnlyList<X509Certificate2> more = CollectAndFilterCandidates(
+                            trustPolicy.ResolveCandidateCertificates(extraHints[h]),
+                            in strResolution);
+                        AppendDistinctCertificates(combined, more);
+                    }
+                    candidates = combined;
+                }
+
+                if (candidates.Count == 0)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.UntrustedSigner, "CXML_SEC_NO_TRUSTED_CANDIDATE");
+
                 string lastTrustCode = "CXML_SEC_UNTRUSTED_SIGNER";
                 for (int i = 0; i < candidates.Count; i++)
                 {
@@ -311,7 +335,10 @@ public static class XmlEnvelopedSignature
                     if (candidate is null)
                         continue;
 
-                    var evalCtx = new XmlSignerEvaluationContext(candidate, plan.SigAlgUri, plan.BuiltInSigAlg, profile.KeyConstraints, profile.CryptoProviders);
+                    var evalCtx = new XmlSignerEvaluationContext(candidate, plan.SigAlgUri, plan.BuiltInSigAlg, profile.KeyConstraints, profile.CryptoProviders)
+                    {
+                        UntrustedIntermediateCertificatesDer = strResolution.UntrustedIntermediatesDer,
+                    };
                     XmlTrustDecision decision = trustPolicy.EvaluateSigner(evalCtx);
                     if (decision.IsTrusted && decision.Signer is not null)
                         trustedCandidates.Add((candidate, decision));
@@ -583,11 +610,39 @@ public static class XmlEnvelopedSignature
                 effectiveOptions,
                 cancellationToken);
 
-            // Stage 2: Asynchronously resolve and evaluate caller-trusted candidate certificates (ds:KeyInfo is strictly an untrusted hint).
-            IReadOnlyList<X509Certificate2> candidates = await trustPolicy
-                .ResolveCandidateCertificatesAsync(plan.UntrustedSignerHint, cancellationToken)
-                .ConfigureAwait(false);
-            if (candidates is null || candidates.Count == 0)
+            // Stage 2: Asynchronously resolve untrusted STR / KeyInfo hints and evaluate caller-trusted candidate certificates.
+            ReadOnlyMemory<byte> utf8MemoryForResolver = ReadOnlyMemory<byte>.Empty;
+            if (effectiveOptions.SecurityTokenReferenceResolver is not null && plan.UntrustedSignerHint.SecurityTokenReference is not null)
+            {
+                utf8MemoryForResolver = (transcodedUtf8 is not null || stagedUtf8 is not null)
+                    ? GetUtf8Span(xml, stagedUtf8, transcodedUtf8).ToArray()
+                    : xml;
+            }
+            StrResolutionResult strResolution = ResolveStrAndIntermediates(
+                GetUtf8Span(xml, stagedUtf8, transcodedUtf8),
+                utf8MemoryForResolver,
+                plan.UntrustedSignerHint,
+                limits,
+                effectiveOptions);
+
+            IReadOnlyList<X509Certificate2> candidates = CollectAndFilterCandidates(
+                await trustPolicy.ResolveCandidateCertificatesAsync(strResolution.EffectiveHint, cancellationToken).ConfigureAwait(false),
+                in strResolution);
+            if (strResolution.AdditionalCandidateHints is { Count: > 0 } extraHints)
+            {
+                List<X509Certificate2> combined = [.. candidates];
+                for (int h = 0; h < extraHints.Count; h++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    IReadOnlyList<X509Certificate2> more = CollectAndFilterCandidates(
+                        await trustPolicy.ResolveCandidateCertificatesAsync(extraHints[h], cancellationToken).ConfigureAwait(false),
+                        in strResolution);
+                    AppendDistinctCertificates(combined, more);
+                }
+                candidates = combined;
+            }
+
+            if (candidates.Count == 0)
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.UntrustedSigner, "CXML_SEC_NO_TRUSTED_CANDIDATE");
 
             var trustedCandidates = new (X509Certificate2 Cert, XmlTrustDecision Decision)[candidates.Count];
@@ -602,7 +657,10 @@ public static class XmlEnvelopedSignature
                     if (candidate is null)
                         continue;
 
-                    var evalCtx = new XmlSignerEvaluationContext(candidate, plan.SigAlgUri, plan.BuiltInSigAlg, profile.KeyConstraints, profile.CryptoProviders);
+                    var evalCtx = new XmlSignerEvaluationContext(candidate, plan.SigAlgUri, plan.BuiltInSigAlg, profile.KeyConstraints, profile.CryptoProviders)
+                    {
+                        UntrustedIntermediateCertificatesDer = strResolution.UntrustedIntermediatesDer,
+                    };
                     XmlTrustDecision decision = await trustPolicy
                         .EvaluateSignerAsync(evalCtx, cancellationToken)
                         .ConfigureAwait(false);
@@ -700,6 +758,7 @@ public static class XmlEnvelopedSignature
         {
             Mode = PreflightMode.EnvelopedVerify,
             CustomSignatureProvider = effectiveOptions.CustomSignatureProvider,
+            AllowExternalStrReference = effectiveOptions.SecurityTokenReferenceResolver is not null,
         };
         XmlSecurityPreflightResult preflight = XmlSecurityPreflight.AnalyzeCore(
             utf8,
@@ -931,7 +990,255 @@ public static class XmlEnvelopedSignature
         {
             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_INCLUSIVE_PREFIXES_FOR_INCLUSIVE_C14N");
         }
+
+        if (options.AdditionalKeyInfoCertificates is { Count: > 0 } additionalCerts)
+        {
+            for (int i = 0; i < additionalCerts.Count; i++)
+            {
+                if (additionalCerts[i] is null)
+                    throw new ArgumentException("AdditionalKeyInfoCertificates cannot contain null entries.", nameof(options));
+            }
+        }
     }
+
+    private static List<ReadOnlyMemory<byte>>? CollectKeyInfoCertificatesDer(
+        X509Certificate2? leafCertificate,
+        IReadOnlyList<X509Certificate2>? additionalCertificates,
+        XmlSecurityLimits limits)
+    {
+        if (leafCertificate is null)
+            return null;
+
+        int maxCerts = limits.MaxKeyInfoCertificates;
+        List<ReadOnlyMemory<byte>> emitted = [with(1 + (additionalCertificates?.Count ?? 0)), leafCertificate.RawDataMemory];
+
+        if (additionalCertificates is { Count: > 0 })
+        {
+            for (int i = 0; i < additionalCertificates.Count; i++)
+            {
+                X509Certificate2 extra = additionalCertificates[i]
+                    ?? throw new ArgumentException("AdditionalKeyInfoCertificates cannot contain null entries.", nameof(additionalCertificates));
+                ReadOnlyMemory<byte> extraDer = extra.RawDataMemory;
+                if (ContainsExactDer(emitted, extraDer.Span))
+                    continue;
+                if (emitted.Count >= maxCerts)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_CERTIFICATES");
+                emitted.Add(extraDer);
+            }
+        }
+
+        return emitted;
+    }
+
+    private static bool ContainsExactDer(List<ReadOnlyMemory<byte>> list, ReadOnlySpan<byte> candidate)
+    {
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i].Span.SequenceEqual(candidate))
+                return true;
+        }
+        return false;
+    }
+
+    private static StrResolutionResult ResolveStrAndIntermediates(
+        ReadOnlySpan<byte> utf8,
+        ReadOnlyMemory<byte> utf8Memory,
+        XmlSignerHint rawHint,
+        XmlSecurityLimits limits,
+        XmlVerificationOptions effectiveOptions)
+    {
+        ReadOnlyMemory<byte>[] intermediates = ExtractUntrustedIntermediates(rawHint);
+        if (rawHint.SecurityTokenReference is not { } str || !rawHint.RawCertificateDer.IsEmpty)
+        {
+            return new StrResolutionResult(rawHint, intermediates, [], ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty);
+        }
+
+        // 1. Custom opt-in STR resolver (still strictly untrusted candidates).
+        if (effectiveOptions.SecurityTokenReferenceResolver is { } resolver)
+        {
+            IReadOnlyList<ReadOnlyMemory<byte>> resolved = resolver.ResolveCertificates(str, utf8Memory, limits);
+            if (resolved is { Count: > 0 })
+            {
+                if (resolved.Count > limits.MaxKeyInfoCertificates)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_CERTIFICATES");
+
+                var valid = new List<ReadOnlyMemory<byte>>(resolved.Count);
+                for (int i = 0; i < resolved.Count; i++)
+                {
+                    if (!resolved[i].IsEmpty)
+                        valid.Add(resolved[i]);
+                }
+
+                if (valid.Count > 0)
+                {
+                    IReadOnlyList<ReadOnlyMemory<byte>> effectiveIntermediates =
+                        intermediates.Length > 0
+                            ? intermediates
+                            : (valid.Count > 1 ? SliceFrom(valid, 1) : []);
+                    var primaryHint = new XmlSignerHint(valid[0], rawHint.KeyName, valid, str);
+                    List<XmlSignerHint>? extraHints = null;
+                    if (valid.Count > 1)
+                    {
+                        extraHints = [with(valid.Count - 1)];
+                        for (int i = 1; i < valid.Count; i++)
+                            extraHints.Add(new XmlSignerHint(valid[i], rawHint.KeyName, null, str));
+                    }
+                    return new StrResolutionResult(
+                        primaryHint,
+                        effectiveIntermediates,
+                        extraHints ?? [],
+                        ReadOnlyMemory<byte>.Empty,
+                        ReadOnlyMemory<byte>.Empty);
+                }
+            }
+        }
+
+        // 2. <wsse:Reference URI="..."/> (same-document #id -> wsse:BinarySecurityToken)
+        if (!string.IsNullOrEmpty(str.ReferenceUri))
+        {
+            if (!WsseSecurityTokenReferenceHelper.IsSameDocumentFragmentUri(str.ReferenceUri, out _))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_EXTERNAL_KEY_REF");
+            if (!effectiveOptions.ResolveSameDocumentWsseBinarySecurityTokens)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_STR_RESOLUTION_DISABLED");
+            if (!string.IsNullOrEmpty(str.ReferenceValueType) &&
+                !WsseSecurityTokenReferenceHelper.IsX509v3ValueType(str.ReferenceValueType))
+            {
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_STR_INVALID_VALUE_TYPE");
+            }
+
+            byte[]? bstDer = WsseSecurityTokenReferenceHelper.ResolveSameDocumentBinarySecurityTokenDer(utf8, str.ReferenceUri, limits);
+            if (bstDer is null || bstDer.Length == 0)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.TargetNotFound, "CXML_SEC_STR_TOKEN_NOT_FOUND");
+
+            var bstHint = new XmlSignerHint(bstDer, rawHint.KeyName, [bstDer], str);
+            return new StrResolutionResult(bstHint, intermediates, [], ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty);
+        }
+
+        // 3. <wsse:Embedded> token certificate
+        if (str.HasEmbeddedToken && !str.EmbeddedCertificateDer.IsEmpty)
+        {
+            var embeddedHint = new XmlSignerHint(str.EmbeddedCertificateDer, rawHint.KeyName, [str.EmbeddedCertificateDer], str);
+            return new StrResolutionResult(embeddedHint, intermediates, [], ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty);
+        }
+
+        // 4. Nested <ds:X509Data> directly inside <wsse:SecurityTokenReference>
+        if (str.NestedX509CertificatesDer.Count > 0)
+        {
+            IReadOnlyList<ReadOnlyMemory<byte>> nestedChain = str.NestedX509CertificatesDer;
+            IReadOnlyList<ReadOnlyMemory<byte>> nestedIntermediates =
+                intermediates.Length > 0 ? intermediates : (nestedChain.Count > 1 ? SliceFrom(nestedChain, 1) : []);
+            var nestedHint = new XmlSignerHint(nestedChain[0], rawHint.KeyName, nestedChain, str);
+            return new StrResolutionResult(nestedHint, nestedIntermediates, [], ReadOnlyMemory<byte>.Empty, ReadOnlyMemory<byte>.Empty);
+        }
+
+        // 5. <wsse:KeyIdentifier> (SKI constant-time match, or opt-in ThumbprintSHA1 key-lookup hint ONLY)
+        if (!string.IsNullOrEmpty(str.KeyIdentifierValueType) || !str.KeyIdentifierBytes.IsEmpty)
+        {
+            if (WsseSecurityTokenReferenceHelper.IsSkiValueType(str.KeyIdentifierValueType))
+            {
+                if (str.KeyIdentifierBytes.IsEmpty)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_INVALID_KEY_IDENTIFIER");
+                var skiHint = new XmlSignerHint(ReadOnlyMemory<byte>.Empty, rawHint.KeyName);
+                return new StrResolutionResult(skiHint, intermediates, [], str.KeyIdentifierBytes, ReadOnlyMemory<byte>.Empty);
+            }
+
+            if (WsseSecurityTokenReferenceHelper.IsThumbprintSha1ValueType(str.KeyIdentifierValueType))
+            {
+                if (!effectiveOptions.AllowWsseThumbprintSha1KeyHint)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_STR_THUMBPRINT_SHA1_DISABLED");
+                if (str.KeyIdentifierBytes.Length != 20)
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_INVALID_KEY_IDENTIFIER");
+                var thumbHint = new XmlSignerHint(ReadOnlyMemory<byte>.Empty, rawHint.KeyName);
+                return new StrResolutionResult(thumbHint, intermediates, [], ReadOnlyMemory<byte>.Empty, str.KeyIdentifierBytes);
+            }
+
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_STR_RESOLUTION_DISABLED");
+        }
+
+        // Empty <wsse:SecurityTokenReference/> without any other key hint must fail closed.
+        throw XmlSecurityException.Create(XmlSecurityFailureKind.UntrustedSigner, "CXML_SEC_NO_TRUSTED_CANDIDATE");
+    }
+
+    private static ReadOnlyMemory<byte>[] ExtractUntrustedIntermediates(XmlSignerHint rawHint)
+    {
+        if (rawHint.CertificateChainDer.Count > 1)
+            return SliceFrom(rawHint.CertificateChainDer, 1);
+        if (rawHint.SecurityTokenReference?.NestedX509CertificatesDer is { Count: > 1 } nested)
+            return SliceFrom(nested, 1);
+        return [];
+    }
+
+    private static ReadOnlyMemory<byte>[] SliceFrom(IReadOnlyList<ReadOnlyMemory<byte>> source, int startIndex)
+    {
+        int count = source.Count - startIndex;
+        if (count <= 0)
+            return [];
+        var result = new ReadOnlyMemory<byte>[count];
+        for (int i = 0; i < count; i++)
+            result[i] = source[startIndex + i];
+        return result;
+    }
+
+    private static IReadOnlyList<X509Certificate2> CollectAndFilterCandidates(
+        IReadOnlyList<X509Certificate2>? candidates,
+        in StrResolutionResult strResolution)
+    {
+        if (candidates is null || candidates.Count == 0)
+            return [];
+
+        bool filterSki = !strResolution.RequiredSkiMatch.IsEmpty;
+        bool filterThumb = !strResolution.RequiredThumbprintSha1Match.IsEmpty;
+        if (!filterSki && !filterThumb)
+            return candidates;
+
+        var matched = new List<X509Certificate2>(candidates.Count);
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            X509Certificate2 candidate = candidates[i];
+            if (candidate is null)
+                continue;
+            if (filterSki && !XmlKeyInfoMatcher.MatchesSubjectKeyIdentifier(candidate, strResolution.RequiredSkiMatch.Span))
+                continue;
+            if (filterThumb && !XmlKeyInfoMatcher.MatchesSha1Thumbprint(candidate, strResolution.RequiredThumbprintSha1Match.Span))
+                continue;
+            matched.Add(candidate);
+        }
+        return matched;
+    }
+
+    private static void AppendDistinctCertificates(List<X509Certificate2> target, IReadOnlyList<X509Certificate2> additions)
+    {
+        for (int i = 0; i < additions.Count; i++)
+        {
+            X509Certificate2 candidate = additions[i];
+            if (candidate is null)
+                continue;
+
+            bool exists = false;
+            ReadOnlySpan<byte> candDer = candidate.RawDataMemory.Span;
+            for (int j = 0; j < target.Count; j++)
+            {
+                if (target[j] is not null &&
+                    (ReferenceEquals(target[j], candidate) ||
+                     CryptographicOperations.FixedTimeEquals(target[j].RawDataMemory.Span, candDer)))
+                {
+                    exists = true;
+                    break;
+                }
+            }
+
+            if (!exists)
+                target.Add(candidate);
+        }
+    }
+
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct StrResolutionResult(
+        XmlSignerHint EffectiveHint,
+        IReadOnlyList<ReadOnlyMemory<byte>> UntrustedIntermediatesDer,
+        IReadOnlyList<XmlSignerHint> AdditionalCandidateHints,
+        ReadOnlyMemory<byte> RequiredSkiMatch,
+        ReadOnlyMemory<byte> RequiredThumbprintSha1Match);
 
     private static void ValidateVerificationProfile(XmlTargetSelector targetSelector, XmlSignatureProfile profile)
     {
@@ -1110,6 +1417,9 @@ public static class XmlEnvelopedSignature
             : null;
 
         bool emitCert = options.IncludeKeyInfoCertificate && credentials.Certificate is not null;
+        List<ReadOnlyMemory<byte>>? keyInfoCertsDer = emitCert
+            ? CollectKeyInfoCertificatesDer(credentials.Certificate, options.AdditionalKeyInfoCertificates, options.Limits)
+            : null;
         bool emitKeyName = !string.IsNullOrWhiteSpace(options.KeyName);
         if (emitKeyName && !XmlName.IsValidXmlChars(options.KeyName))
         {
@@ -1117,7 +1427,7 @@ public static class XmlEnvelopedSignature
         }
 
         using var sink = new XmlPooledBufferWriter(2048, zeroBuffersOnDispose: true);
-        using (var writer = new Utf8XmlWriter(sink, maxDepth: 16, maxNameLength: 256, maxAttributes: 16, maxDocumentBytes: 1024 * 1024, namespaceMode: true))
+        using (var writer = new Utf8XmlWriter(sink, maxDepth: 16, maxNameLength: 256, maxAttributes: 16, maxDocumentBytes: Math.Max(1024 * 1024, options.Limits.MaxInputBytes), namespaceMode: true))
         {
             writer.StartElement("Signature");
             writer.Attribute("xmlns", XmlSecurityAlgorithmUris.XmlDsigNamespace);
@@ -1130,15 +1440,18 @@ public static class XmlEnvelopedSignature
             writer.Base64Value(signatureBytes);
             writer.EndElement();
 
-            if (emitCert || emitKeyName)
+            if (keyInfoCertsDer is { Count: > 0 } || emitKeyName)
             {
                 writer.StartElement("KeyInfo");
-                if (emitCert)
+                if (keyInfoCertsDer is { Count: > 0 })
                 {
                     writer.StartElement("X509Data");
-                    writer.StartElement("X509Certificate");
-                    writer.Base64Value(credentials.Certificate!.RawDataMemory.Span);
-                    writer.EndElement();
+                    for (int i = 0; i < keyInfoCertsDer.Count; i++)
+                    {
+                        writer.StartElement("X509Certificate");
+                        writer.Base64Value(keyInfoCertsDer[i].Span);
+                        writer.EndElement();
+                    }
                     writer.EndElement();
                 }
                 if (emitKeyName)

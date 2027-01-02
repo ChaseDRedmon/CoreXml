@@ -17,6 +17,7 @@ public sealed record XmlSecurityLimits
     private readonly int _maxReferences = 8;
     private readonly int _maxTransformsPerReference = 4;
     private readonly int _maxCertificatesInKeyInfo = 4;
+    private readonly int _maxKeyInfoCertificates = 16;
     private readonly int _maxDecodedBase64Bytes = 256 * 1024;
     private readonly int _maxEncryptedNodes = 8;
     private readonly int _maxExpandedCanonicalBytes = 2 * 1024 * 1024;
@@ -84,6 +85,13 @@ public sealed record XmlSecurityLimits
     {
         get => _maxCertificatesInKeyInfo;
         init => _maxCertificatesInKeyInfo = RequirePositive(value, nameof(MaxCertificatesInKeyInfo));
+    }
+
+    /// <summary>Gets the maximum permitted <c>ds:X509Certificate</c> chain certificates emitted or extracted in <c>ds:KeyInfo</c> (default 16).</summary>
+    public int MaxKeyInfoCertificates
+    {
+        get => _maxKeyInfoCertificates;
+        init => _maxKeyInfoCertificates = RequirePositive(value, nameof(MaxKeyInfoCertificates));
     }
 
     /// <summary>Gets the maximum permitted aggregate decoded Base64 bytes in signature/certificate/cipher elements (default 256 KiB).</summary>

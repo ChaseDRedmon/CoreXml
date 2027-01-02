@@ -1057,6 +1057,7 @@ public sealed class XmlSignerEvaluationContext
     public XmlCryptoProviderSet Providers { get; }
 
     private readonly X509KeyUsageFlags _requiredKeyUsage = X509KeyUsageFlags.DigitalSignature;
+    private readonly IReadOnlyList<ReadOnlyMemory<byte>> _untrustedIntermediateCertificatesDer = [];
 
     /// <summary>Gets the X.509 KeyUsage bit required for this signature verification (defaults to <see cref="X509KeyUsageFlags.DigitalSignature"/>; CRL verification uses <see cref="X509KeyUsageFlags.CrlSign"/>).</summary>
     public X509KeyUsageFlags RequiredKeyUsage
@@ -1067,6 +1068,28 @@ public sealed class XmlSignerEvaluationContext
             if (value == X509KeyUsageFlags.None)
                 throw new ArgumentOutOfRangeException(nameof(value), "RequiredKeyUsage cannot be X509KeyUsageFlags.None.");
             _requiredKeyUsage = value;
+        }
+    }
+
+    /// <summary>
+    /// Gets or initializes optional untrusted intermediate X.509 certificate DER bytes extracted from message <c>ds:KeyInfo</c>
+    /// for chain building only (never treated as trust anchors).
+    /// </summary>
+    public IReadOnlyList<ReadOnlyMemory<byte>> UntrustedIntermediateCertificatesDer
+    {
+        get => _untrustedIntermediateCertificatesDer;
+        init
+        {
+            if (value is null || value.Count == 0)
+            {
+                _untrustedIntermediateCertificatesDer = [];
+                return;
+            }
+
+            var copy = new ReadOnlyMemory<byte>[value.Count];
+            for (int i = 0; i < value.Count; i++)
+                copy[i] = value[i].IsEmpty ? ReadOnlyMemory<byte>.Empty : value[i].ToArray();
+            _untrustedIntermediateCertificatesDer = copy;
         }
     }
 

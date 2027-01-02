@@ -199,6 +199,7 @@ public sealed class XmlSigningOptions
         _canonicalizationAlgorithm = source._canonicalizationAlgorithm;
         _inclusiveNamespacePrefixes = source._inclusiveNamespacePrefixes;
         IncludeKeyInfoCertificate = source.IncludeKeyInfoCertificate;
+        AdditionalKeyInfoCertificates = source.AdditionalKeyInfoCertificates;
         KeyName = source.KeyName;
         SignatureId = source.SignatureId;
         SignatureValueId = source.SignatureValueId;
@@ -313,6 +314,14 @@ public sealed class XmlSigningOptions
     /// <summary>Gets or initializes whether to embed the signer certificate in <c>ds:KeyInfo/ds:X509Data/ds:X509Certificate</c> when supplied (default <see langword="true"/>).</summary>
     public bool IncludeKeyInfoCertificate { get; init; } = true;
 
+    /// <summary>
+    /// Gets or initializes optional additional intermediate X.509 certificates emitted after the leaf signer certificate
+    /// inside <c>ds:KeyInfo/ds:X509Data</c> when <see cref="IncludeKeyInfoCertificate"/> is <see langword="true"/>.
+    /// Duplicate DER entries are skipped and the total emitted count is capped at <see cref="XmlSecurityLimits.MaxKeyInfoCertificates"/>.
+    /// Certificates are borrowed and never disposed by the library.
+    /// </summary>
+    public IReadOnlyList<X509Certificate2>? AdditionalKeyInfoCertificates { get; init; }
+
     /// <summary>Gets or initializes an optional non-empty <c>ds:KeyName</c> hint to embed in <c>ds:KeyInfo</c>.</summary>
     public string? KeyName { get; init; }
 
@@ -409,4 +418,22 @@ public sealed class XmlVerificationOptions
 
     /// <summary>Gets or initializes an optional privacy-safe audit callback invoked for every verification outcome.</summary>
     public Action<XmlSecurityAuditEvent>? AuditCallback { get; init; }
+
+    /// <summary>
+    /// Gets or initializes an optional opt-in resolver for <c>wsse:SecurityTokenReference</c> elements inside <c>ds:KeyInfo</c>.
+    /// Returned certificates are treated strictly as untrusted candidate hints and still require trust policy evaluation and cryptographic verification.
+    /// </summary>
+    public IXmlSecurityTokenReferenceResolver? SecurityTokenReferenceResolver { get; init; }
+
+    /// <summary>
+    /// Gets or initializes whether same-document <c>#id</c> references to <c>wsse:BinarySecurityToken</c>
+    /// (<c>#X509v3</c>, <c>Base64Binary</c>) are resolved as untrusted candidate hints (default <see langword="false"/>).
+    /// </summary>
+    public bool ResolveSameDocumentWsseBinarySecurityTokens { get; init; }
+
+    /// <summary>
+    /// Gets or initializes whether <c>wsse:KeyIdentifier</c> with <c>#ThumbprintSHA1</c> is permitted strictly as a
+    /// constant-time candidate key lookup hint (default <see langword="false"/>). Never weakens signature or digest algorithm policies.
+    /// </summary>
+    public bool AllowWsseThumbprintSha1KeyHint { get; init; }
 }

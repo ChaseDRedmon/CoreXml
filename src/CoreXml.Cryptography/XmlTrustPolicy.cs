@@ -109,17 +109,67 @@ public sealed class XmlSignerHint
     /// <summary>Gets the raw DER bytes declared in <c>ds:X509Certificate</c>, if present.</summary>
     public ReadOnlyMemory<byte> RawCertificateDer { get; }
 
+    /// <summary>Gets the leaf-first X.509 certificate DER chain extracted from <c>ds:KeyInfo/ds:X509Data</c>.</summary>
+    public IReadOnlyList<ReadOnlyMemory<byte>> CertificateChainDer { get; }
+
     /// <summary>Gets the untrusted <c>ds:KeyName</c> string, if present.</summary>
     public string? KeyName { get; }
 
+    /// <summary>Gets the parsed untrusted <c>wsse:SecurityTokenReference</c> inside <c>ds:KeyInfo</c>, if present.</summary>
+    public XmlSecurityTokenReference? SecurityTokenReference { get; }
+
     /// <summary>Gets whether any hint data was supplied.</summary>
-    public bool IsEmpty => RawCertificateDer.IsEmpty && string.IsNullOrEmpty(KeyName);
+    public bool IsEmpty =>
+        RawCertificateDer.IsEmpty &&
+        CertificateChainDer.Count == 0 &&
+        string.IsNullOrEmpty(KeyName) &&
+        SecurityTokenReference is null;
 
     /// <summary>Initializes a new untrusted signer hint with a defensive copy of any certificate DER bytes.</summary>
     public XmlSignerHint(ReadOnlyMemory<byte> rawCertificateDer, string? keyName = null)
     {
         RawCertificateDer = rawCertificateDer.IsEmpty ? ReadOnlyMemory<byte>.Empty : rawCertificateDer.ToArray();
+        CertificateChainDer = RawCertificateDer.IsEmpty ? [] : [RawCertificateDer];
         KeyName = keyName;
+    }
+
+    /// <summary>Initializes a new untrusted signer hint with defensive copies of certificate chain DER bytes and optional <c>wsse:SecurityTokenReference</c> metadata.</summary>
+    public XmlSignerHint(
+        ReadOnlyMemory<byte> rawCertificateDer,
+        string? keyName,
+        IReadOnlyList<ReadOnlyMemory<byte>>? certificateChainDer,
+        XmlSecurityTokenReference? securityTokenReference = null)
+    {
+        ReadOnlyMemory<byte>[] copiedChain;
+        if (certificateChainDer is { Count: > 0 })
+        {
+            copiedChain = new ReadOnlyMemory<byte>[certificateChainDer.Count];
+            for (int i = 0; i < certificateChainDer.Count; i++)
+                copiedChain[i] = certificateChainDer[i].IsEmpty ? ReadOnlyMemory<byte>.Empty : certificateChainDer[i].ToArray();
+        }
+        else
+        {
+            copiedChain = [];
+        }
+
+        if (!rawCertificateDer.IsEmpty)
+        {
+            RawCertificateDer = rawCertificateDer.ToArray();
+            CertificateChainDer = copiedChain.Length > 0 ? copiedChain : [RawCertificateDer];
+        }
+        else if (copiedChain.Length > 0)
+        {
+            RawCertificateDer = copiedChain[0];
+            CertificateChainDer = copiedChain;
+        }
+        else
+        {
+            RawCertificateDer = ReadOnlyMemory<byte>.Empty;
+            CertificateChainDer = [];
+        }
+
+        KeyName = keyName;
+        SecurityTokenReference = securityTokenReference;
     }
 }
 
