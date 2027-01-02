@@ -2,7 +2,6 @@ using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Cryptography;
-using CoreXml.Internal;
 
 namespace CoreXml.CoreWCF.Security;
 
@@ -125,7 +124,7 @@ public static partial class SoapAttachmentProcessor
             if (headerPrefix is { Length: > 0 })
                 CryptographicOperations.ZeroMemory(headerPrefix);
             if (rentedPlaintext is not null)
-                ZeroingArrayPool.Return(rentedPlaintext);
+                XmlZeroingArrayPool.Return(rentedPlaintext);
         }
     }
 
@@ -265,7 +264,7 @@ public static partial class SoapAttachmentProcessor
         finally
         {
             if (rentedCipher is not null)
-                ZeroingArrayPool.Return(rentedCipher);
+                XmlZeroingArrayPool.Return(rentedCipher);
         }
     }
 

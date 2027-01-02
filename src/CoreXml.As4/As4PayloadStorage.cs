@@ -1,4 +1,5 @@
-using CoreXml.Internal;
+using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 
 namespace CoreXml.As4;
 
@@ -144,26 +145,19 @@ public sealed class As4VerifiedAttachment : IDisposable, IAsyncDisposable
 }
 
 /// <summary>
-/// Bounded binary storage that holds small payloads in memory (zeroed on disposal) and spills
-/// payloads exceeding <c>inMemoryThresholdBytes</c> to an ephemeral AES-256-GCM encrypted temp file
-/// deleted (with zero-overwrite) on disposal.
+/// Bounded AS4 stream adapter over <see cref="XmlEncryptedSpillBuffer"/> that maps
+/// <see cref="XmlProcessingFailureKind.MaxSizeExceeded"/> to typed <see cref="As4Exception"/> failures.
 /// </summary>
 internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
 {
-    private readonly int _inMemoryThreshold;
-    private readonly long _maxBytes;
+    private readonly XmlEncryptedSpillBuffer _buffer;
     private readonly As4FailureKind _limitKind;
     private readonly string _limitCode;
-    private readonly string? _stagingDirectory;
-    private XmlPooledBufferWriter? _memory;
-    private XmlEncryptedTempFile? _spill;
     private Stream? _lazyReadStream;
-    private int _memPos;
-    private long _length;
     private bool _disposed;
 
-    public bool IsSpilledToDisk => _spill is not null;
-    public string? SpillFilePath => _spill?.FilePath;
+    public bool IsSpilledToDisk => _buffer.IsSpilledToDisk;
+    public string? SpillFilePath => _buffer.SpillFilePath;
 
     public As4SpillBuffer(
         int inMemoryThresholdBytes,
@@ -172,15 +166,14 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
         string limitCode = "AS4_LIMIT_ATTACHMENT_BYTES",
         string? stagingDirectory = null)
     {
-        _inMemoryThreshold = inMemoryThresholdBytes;
-        _maxBytes = maxBytes;
         _limitKind = limitKind;
         _limitCode = limitCode;
-        _stagingDirectory = stagingDirectory;
-        if (_inMemoryThreshold == 0)
-            SpillToDisk([]);
-        else
-            _memory = new XmlPooledBufferWriter(Math.Min(_inMemoryThreshold, 4096), zeroBuffersOnDispose: true, maxBytes: _inMemoryThreshold);
+        _buffer = new XmlEncryptedSpillBuffer(
+            inMemoryThresholdBytes: inMemoryThresholdBytes,
+            maxBytes: maxBytes,
+            stagingDirectory: stagingDirectory,
+            filePrefix: "stx-as4",
+            zeroBuffersOnDispose: true);
     }
 
     public static As4SpillBuffer FromBytes(ReadOnlySpan<byte> data, int inMemoryThresholdBytes, long maxBytes, string? stagingDirectory = null)
@@ -198,31 +191,23 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
         }
     }
 
-    public override long Length => _length;
-    public override bool CanRead => true;
-    public override bool CanSeek => true;
-    public override bool CanWrite => true;
+    public override long Length => _buffer.Length;
+    public override bool CanRead => !_disposed;
+    public override bool CanSeek => !_disposed;
+    public override bool CanWrite => !_disposed;
+
     public override long Position
     {
         get
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            return _spill is not null ? (_lazyReadStream?.Position ?? _spill.Length) : _memPos;
+            return _lazyReadStream?.Position ?? _buffer.Length;
         }
         set
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_spill is not null)
-            {
-                _lazyReadStream ??= _spill.OpenReadStream();
-                _lazyReadStream.Position = value;
-            }
-            else
-            {
-                if (value < 0 || value > _memory!.WrittenCount)
-                    throw new ArgumentOutOfRangeException(nameof(value));
-                _memPos = (int)value;
-            }
+            _lazyReadStream ??= _buffer.OpenReadStream();
+            _lazyReadStream.Position = value;
         }
     }
 
@@ -238,27 +223,14 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
         if (buffer.IsEmpty)
             return;
 
-        if (buffer.Length > _maxBytes - _length)
-            throw As4Exception.Create(_limitKind, _limitCode);
-
-        if (_spill is not null)
+        try
         {
-            _spill.Write(buffer);
-            _length += buffer.Length;
-            return;
+            _buffer.Write(buffer);
         }
-
-        if (buffer.Length > _inMemoryThreshold - _length)
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
         {
-            SpillToDisk(buffer);
-            _length += buffer.Length;
-            return;
+            throw As4Exception.Create(_limitKind, _limitCode, ex);
         }
-
-        buffer.CopyTo(_memory!.GetSpan(buffer.Length));
-        _memory.Advance(buffer.Length);
-        _length += buffer.Length;
-        _memPos = _memory.WrittenCount;
     }
 
     public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
@@ -269,26 +241,19 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
         if (buffer.IsEmpty)
             return ValueTask.CompletedTask;
 
-        if (buffer.Length > _maxBytes - _length)
-            throw As4Exception.Create(_limitKind, _limitCode);
-
-        if (_spill is not null)
-            return WriteToSpillAsync(buffer, cancellationToken);
-
-        if (buffer.Length > _inMemoryThreshold - _length)
-            return SpillToDiskAsync(buffer, cancellationToken);
-
-        buffer.Span.CopyTo(_memory!.GetSpan(buffer.Length));
-        _memory.Advance(buffer.Length);
-        _length += buffer.Length;
-        _memPos = _memory.WrittenCount;
-        return ValueTask.CompletedTask;
+        return WriteAsyncCore(buffer, cancellationToken);
     }
 
-    private async ValueTask WriteToSpillAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken)
+    private async ValueTask WriteAsyncCore(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken)
     {
-        await _spill!.WriteAsync(buffer, cancellationToken).ConfigureAwait(false);
-        _length += buffer.Length;
+        try
+        {
+            await _buffer.WriteAsync(buffer, cancellationToken).ConfigureAwait(false);
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
+        {
+            throw As4Exception.Create(_limitKind, _limitCode, ex);
+        }
     }
 
     public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
@@ -300,96 +265,35 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
     public Stream OpenReadStream()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_spill is not null)
-            return _spill.OpenReadStream();
+        return _buffer.OpenReadStream();
+    }
 
-        return _memory!.AsReadStream(leaveOpen: true);
+    public bool TryLeaseWrittenMemory([NotNullWhen(true)] out IMemoryOwner<byte>? lease)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _buffer.TryLeaseWrittenMemory(out lease);
     }
 
     public byte[] ToArray()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_spill is not null)
-        {
-            if (_length > int.MaxValue)
-                throw As4Exception.Create(As4FailureKind.LimitExceeded, "AS4_LIMIT_ARRAY_SIZE");
-            return _spill.ToArray();
-        }
-
-        return _memory!.ToArray();
+        if (_buffer.Length > int.MaxValue)
+            throw As4Exception.Create(As4FailureKind.LimitExceeded, "AS4_LIMIT_ARRAY_SIZE");
+        return _buffer.ToArray();
     }
 
     public ReadOnlySpan<byte> AsMemorySpanOrThrow()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_spill is not null)
+        if (!_buffer.TryGetWrittenSpan(out ReadOnlySpan<byte> span))
             throw new InvalidOperationException("Buffer has spilled to disk.");
-        return _memory!.WrittenSpan;
+        return span;
     }
 
-    public async ValueTask WritePayloadToAsync(Stream destination, CancellationToken cancellationToken = default)
+    public ValueTask WritePayloadToAsync(Stream destination, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_spill is not null)
-        {
-            await _spill.CompleteWritingAsync(cancellationToken).ConfigureAwait(false);
-            await _spill.CopyToAsync(destination, cancellationToken).ConfigureAwait(false);
-            return;
-        }
-
-        await _memory!.WriteToAsync(destination, cancellationToken).ConfigureAwait(false);
-    }
-
-    private void SpillToDisk(ReadOnlySpan<byte> pending)
-    {
-        var spill = new XmlEncryptedTempFile("stx-as4", _stagingDirectory);
-        try
-        {
-            if (_memory is not null && _memory.WrittenCount > 0)
-                spill.Write(_memory.WrittenSpan);
-
-            if (!pending.IsEmpty)
-                spill.Write(pending);
-
-            _spill = spill;
-            ZeroAndDisposeMemory();
-        }
-        catch
-        {
-            spill.Dispose();
-            throw;
-        }
-    }
-
-    private async ValueTask SpillToDiskAsync(ReadOnlyMemory<byte> pending, CancellationToken cancellationToken)
-    {
-        var spill = new XmlEncryptedTempFile("stx-as4", _stagingDirectory);
-        try
-        {
-            if (_memory is not null && _memory.WrittenCount > 0)
-                await spill.WriteFromAsync(_memory, cancellationToken).ConfigureAwait(false);
-
-            if (!pending.IsEmpty)
-                await spill.WriteAsync(pending, cancellationToken).ConfigureAwait(false);
-
-            _spill = spill;
-            ZeroAndDisposeMemory();
-            _length += pending.Length;
-        }
-        catch
-        {
-            spill.Dispose();
-            throw;
-        }
-    }
-
-    private void ZeroAndDisposeMemory()
-    {
-        if (_memory is null)
-            return;
-        _memory.Dispose();
-        _memory = null;
-        _memPos = 0;
+        return _buffer.CopyToAsync(destination, cancellationToken);
     }
 
     protected override void Dispose(bool disposing)
@@ -401,22 +305,13 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
         {
             Stream? lazyReadStream = _lazyReadStream;
             _lazyReadStream = null;
-            XmlEncryptedTempFile? spill = _spill;
-            _spill = null;
             try
             {
-                ZeroAndDisposeMemory();
+                lazyReadStream?.Dispose();
             }
             finally
             {
-                try
-                {
-                    lazyReadStream?.Dispose();
-                }
-                finally
-                {
-                    spill?.Dispose();
-                }
+                _buffer.Dispose();
             }
         }
         base.Dispose(disposing);
@@ -429,37 +324,38 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
         _disposed = true;
         Stream? lazyReadStream = _lazyReadStream;
         _lazyReadStream = null;
-        XmlEncryptedTempFile? spill = _spill;
-        _spill = null;
 
         try
         {
-            ZeroAndDisposeMemory();
+            if (lazyReadStream is not null)
+                await lazyReadStream.DisposeAsync().ConfigureAwait(false);
         }
         finally
         {
             try
             {
-                if (lazyReadStream is not null)
-                    await lazyReadStream.DisposeAsync().ConfigureAwait(false);
+                await _buffer.DisposeAsync().ConfigureAwait(false);
             }
             finally
             {
-                try
-                {
-                    spill?.Dispose();
-                }
-                finally
-                {
-                    await base.DisposeAsync().ConfigureAwait(false);
-                    GC.SuppressFinalize(this);
-                }
+                await base.DisposeAsync().ConfigureAwait(false);
+                GC.SuppressFinalize(this);
             }
         }
     }
 
-    public override void Flush() => _spill?.CompleteWriting();
-    public override Task FlushAsync(CancellationToken cancellationToken) => _spill is not null ? _spill.CompleteWritingAsync(cancellationToken).AsTask() : Task.CompletedTask;
+    public override void Flush()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+    }
+
+    public override Task FlushAsync(CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return cancellationToken.IsCancellationRequested
+            ? Task.FromCanceled(cancellationToken)
+            : Task.CompletedTask;
+    }
 
     public override int Read(byte[] buffer, int offset, int count)
     {
@@ -472,21 +368,8 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (buffer.IsEmpty)
             return 0;
-
-        if (_spill is not null)
-        {
-            _lazyReadStream ??= _spill.OpenReadStream();
-            return _lazyReadStream.Read(buffer);
-        }
-
-        ReadOnlySpan<byte> written = _memory!.WrittenSpan;
-        int avail = written.Length - _memPos;
-        if (avail <= 0)
-            return 0;
-        int toCopy = Math.Min(avail, buffer.Length);
-        written.Slice(_memPos, toCopy).CopyTo(buffer);
-        _memPos += toCopy;
-        return toCopy;
+        _lazyReadStream ??= _buffer.OpenReadStream();
+        return _lazyReadStream.Read(buffer);
     }
 
     public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
@@ -496,14 +379,8 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
             return ValueTask.FromCanceled<int>(cancellationToken);
         if (buffer.IsEmpty)
             return ValueTask.FromResult(0);
-
-        if (_spill is not null)
-        {
-            _lazyReadStream ??= _spill.OpenReadStream();
-            return _lazyReadStream.ReadAsync(buffer, cancellationToken);
-        }
-
-        return ValueTask.FromResult(Read(buffer.Span));
+        _lazyReadStream ??= _buffer.OpenReadStream();
+        return _lazyReadStream.ReadAsync(buffer, cancellationToken);
     }
 
     public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
@@ -515,24 +392,8 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
     public override long Seek(long offset, SeekOrigin origin)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_spill is not null)
-        {
-            _lazyReadStream ??= _spill.OpenReadStream();
-            return _lazyReadStream.Seek(offset, origin);
-        }
-
-        int len = _memory!.WrittenCount;
-        long target = origin switch
-        {
-            SeekOrigin.Begin => offset,
-            SeekOrigin.Current => _memPos + offset,
-            SeekOrigin.End => len + offset,
-            _ => throw new ArgumentOutOfRangeException(nameof(origin)),
-        };
-        if (target < 0 || target > len)
-            throw new IOException("Attempted to seek outside the buffered stream bounds.");
-        _memPos = (int)target;
-        return _memPos;
+        _lazyReadStream ??= _buffer.OpenReadStream();
+        return _lazyReadStream.Seek(offset, origin);
     }
 
     public override void SetLength(long value) => throw new NotSupportedException();

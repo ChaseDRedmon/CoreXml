@@ -91,7 +91,7 @@ public sealed class XmlZipPackageWriter : IDisposable
         string validatedPath = ValidatePath(entryPath, out string lower);
         byte[] nameBytes = Encoding.UTF8.GetBytes(validatedPath);
         byte[] payload = Encoding.ASCII.GetBytes(mediaType);
-        uint crc = Crc32Helper.Compute(payload);
+        uint crc = XmlCrc32.Compute(payload);
 
         long localOffset = CurrentOffset();
         try

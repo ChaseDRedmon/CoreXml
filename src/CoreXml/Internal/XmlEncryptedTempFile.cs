@@ -360,7 +360,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
         try
         {
             if (writeBuf is not null)
-                ZeroingArrayPool.Return(writeBuf, _pool);
+                XmlZeroingArrayPool.Return(writeBuf, _pool);
         }
         finally
         {
@@ -466,7 +466,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
         }
         finally
         {
-            ZeroingArrayPool.Return(buffer, _pool);
+            XmlZeroingArrayPool.Return(buffer, _pool);
         }
     }
 
@@ -573,7 +573,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
             try
             {
                 if (writeBufToReturn is not null)
-                    ZeroingArrayPool.Return(writeBufToReturn, _pool);
+                    XmlZeroingArrayPool.Return(writeBufToReturn, _pool);
             }
             finally
             {
@@ -655,7 +655,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
             CryptographicOperations.ZeroMemory(aad);
             CryptographicOperations.ZeroMemory(plainBuf.AsSpan(0, plainLen));
             if (record is not null)
-                ZeroingArrayPool.Return(record, _pool);
+                XmlZeroingArrayPool.Return(record, _pool);
         }
     }
 
@@ -692,7 +692,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
         {
             CryptographicOperations.ZeroMemory(plainBuf.AsSpan(0, plainLen));
             if (record is not null)
-                ZeroingArrayPool.Return(record, _pool);
+                XmlZeroingArrayPool.Return(record, _pool);
         }
     }
 
@@ -752,7 +752,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
                 }
                 finally
                 {
-                    ZeroingArrayPool.Return(zeroBuf, pool);
+                    XmlZeroingArrayPool.Return(zeroBuf, pool);
                 }
             }
             fs.SetLength(0);
@@ -947,7 +947,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
             }
             finally
             {
-                ZeroingArrayPool.Return(record, owner._pool);
+                XmlZeroingArrayPool.Return(record, owner._pool);
             }
         }
 
@@ -994,7 +994,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
             }
             finally
             {
-                ZeroingArrayPool.Return(record, owner._pool);
+                XmlZeroingArrayPool.Return(record, owner._pool);
             }
         }
 
@@ -1060,7 +1060,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
                     try
                     {
                         if (plainChunk is not null)
-                            ZeroingArrayPool.Return(plainChunk, owner._pool);
+                            XmlZeroingArrayPool.Return(plainChunk, owner._pool);
                     }
                     finally
                     {

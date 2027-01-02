@@ -1,7 +1,5 @@
 using System.Collections.Immutable;
-using System.Security.Cryptography;
 using CoreXml.Cryptography;
-using CoreXml.Internal;
 
 namespace CoreXml.CoreWCF.Security;
 
@@ -580,8 +578,7 @@ public sealed class SoapAttachmentValidationOptions
 /// </summary>
 public sealed class VerifiedSoapAttachment : IDisposable
 {
-    private byte[]? _memoryBytes;
-    private XmlEncryptedTempFile? _spill;
+    private XmlEncryptedSpillBuffer? _storage;
     private bool _disposed;
 
     /// <summary>Gets the normalized bare <c>Content-ID</c> (without angle brackets or <c>cid:</c>).</summary>
@@ -606,7 +603,7 @@ public sealed class VerifiedSoapAttachment : IDisposable
     public bool WasEncrypted { get; }
 
     /// <summary>Gets whether this attachment was spilled to an ephemeral AES-256-GCM encrypted temporary staging file on disk.</summary>
-    public bool WasSpilledToDisk => _spill is not null;
+    public bool WasSpilledToDisk => _storage is { IsSpilledToDisk: true };
 
     internal VerifiedSoapAttachment(
         string contentId,
@@ -616,8 +613,7 @@ public sealed class VerifiedSoapAttachment : IDisposable
         long length,
         byte[] payloadSha256,
         bool wasEncrypted,
-        byte[]? memoryBytes,
-        XmlEncryptedTempFile? spill)
+        XmlEncryptedSpillBuffer storage)
     {
         ContentId = contentId;
         DocumentId = documentId;
@@ -626,26 +622,21 @@ public sealed class VerifiedSoapAttachment : IDisposable
         Length = length;
         PayloadSha256 = payloadSha256;
         WasEncrypted = wasEncrypted;
-        _memoryBytes = memoryBytes;
-        _spill = spill;
+        _storage = storage;
     }
 
     /// <summary>Opens a read-only stream over the authenticated attachment bytes.</summary>
     public Stream OpenReadStream()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_memoryBytes is not null)
-            return new MemoryStream(_memoryBytes, 0, checked((int)Length), writable: false);
-        return _spill!.OpenReadStream();
+        return _storage!.OpenReadStream();
     }
 
     /// <summary>Returns a newly allocated copy of the authenticated attachment bytes.</summary>
     public byte[] ToArray()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_memoryBytes is not null)
-            return _memoryBytes.AsSpan(0, checked((int)Length)).ToArray();
-        return _spill!.ToArray();
+        return _storage!.ToArray();
     }
 
     /// <summary>Zeros managed memory and cryptographically erases/deletes any encrypted temporary staging file.</summary>
@@ -655,13 +646,9 @@ public sealed class VerifiedSoapAttachment : IDisposable
             return;
         _disposed = true;
 
-        if (_memoryBytes is not null)
-        {
-            CryptographicOperations.ZeroMemory(_memoryBytes);
-            _memoryBytes = null;
-        }
-        _spill?.Dispose();
-        _spill = null;
+        XmlEncryptedSpillBuffer? storage = _storage;
+        _storage = null;
+        storage?.Dispose();
     }
 }
 

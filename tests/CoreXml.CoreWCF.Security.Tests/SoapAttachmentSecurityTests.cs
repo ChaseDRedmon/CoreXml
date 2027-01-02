@@ -381,7 +381,10 @@ public sealed class SoapAttachmentSecurityTests
             });
 
         byte[] tamperedWire = negMs.ToArray();
-        tamperedWire[tamperedWire.Length - 60] ^= 0xFF; // flip byte in final attachment
+        string negBoundary = CoreXml.Mtom.XmlMultipartContentType.Parse(negCt).Boundary;
+        int closingIdx = tamperedWire.AsSpan().LastIndexOf(Encoding.ASCII.GetBytes("\r\n--" + negBoundary + "--"));
+        closingIdx.ShouldBeGreaterThan(10);
+        tamperedWire[closingIdx - 10] ^= 0xFF; // flip byte in final attachment body (before closing boundary)
         using var badReq = new HttpRequestMessage(HttpMethod.Post, genEp) { Content = new ByteArrayContent(tamperedWire) };
         badReq.Content.Headers.ContentType = MediaTypeHeaderValue.Parse(negCt);
         using HttpResponseMessage badResp = await http.SendAsync(badReq);

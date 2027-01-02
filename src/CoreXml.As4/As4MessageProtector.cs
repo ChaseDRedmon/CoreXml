@@ -4,7 +4,6 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using CoreXml.Cryptography;
 using CoreXml.Mtom;
-using CoreXml.Internal;
 
 namespace CoreXml.As4;
 
@@ -277,7 +276,7 @@ public static class As4MessageProtector
                         }
                         finally
                         {
-                            ZeroingArrayPool.Return(copyBuf);
+                            XmlZeroingArrayPool.Return(copyBuf);
                         }
                         Stream readStream = spill.OpenReadStream();
                         openedSignStreams.Add(readStream);
@@ -504,7 +503,7 @@ public static class As4MessageProtector
                     soapEnvelope = splicedEnvelope;
                 }
 
-                string boundary = $"stx-as4-{Guid.NewGuid():N}";
+                string boundary = XmlMultipartContentType.CreateBoundary("stx-as4");
                 string startCid = $"soap-{idSuffix}@as4.local";
                 string contentTypeHeader = As4MimeCodec.BuildContentTypeHeader(boundary, startCid);
                 string messageId = request.Messaging.UserMessage?.MessageInfo.MessageId

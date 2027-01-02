@@ -35,7 +35,7 @@ public sealed class Zip64LargeEntryTests
                     int n = (int)Math.Min(remaining, zeroChunk.Length);
                     ReadOnlySpan<byte> slice = zeroChunk.AsSpan(0, n);
                     largeEntry.Write(slice);
-                    expectedLargeCrc = Crc32Helper.Update(expectedLargeCrc, slice);
+                    expectedLargeCrc = CoreXml.Internal.XmlCrc32.Update(expectedLargeCrc, slice);
                     remaining -= n;
                 }
             }
@@ -137,7 +137,7 @@ public sealed class Zip64LargeEntryTests
                     int n = (int)Math.Min(remaining, zeroChunk.Length);
                     ReadOnlySpan<byte> slice = zeroChunk.AsSpan(0, n);
                     largeEntry.Write(slice);
-                    expectedCrc = Crc32Helper.Update(expectedCrc, slice);
+                    expectedCrc = CoreXml.Internal.XmlCrc32.Update(expectedCrc, slice);
                     remaining -= n;
                 }
             }

@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.IO.Compression;
+using CoreXml.Internal;
 
 namespace CoreXml.Packaging.Zip;
 
@@ -83,7 +84,7 @@ internal sealed class BufferedEntryWriteStream : Stream
         if (_buffered == 0 && buffer.Length >= _buffer.Length)
         {
             WriteToDestination(buffer);
-            _crc32 = Crc32Helper.Update(_crc32, buffer);
+            _crc32 = XmlCrc32.Update(_crc32, buffer);
             _uncompressedLength += buffer.Length;
             return;
         }
@@ -92,7 +93,7 @@ internal sealed class BufferedEntryWriteStream : Stream
         {
             buffer.CopyTo(_buffer.AsSpan(_buffered));
             _buffered += buffer.Length;
-            _crc32 = Crc32Helper.Update(_crc32, buffer);
+            _crc32 = XmlCrc32.Update(_crc32, buffer);
             _uncompressedLength += buffer.Length;
             return;
         }
@@ -108,7 +109,7 @@ internal sealed class BufferedEntryWriteStream : Stream
             _buffered = buffer.Length;
         }
 
-        _crc32 = Crc32Helper.Update(_crc32, buffer);
+        _crc32 = XmlCrc32.Update(_crc32, buffer);
         _uncompressedLength += buffer.Length;
     }
 
@@ -249,7 +250,7 @@ internal sealed class BufferedEntryWriteStream : Stream
                 byte[] buf = _buffer;
                 _buffer = [];
                 if (buf.Length > 0)
-                    CoreXml.Internal.ZeroingArrayPool.Return(buf);
+                    XmlZeroingArrayPool.Return(buf);
 
                 if (!commit)
                     _onAbort();
