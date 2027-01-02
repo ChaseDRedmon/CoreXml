@@ -82,38 +82,70 @@ public static class As4GzipCodec
         var writer = new XmlStreamBufferWriter(output, bufferSize: ChunkSize, leaveOpen: true, zeroBuffersOnDispose: true, maxBytes: maxOutputBytes);
         await using (writer.ConfigureAwait(false))
         {
-            using Stream countingOut = writer.AsWriteStream(leaveOpen: true);
             uint crc = 0;
             uint isize = 0;
             byte[] buffer = ArrayPool<byte>.Shared.Rent(ChunkSize);
             try
             {
-                WriteGzipHeader(countingOut, compressionLevel);
-                bool wroteAny = false;
-                using (var deflate = new DeflateStream(countingOut, compressionLevel, leaveOpen: true))
+                Stream countingOut = writer.AsWriteStream(leaveOpen: true);
+                await using (countingOut.ConfigureAwait(false))
                 {
-                    int read;
-                    while ((read = await input.ReadAsync(buffer.AsMemory(0, ChunkSize), cancellationToken).ConfigureAwait(false)) > 0)
+                    WriteGzipHeaderBytes(buffer.AsSpan(0, 10), compressionLevel);
+                    await countingOut.WriteAsync(buffer.AsMemory(0, 10), cancellationToken).ConfigureAwait(false);
+
+                    bool wroteAny = false;
+                    var deflate = new DeflateStream(countingOut, compressionLevel, leaveOpen: true);
+                    bool deflateCompleted = false;
+                    try
                     {
-                        wroteAny = true;
-                        crc = XmlCrc32.Update(crc, buffer.AsSpan(0, read));
-                        isize = unchecked(isize + (uint)read);
-                        await deflate.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                        int read;
+                        while ((read = await input.ReadAsync(buffer.AsMemory(0, ChunkSize), cancellationToken).ConfigureAwait(false)) > 0)
+                        {
+                            wroteAny = true;
+                            ReadOnlyMemory<byte> chunk = buffer.AsMemory(0, read);
+                            crc = XmlCrc32.Update(crc, chunk.Span);
+                            isize = unchecked(isize + (uint)read);
+                            await deflate.WriteAsync(chunk, cancellationToken).ConfigureAwait(false);
+                        }
+                        deflateCompleted = true;
                     }
+                    finally
+                    {
+                        if (!deflateCompleted)
+                            writer.Abort();
+                        try
+                        {
+                            await deflate.DisposeAsync().ConfigureAwait(false);
+                        }
+                        catch when (!deflateCompleted)
+                        {
+                            // Preserve the primary failure (e.g. cancellation or limit exceeded) instead of masking it.
+                        }
+                    }
+
+                    if (!wroteAny && writer.BytesWritten == 10)
+                    {
+                        // On .NET 10, disposing a DeflateStream with zero writes emits 0 bytes (invalid RFC 1952).
+                        buffer[0] = 0x03;
+                        buffer[1] = 0x00;
+                        await countingOut.WriteAsync(buffer.AsMemory(0, 2), cancellationToken).ConfigureAwait(false);
+                    }
+
+                    WriteGzipTrailerBytes(buffer.AsSpan(0, 8), crc, isize);
+                    await countingOut.WriteAsync(buffer.AsMemory(0, 8), cancellationToken).ConfigureAwait(false);
+                    await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+                    return writer.BytesWritten;
                 }
-                if (!wroteAny)
-                {
-                    // Check if DeflateStream emitted nothing on empty input (.NET 10 behavior) and write canonical RFC 1951 empty block.
-                    if (writer.BytesWritten == 10)
-                        countingOut.Write([0x03, 0x00]);
-                }
-                WriteGzipTrailer(countingOut, crc, isize);
-                await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
-                return writer.BytesWritten;
             }
             catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
             {
+                writer.Abort();
                 throw As4Exception.Create(As4FailureKind.LimitExceeded, "AS4_GZIP_COMPRESS_LIMIT", ex);
+            }
+            catch
+            {
+                writer.Abort();
+                throw;
             }
             finally
             {
@@ -290,23 +322,44 @@ public static class As4GzipCodec
 
     private static void WriteGzipHeader(Stream output, CompressionLevel level)
     {
+        StackBuffer16<byte> headerStorage = default;
+        Span<byte> header = headerStorage.AsSpan(10);
+        WriteGzipHeaderBytes(header, level);
+        output.Write(header);
+    }
+
+    private static void WriteGzipHeaderBytes(Span<byte> destination, CompressionLevel level)
+    {
         byte xfl = level switch
         {
             CompressionLevel.SmallestSize => 2,
             CompressionLevel.Fastest => 4,
             _ => 0,
         };
-        ReadOnlySpan<byte> header = [GzipId1, GzipId2, GzipMethodDeflate, 0, 0, 0, 0, 0, xfl, 0xFF];
-        output.Write(header);
+        destination[0] = GzipId1;
+        destination[1] = GzipId2;
+        destination[2] = GzipMethodDeflate;
+        destination[3] = 0;
+        destination[4] = 0;
+        destination[5] = 0;
+        destination[6] = 0;
+        destination[7] = 0;
+        destination[8] = xfl;
+        destination[9] = 0xFF;
     }
 
     private static void WriteGzipTrailer(Stream output, uint crc32, uint isize)
     {
         StackBuffer8<byte> trailerStorage = default;
         Span<byte> trailer = trailerStorage.AsSpan();
-        BinaryPrimitives.WriteUInt32LittleEndian(trailer[..4], crc32);
-        BinaryPrimitives.WriteUInt32LittleEndian(trailer[4..], isize);
+        WriteGzipTrailerBytes(trailer, crc32, isize);
         output.Write(trailer);
+    }
+
+    private static void WriteGzipTrailerBytes(Span<byte> destination, uint crc32, uint isize)
+    {
+        BinaryPrimitives.WriteUInt32LittleEndian(destination[..4], crc32);
+        BinaryPrimitives.WriteUInt32LittleEndian(destination[4..], isize);
     }
 
     private static long ReadGzipHeaderSync(TrailerHoldbackStream stream)

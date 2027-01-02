@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Collections.Frozen;
 using System.IO.Compression;
 using System.IO.Pipelines;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
@@ -18,14 +19,17 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
 {
     private const int FlushSize = 64 * 1024;
     private const int BlockSize = 16 * 1024;
-    private const int MaxIdle = 4;
+    private static readonly int MaxIdle = Math.Clamp(Environment.ProcessorCount, 4, 64);
     private readonly DirectoryFrame _header;
     private readonly DirectoryFrame _footer;
     private readonly DirectoryFrame? _empty;
     private readonly DirectoryFrame[] _frames;
     private readonly FrozenDictionary<TKey, int> _index;
     private readonly Lock _gate = new();
-    private readonly Stack<Decoder> _idle = new(MaxIdle);
+    private readonly Stack<ZstandardDecoder> _idle = new(Math.Min(MaxIdle, 8));
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Disposed outside _gate in Dispose()/Return()/ReleaseActiveSlot() once _activeDecoders reaches zero so active ZstandardDecoder instances never reference a disposed dictionary.")]
+    private ZstandardDictionary? _nativeDictionary;
+    private int _activeDecoders;
     private volatile bool _disposed;
 
     internal ZstdXmlDirectoryStore(long version, DirectoryFrame header, DirectoryFrame footer,
@@ -72,11 +76,21 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
     /// <summary>Gets the external dictionary, or null for ordinary, self-contained zstd.</summary>
     public ZstdXmlDictionary? Dictionary { get; }
 
+    internal static int MaxIdleDecoderCount => MaxIdle;
+
     internal int IdleDecoderCount
     {
         get
         {
             lock (_gate) return _idle.Count;
+        }
+    }
+
+    internal bool HasCompiledDictionary
+    {
+        get
+        {
+            lock (_gate) return _nativeDictionary is not null;
         }
     }
 
@@ -151,7 +165,7 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
         int[]? resolvedIndices = null;
-        Decoder? decoder = null;
+        ZstandardDecoder? decoder = null;
         bool succeeded = false;
         try
         {
@@ -187,7 +201,7 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
                     _frames[resolvedIndices is not null ? resolvedIndices[i] : i];
                 ReadOnlyMemory<byte> source = frame.Data;
                 int remaining = frame.XmlLength;
-                decoder?.Codec.Reset();
+                decoder?.Reset();
                 bool complete;
                 do
                 {
@@ -204,7 +218,7 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
                     else
                     {
                         capacity = Math.Min(capacity, Math.Max(remaining, 1));
-                        OperationStatus status = decoder.Codec.Decompress(source.Span, output.GetSpan(capacity)[..capacity],
+                        OperationStatus status = decoder.Decompress(source.Span, output.GetSpan(capacity)[..capacity],
                             out int consumed, out written);
                         source = source[consumed..];
                         remaining -= written;
@@ -232,30 +246,7 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
         {
             if (resolvedIndices is not null) ArrayPool<int>.Shared.Return(resolvedIndices, clearArray: true);
             if (decoder is not null)
-            {
-                if (succeeded)
-                {
-                    bool resetOk = false;
-                    try
-                    {
-                        decoder.Codec.Reset();
-                        resetOk = true;
-                    }
-                    catch
-                    {
-                        // Dispose faulted decoder instead of returning it to the idle pool.
-                    }
-
-                    if (resetOk)
-                        Return(decoder);
-                    else
-                        decoder.Dispose();
-                }
-                else
-                {
-                    decoder.Dispose();
-                }
-            }
+                Return(decoder, canReuse: succeeded);
         }
     }
 
@@ -265,59 +256,191 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
         if (result.IsCompleted) throw new IOException("The response body stopped accepting bytes.");
     }
 
-    private Decoder Rent()
+    private ZstandardDecoder Rent()
     {
+        ZstandardDictionary? sharedDict;
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_idle.TryPop(out Decoder? decoder)) return decoder;
-        }
-        return new Decoder(Dictionary);
-    }
-
-    private void Return(Decoder decoder)
-    {
-        lock (_gate)
-        {
-            if (!_disposed && _idle.Count < MaxIdle)
+            if (_idle.TryPop(out ZstandardDecoder? cached))
             {
-                _idle.Push(decoder);
-                return;
+                _activeDecoders++;
+                return cached;
+            }
+
+            sharedDict = _nativeDictionary;
+            if (sharedDict is not null || Dictionary is null)
+                _activeDecoders++;
+        }
+
+        if (sharedDict is null && Dictionary is { } dictionary)
+        {
+            ZstandardDictionary created = dictionary.Create();
+            bool disposeCreated = false;
+            lock (_gate)
+            {
+                if (_disposed)
+                {
+                    disposeCreated = true;
+                }
+                else if (_nativeDictionary is null)
+                {
+                    _nativeDictionary = created;
+                    sharedDict = created;
+                    _activeDecoders++;
+                }
+                else
+                {
+                    disposeCreated = true;
+                    sharedDict = _nativeDictionary;
+                    _activeDecoders++;
+                }
+            }
+
+            if (disposeCreated)
+            {
+                try
+                {
+                    created.Dispose();
+                }
+                catch when (sharedDict is not null)
+                {
+                    ReleaseActiveSlot();
+                    throw;
+                }
+                ObjectDisposedException.ThrowIf(sharedDict is null, typeof(ZstdXmlDirectoryStore<>));
             }
         }
-        decoder.Dispose();
-    }
 
-    /// <summary>Releases idle native decoders. Active requests release theirs on return.</summary>
-    public void Dispose()
-    {
-        lock (_gate)
+        try
         {
-            _disposed = true;
-            while (_idle.TryPop(out Decoder? decoder)) decoder.Dispose();
+            return sharedDict is null ? new ZstandardDecoder() : new ZstandardDecoder(sharedDict);
+        }
+        catch
+        {
+            ReleaseActiveSlot();
+            throw;
         }
     }
 
-    private sealed class Decoder : IDisposable
+    private void ReleaseActiveSlot()
     {
-        private readonly ZstandardDictionary? _dictionary;
-        internal ZstandardDecoder Codec { get; }
-
-        internal Decoder(ZstdXmlDictionary? dictionary)
+        ZstandardDictionary? dictToDispose = null;
+        lock (_gate)
         {
-            _dictionary = dictionary?.Create();
-            try { Codec = _dictionary is null ? new ZstandardDecoder() : new ZstandardDecoder(_dictionary); }
+            _activeDecoders--;
+            if (_disposed && _activeDecoders == 0)
+            {
+                dictToDispose = _nativeDictionary;
+                _nativeDictionary = null;
+            }
+        }
+        dictToDispose?.Dispose();
+    }
+
+    private void Return(ZstandardDecoder decoder, bool canReuse)
+    {
+        if (canReuse)
+        {
+            try
+            {
+                decoder.Reset();
+            }
             catch
             {
-                _dictionary?.Dispose();
-                throw;
+                // Dispose faulted decoder instead of returning it to the idle pool.
+                canReuse = false;
             }
         }
 
-        public void Dispose()
+        ZstandardDecoder? toDispose = decoder;
+        ZstandardDictionary? dictToDispose = null;
+        lock (_gate)
         {
-            Codec.Dispose();
-            _dictionary?.Dispose();
+            if (canReuse && !_disposed && _idle.Count < MaxIdle)
+            {
+                _idle.Push(decoder);
+                toDispose = null;
+                _activeDecoders--;
+                if (_disposed && _activeDecoders == 0)
+                {
+                    dictToDispose = _nativeDictionary;
+                    _nativeDictionary = null;
+                }
+            }
         }
+
+        if (toDispose is not null)
+        {
+            try
+            {
+                toDispose.Dispose();
+            }
+            finally
+            {
+                ReleaseActiveSlot();
+            }
+        }
+        else
+        {
+            dictToDispose?.Dispose();
+        }
+    }
+
+    /// <summary>Releases idle native decoders. Active requests release theirs and any shared dictionary on return.</summary>
+    public void Dispose()
+    {
+        ZstandardDecoder[]? toDispose = null;
+        ZstandardDictionary? dictToDispose = null;
+        lock (_gate)
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+
+            int idleCount = _idle.Count;
+            if (idleCount > 0)
+            {
+                toDispose = new ZstandardDecoder[idleCount];
+                for (int i = 0; i < idleCount; i++)
+                    toDispose[i] = _idle.Pop();
+            }
+
+            if (_activeDecoders == 0)
+            {
+                dictToDispose = _nativeDictionary;
+                _nativeDictionary = null;
+            }
+        }
+
+        try
+        {
+            DisposeDecodersIsolated(toDispose);
+        }
+        finally
+        {
+            dictToDispose?.Dispose();
+        }
+    }
+
+    private static void DisposeDecodersIsolated(ZstandardDecoder[]? decoders)
+    {
+        if (decoders is null)
+            return;
+
+        ExceptionDispatchInfo? firstError = null;
+        for (int i = 0; i < decoders.Length; i++)
+        {
+            try
+            {
+                decoders[i].Dispose();
+            }
+            catch (Exception ex)
+            {
+                firstError ??= ExceptionDispatchInfo.Capture(ex);
+            }
+        }
+
+        firstError?.Throw();
     }
 }

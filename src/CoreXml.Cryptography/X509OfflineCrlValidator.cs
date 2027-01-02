@@ -42,7 +42,7 @@ internal static class X509OfflineCrlValidator
     {
         private const int MaxCachedIssuersPerCrl = 64;
 
-        private readonly ConcurrentDictionary<string, bool>? _verifiedByIssuerThumbprint;
+        private readonly ConcurrentDictionary<Thumbprint256, bool>? _verifiedByIssuerThumbprint;
 
         internal bool IsValidStructure { get; }
         internal string? ParseFailureCode { get; }
@@ -81,7 +81,7 @@ internal static class X509OfflineCrlValidator
             SignatureKind = signatureKind;
             HashAlgorithm = hashAlgorithm;
             RevokedSerials = revokedSerials;
-            _verifiedByIssuerThumbprint = new ConcurrentDictionary<string, bool>(StringComparer.Ordinal);
+            _verifiedByIssuerThumbprint = new ConcurrentDictionary<Thumbprint256, bool>();
         }
 
         internal static ParsedOfflineCrl Invalid(string failureCode, byte[]? issuerDer = null) =>
@@ -106,9 +106,9 @@ internal static class X509OfflineCrlValidator
             return lookup.Contains(normalizedSerial);
         }
 
-        internal bool VerifyIssuerSignatureCached(X509Certificate2 issuerCert, string issuerThumbprint)
+        internal bool VerifyIssuerSignatureCached(X509Certificate2 issuerCert, Thumbprint256 issuerThumbprint)
         {
-            ConcurrentDictionary<string, bool> cache = _verifiedByIssuerThumbprint!;
+            ConcurrentDictionary<Thumbprint256, bool> cache = _verifiedByIssuerThumbprint!;
             if (cache.TryGetValue(issuerThumbprint, out bool cached))
                 return cached;
 
@@ -290,7 +290,8 @@ internal static class X509OfflineCrlValidator
         ReadOnlySpan<byte> targetSerial = NormalizeUnsignedSerial(subjectCert.SerialNumberBytes.Span);
         long nowTicks = evaluationTimeUtc.UtcTicks;
         long skewTicks = clockSkew.Ticks;
-        string? issuerThumbprint = null;
+        Thumbprint256 issuerThumbprint = default;
+        bool hasIssuerThumbprint = false;
 
         for (int i = 0; i < crls.Length; i++)
         {
@@ -306,7 +307,11 @@ internal static class X509OfflineCrlValidator
 
             try
             {
-                issuerThumbprint ??= XmlSignatureCrypto.ComputeSha256Hex(issuerCert.RawDataMemory.Span);
+                if (!hasIssuerThumbprint)
+                {
+                    issuerThumbprint = Thumbprint256.Compute(issuerCert.RawDataMemory.Span);
+                    hasIssuerThumbprint = true;
+                }
                 if (!crl.VerifyIssuerSignatureCached(issuerCert, issuerThumbprint))
                 {
                     lastFailureCode = "CXML_TRUST_REVOCATION_UNKNOWN";

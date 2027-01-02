@@ -641,6 +641,157 @@ public sealed class X509ChainTrustPolicyTests
         }
     }
 
+    [Test]
+    public void Thumbprint256_Equality_HashCode_And_DictionaryLookup_AreConsistent()
+    {
+        byte[] a = Encoding.UTF8.GetBytes("cert-der-alpha");
+        byte[] b = Encoding.UTF8.GetBytes("cert-der-beta");
+
+        Thumbprint256 t1 = Thumbprint256.Compute(a);
+        Thumbprint256 t2 = Thumbprint256.Compute(a);
+        Thumbprint256 t3 = Thumbprint256.Compute(b);
+
+        t1.Equals(t2).ShouldBeTrue();
+        (t1 == t2).ShouldBeTrue();
+        (t1 != t2).ShouldBeFalse();
+        t1.Equals((object)t2).ShouldBeTrue();
+        t1.GetHashCode().ShouldBe(t2.GetHashCode());
+
+        t1.Equals(t3).ShouldBeFalse();
+        (t1 == t3).ShouldBeFalse();
+        (t1 != t3).ShouldBeTrue();
+        t1.Equals((object)t3).ShouldBeFalse();
+        t1.Equals("not-a-thumbprint").ShouldBeFalse();
+
+        var dict = new Dictionary<Thumbprint256, string> { [t1] = "alpha" };
+        dict.TryGetValue(t2, out string? found).ShouldBeTrue();
+        found.ShouldBe("alpha");
+        dict.ContainsKey(t3).ShouldBeFalse();
+    }
+
+    [Test]
+    public void CachedLeafExtensionPolicy_EnforcesRequiredKeyUsage_Eku_Names_And_ReChecksTimeAndCrlPerCall()
+    {
+        DateTimeOffset now = new(2026, 6, 15, 12, 0, 0, TimeSpan.Zero);
+        var mutableClock = new MutableTimeProvider(now);
+        (X509Certificate2 root, X509Certificate2 intermediate, X509Certificate2 dualKuLeaf) = CreateThreeTierRsaChain(
+            now,
+            leafNotBefore: now.AddHours(-2),
+            leafNotAfter: now.AddHours(6),
+            leafKeyUsage: X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment,
+            ekuOid: DocumentSigningEku,
+            sanDns: AllowedDns,
+            sanUri: AllowedUri);
+        using (root)
+        using (intermediate)
+        using (dualKuLeaf)
+        {
+            byte[] rootCrl = CreateSignedCrl(root, now.AddHours(-1), now.AddHours(2));
+            byte[] intCrl = CreateSignedCrl(intermediate, now.AddHours(-1), now.AddHours(2));
+
+            // 1. KnownSignerCertificates snapshot uses initialized policy fields (KeyUsage, EKU, Subject, DNS, URI).
+            using (var knownPolicy = new X509ChainTrustPolicy(new X509ChainTrustPolicyOptions
+            {
+                TrustedRootCertificates = [root],
+                IntermediateCertificates = [intermediate],
+                KnownSignerCertificates = [dualKuLeaf],
+                RevocationMode = X509RevocationMode.Offline,
+                OfflineCrls = [rootCrl, intCrl],
+                RequiredExtendedKeyUsageOids = [DocumentSigningEku],
+                RequireDigitalSignatureKeyUsage = true,
+                AllowedSubjectNames = [dualKuLeaf.Subject],
+                AllowedDnsNames = [AllowedDns],
+                AllowedUriNames = [AllowedUri],
+                TimeProvider = mutableClock,
+            }))
+            {
+                XmlSignerEvaluationContext MakeCtx(X509Certificate2 cert, X509KeyUsageFlags ku) =>
+                    new(cert, XmlSecurityAlgorithmUris.RsaSha256, XmlSignatureAlgorithm.RsaSha256, XmlKeyConstraintPolicy.Default)
+                    {
+                        RequiredKeyUsage = ku,
+                    };
+
+                knownPolicy.EvaluateSigner(MakeCtx(dualKuLeaf, X509KeyUsageFlags.DigitalSignature)).IsTrusted.ShouldBeTrue();
+                knownPolicy.EvaluateSigner(MakeCtx(dualKuLeaf, X509KeyUsageFlags.KeyEncipherment)).IsTrusted.ShouldBeTrue();
+                knownPolicy.EvaluateSigner(MakeCtx(dualKuLeaf, X509KeyUsageFlags.CrlSign))
+                    .DiagnosticCode.ShouldBe("CXML_TRUST_KEY_USAGE_INVALID");
+                ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() =>
+                    _ = MakeCtx(dualKuLeaf, X509KeyUsageFlags.None));
+
+                // Time validity & CRL freshness are STILL re-evaluated per call.
+                mutableClock.UtcNow = now.AddHours(3); // CRL expired, cert still valid
+                knownPolicy.EvaluateSigner(MakeCtx(dualKuLeaf, X509KeyUsageFlags.DigitalSignature))
+                    .DiagnosticCode.ShouldBe("CXML_TRUST_REVOCATION_STALE");
+
+                mutableClock.UtcNow = now.AddHours(7); // Cert expired
+                knownPolicy.EvaluateSigner(MakeCtx(dualKuLeaf, X509KeyUsageFlags.DigitalSignature))
+                    .DiagnosticCode.ShouldBe("CXML_TRUST_CERT_EXPIRED");
+            }
+
+            // 2. Constructor initialization ordering: EKU/Subject/SAN mismatches on KnownSignerCertificates fail closed.
+            mutableClock.UtcNow = now;
+            using (var ekuMismatch = new X509ChainTrustPolicy(new X509ChainTrustPolicyOptions
+            {
+                TrustedRootCertificates = [root],
+                IntermediateCertificates = [intermediate],
+                KnownSignerCertificates = [dualKuLeaf],
+                RevocationMode = X509RevocationMode.NoCheck,
+                RequiredExtendedKeyUsageOids = [ServerAuthEku],
+                TimeProvider = mutableClock,
+            }))
+            {
+                ekuMismatch.EvaluateSigner(dualKuLeaf, XmlSignatureAlgorithm.RsaSha256, 2048)
+                    .DiagnosticCode.ShouldBe("CXML_TRUST_EKU_MISMATCH");
+            }
+
+            using (var dnsMismatch = new X509ChainTrustPolicy(new X509ChainTrustPolicyOptions
+            {
+                TrustedRootCertificates = [root],
+                IntermediateCertificates = [intermediate],
+                KnownSignerCertificates = [dualKuLeaf],
+                RevocationMode = X509RevocationMode.NoCheck,
+                AllowedDnsNames = ["other.example.invalid"],
+                TimeProvider = mutableClock,
+            }))
+            {
+                dnsMismatch.EvaluateSigner(dualKuLeaf, XmlSignatureAlgorithm.RsaSha256, 2048)
+                    .DiagnosticCode.ShouldBe("CXML_TRUST_SUBJECT_MISMATCH");
+            }
+
+            // 3. Cached untrusted-hint leaf enforces distinct RequiredKeyUsage flags across calls.
+            using (var hintPolicy = new X509ChainTrustPolicy(new X509ChainTrustPolicyOptions
+            {
+                TrustedRootCertificates = [root],
+                IntermediateCertificates = [intermediate],
+                RevocationMode = X509RevocationMode.Offline,
+                OfflineCrls = [rootCrl, intCrl],
+                RequireDigitalSignatureKeyUsage = true,
+                TimeProvider = mutableClock,
+            }))
+            {
+                IReadOnlyList<X509Certificate2> cands = hintPolicy.ResolveCandidateCertificates(new XmlSignerHint(dualKuLeaf.RawData));
+                cands.ShouldHaveSingleItem();
+
+                var dsCtx = new XmlSignerEvaluationContext(cands[0], XmlSecurityAlgorithmUris.RsaSha256, XmlSignatureAlgorithm.RsaSha256, XmlKeyConstraintPolicy.Default)
+                {
+                    RequiredKeyUsage = X509KeyUsageFlags.DigitalSignature,
+                };
+                var keCtx = new XmlSignerEvaluationContext(cands[0], XmlSecurityAlgorithmUris.RsaSha256, XmlSignatureAlgorithm.RsaSha256, XmlKeyConstraintPolicy.Default)
+                {
+                    RequiredKeyUsage = X509KeyUsageFlags.KeyEncipherment,
+                };
+                var crlCtx = new XmlSignerEvaluationContext(cands[0], XmlSecurityAlgorithmUris.RsaSha256, XmlSignatureAlgorithm.RsaSha256, XmlKeyConstraintPolicy.Default)
+                {
+                    RequiredKeyUsage = X509KeyUsageFlags.CrlSign,
+                };
+
+                hintPolicy.EvaluateSigner(dsCtx).IsTrusted.ShouldBeTrue();
+                hintPolicy.EvaluateSigner(keCtx).IsTrusted.ShouldBeTrue();
+                hintPolicy.EvaluateSigner(crlCtx).DiagnosticCode.ShouldBe("CXML_TRUST_KEY_USAGE_INVALID");
+            }
+        }
+    }
+
     private sealed class MutableTimeProvider(DateTimeOffset utcNow) : TimeProvider
     {
         public DateTimeOffset UtcNow { get; set; } = utcNow;
