@@ -758,4 +758,248 @@ public sealed class Utf8XmlReaderTests
         }
         return tokens;
     }
+
+    [Test]
+    public void ReadEndElement_FastPathAndFallbacks_PreserveSemanticsAndSpanLifetime()
+    {
+        // Fast path: exact </tag> and prefixed </p:tag>
+        byte[] exact = s_utf8.GetBytes("<root><p:child xmlns:p=\"urn:p\">ok</p:child></root>");
+        List<CapturedToken> exactTokens = ReadAllContiguous(exact);
+        exactTokens.Count.ShouldBe(6);
+        exactTokens[4].Kind.ShouldBe(XmlTokenType.EndElement);
+        exactTokens[4].Name.ShouldBe("p:child");
+        exactTokens[5].Kind.ShouldBe(XmlTokenType.EndElement);
+        exactTokens[5].Name.ShouldBe("root");
+
+        // Fallback: trailing XML 1.0 whitespace </tag \t\r\n>
+        byte[] ws10 = s_utf8.GetBytes("<tag>x</tag \t\r\n>");
+        List<CapturedToken> ws10Tokens = ReadAllContiguous(ws10);
+        ws10Tokens[^1].Kind.ShouldBe(XmlTokenType.EndElement);
+        ws10Tokens[^1].Name.ShouldBe("tag");
+
+        // Fallback: trailing XML 1.1 NEL (0xC2 0x85) and LS (0xE2 0x80 0xA8)
+        byte[] ws11 = [.. "<?xml version=\"1.1\"?><tag>x</tag"u8, 0xC2, 0x85, 0xE2, 0x80, 0xA8, (byte)'>'];
+        var xml11Opts = new Utf8XmlReaderOptions { Version = XmlVersion.Xml11 };
+        List<CapturedToken> ws11Tokens = ReadAllContiguous(ws11, xml11Opts);
+        ws11Tokens[^1].Kind.ShouldBe(XmlTokenType.EndElement);
+        ws11Tokens[^1].Name.ShouldBe("tag");
+
+        // Multi-segment splits before/inside/after name and right before '>'
+        foreach (int chunkSize in new[] { 1, 2, 3, 5 })
+        {
+            List<CapturedToken> seqTokens = ReadAllSequence(SplitIntoSequence(exact, chunkSize));
+            seqTokens.ShouldBe(exactTokens);
+            List<CapturedToken> seqWs10 = ReadAllSequence(SplitIntoSequence(ws10, chunkSize));
+            seqWs10.ShouldBe(ws10Tokens);
+            List<CapturedToken> seqWs11 = ReadAllSequence(SplitIntoSequence(ws11, chunkSize), xml11Opts);
+            seqWs11.ShouldBe(ws11Tokens);
+        }
+
+        // Streaming isFinalBlock: false ensures NameSpan is not aliased to popped _elementStack
+        byte[] streamingXml = s_utf8.GetBytes("<outer><inner>v</inner></outer>");
+        var state = new Utf8XmlReaderState();
+        int offset = 0;
+        var seenEndNames = new List<string>();
+        while (offset < streamingXml.Length)
+        {
+            int windowEnd = Math.Min(streamingXml.Length, offset + 25);
+            bool isFinal = windowEnd == streamingXml.Length;
+            var reader = new Utf8XmlReader(streamingXml.AsSpan(offset, windowEnd - offset), isFinalBlock: isFinal, state);
+            while (reader.Read())
+            {
+                if (reader.TokenType == XmlTokenType.EndElement)
+                    seenEndNames.Add(s_utf8.GetString(reader.NameSpan));
+            }
+            offset += (int)reader.BytesConsumed;
+            state = reader.CurrentState;
+        }
+        seenEndNames.ShouldBe(new[] { "inner", "outer" });
+
+        // FormatException parity for malformed end tags
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<a></>")));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<a></b>")));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<a></ a>")));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<a></a b>")));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<a></a")));
+    }
+
+    [Test]
+    public void ValuesAndScalarElements_UnescapedEscapedSegmentedAndRollbackParity()
+    {
+        string guidStr = "01234567-89ab-cdef-0123-456789abcdef";
+        string pad140 = new string(' ', 140);
+        string pad530 = new string(' ', 530);
+        byte[] xml = s_utf8.GetBytes(
+            "<r>" +
+            $"<i>-42</i><ie>&#x2D;4&#x32;</ie><io>{pad140}-42{pad140}</io><io512>{pad530}-42</io512>" +
+            "<l>9876543210123</l><le>9876543210&#x31;23</le>" +
+            "<b>true</b><be>tr&#x75;e</be>" +
+            "<d>3.5</d><de>3&#x2E;5</de>" +
+            "<m>123.45</m><me>123.&#x34;5</me>" +
+            $"<g>{guidStr}</g><ge>&#x30;1234567-89ab-cdef-0123-456789abcdef</ge>" +
+            "<dt>2026-04-05T12:30:45Z</dt><dte>2026-04-05T&#x31;2:30:45Z</dte>" +
+            "<dto>2026-04-05T12:30:45+02:00</dto><dtoe>2026-04-05T12:30:45+&#x30;2:00</dtoe>" +
+            $"<ts>PT1H2M3S</ts><tse>PT&#x31;H2M3S</tse><tso>{pad140}PT1H2M3S{pad140}</tso>" +
+            "</r>");
+
+        VerifyScalarValues(new Utf8XmlReader(xml, isFinalBlock: true));
+        VerifyScalarValues(new Utf8XmlReader(SplitIntoSequence(xml, chunkSize: 1), isFinalBlock: true));
+        VerifyScalarValues(new Utf8XmlReader(SplitIntoSequence(xml, chunkSize: 5), isFinalBlock: true));
+
+        // XML 1.1 NEL/LS normalization inside scalar getter
+        byte[] xml11Bytes = [.. "<?xml version=\"1.1\"?><r><dt>"u8, 0xC2, 0x85, .. "2026-04-05T12:30:45Z"u8, 0xE2, 0x80, 0xA8, .. "</dt></r>"u8];
+        var r11 = new Utf8XmlReader(xml11Bytes, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions { Version = XmlVersion.Xml11 }));
+        r11.Read().ShouldBeTrue();
+        r11.Read().ShouldBeTrue();
+        r11.Read().ShouldBeTrue();
+        r11.Read().ShouldBeTrue();
+        r11.GetDateTime().ShouldBe(new DateTime(2026, 4, 5, 12, 30, 45, DateTimeKind.Utc));
+
+        // TryRead*Element fast & escaped paths + rollback on both unescaped and escaped parse failures
+        byte[] elemXml = s_utf8.GetBytes(
+            "<r>" +
+            "<i>-42</i><i>&#x2D;42</i><i>bad</i><i>&#x62;ad</i>" +
+            "<l>9876543210123</l><l>9876543210&#x31;23</l><l>bad</l><l>&#x62;ad</l>" +
+            "<b>true</b><b>tr&#x75;e</b><b>nope</b><b>no&#x70;e</b>" +
+            "<m>12.5</m><m>12&#x2E;5</m><m>bad</m><m>&#x62;ad</m>" +
+            "<d>3.5</d><d>3&#x2E;5</d><d>bad</d><d>&#x62;ad</d>" +
+            $"<g>{guidStr}</g><g>&#x30;1234567-89ab-cdef-0123-456789abcdef</g><g>bad</g><g>&#x62;ad</g>" +
+            "<dt>2026-04-05T12:30:45Z</dt><dt>2026-04-05T&#x31;2:30:45Z</dt><dt>bad</dt><dt>&#x62;ad</dt>" +
+            "<dto>2026-04-05T12:30:45+02:00</dto><dto>2026-04-05T12:30:45+&#x30;2:00</dto><dto>bad</dto><dto>&#x62;ad</dto>" +
+            "</r>");
+        var er = new Utf8XmlReader(elemXml, isFinalBlock: true);
+        er.Read().ShouldBeTrue();
+        er.TokenType.ShouldBe(XmlTokenType.StartElement);
+
+        var eI = new XmlScalarElement("i");
+        er.TryReadInt32Element(eI, out int iv).ShouldBeTrue(); iv.ShouldBe(-42);
+        er.TryReadInt32Element(eI, out iv).ShouldBeTrue(); iv.ShouldBe(-42);
+        AssertRollback(ref er, (ref Utf8XmlReader r) => { bool ok = r.TryReadInt32Element(eI, out int v); v.ShouldBe(0); return ok; });
+        SkipElement(ref er);
+        AssertRollback(ref er, (ref Utf8XmlReader r) => { bool ok = r.TryReadInt32Element(eI, out int v); v.ShouldBe(0); return ok; });
+        SkipElement(ref er);
+
+        var eL = new XmlScalarElement("l");
+        er.TryReadInt64Element(eL, out long lv).ShouldBeTrue(); lv.ShouldBe(9876543210123L);
+        er.TryReadInt64Element(eL, out lv).ShouldBeTrue(); lv.ShouldBe(9876543210123L);
+        AssertRollback(ref er, (ref Utf8XmlReader r) => { bool ok = r.TryReadInt64Element(eL, out long v); v.ShouldBe(0L); return ok; });
+        SkipElement(ref er);
+        AssertRollback(ref er, (ref Utf8XmlReader r) => { bool ok = r.TryReadInt64Element(eL, out long v); v.ShouldBe(0L); return ok; });
+        SkipElement(ref er);
+
+        var eB = new XmlScalarElement("b");
+        er.TryReadBooleanElement(eB, out bool bv).ShouldBeTrue(); bv.ShouldBeTrue();
+        er.TryReadBooleanElement(eB, out bv).ShouldBeTrue(); bv.ShouldBeTrue();
+        AssertRollback(ref er, (ref Utf8XmlReader r) => { bool ok = r.TryReadBooleanElement(eB, out bool v); v.ShouldBeFalse(); return ok; });
+        SkipElement(ref er);
+        AssertRollback(ref er, (ref Utf8XmlReader r) => { bool ok = r.TryReadBooleanElement(eB, out bool v); v.ShouldBeFalse(); return ok; });
+        SkipElement(ref er);
+
+        var eM = new XmlScalarElement("m");
+        er.TryReadDecimalElement(eM, out decimal mv).ShouldBeTrue(); mv.ShouldBe(12.5m);
+        er.TryReadDecimalElement(eM, out mv).ShouldBeTrue(); mv.ShouldBe(12.5m);
+        AssertRollback(ref er, (ref Utf8XmlReader r) => { bool ok = r.TryReadDecimalElement(eM, out decimal v); v.ShouldBe(0m); return ok; });
+        SkipElement(ref er);
+        AssertRollback(ref er, (ref Utf8XmlReader r) => { bool ok = r.TryReadDecimalElement(eM, out decimal v); v.ShouldBe(0m); return ok; });
+        SkipElement(ref er);
+
+        var eD = new XmlScalarElement("d");
+        er.TryReadDoubleElement(eD, out double dv).ShouldBeTrue(); dv.ShouldBe(3.5d);
+        er.TryReadDoubleElement(eD, out dv).ShouldBeTrue(); dv.ShouldBe(3.5d);
+        AssertRollback(ref er, (ref Utf8XmlReader r) => { bool ok = r.TryReadDoubleElement(eD, out double v); v.ShouldBe(0d); return ok; });
+        SkipElement(ref er);
+        AssertRollback(ref er, (ref Utf8XmlReader r) => { bool ok = r.TryReadDoubleElement(eD, out double v); v.ShouldBe(0d); return ok; });
+        SkipElement(ref er);
+
+        var eG = new XmlScalarElement("g");
+        var expectedGuid = new Guid(guidStr);
+        er.TryReadGuidElement(eG, out Guid gv).ShouldBeTrue(); gv.ShouldBe(expectedGuid);
+        er.TryReadGuidElement(eG, out gv).ShouldBeTrue(); gv.ShouldBe(expectedGuid);
+        AssertRollback(ref er, (ref Utf8XmlReader r) => { bool ok = r.TryReadGuidElement(eG, out Guid v); v.ShouldBe(default(Guid)); return ok; });
+        SkipElement(ref er);
+        AssertRollback(ref er, (ref Utf8XmlReader r) => { bool ok = r.TryReadGuidElement(eG, out Guid v); v.ShouldBe(default(Guid)); return ok; });
+        SkipElement(ref er);
+
+        var eDt = new XmlScalarElement("dt");
+        var expectedDt = new DateTime(2026, 4, 5, 12, 30, 45, DateTimeKind.Utc);
+        er.TryReadDateTimeElement(eDt, out DateTime dtv).ShouldBeTrue(); dtv.ShouldBe(expectedDt);
+        er.TryReadDateTimeElement(eDt, out dtv).ShouldBeTrue(); dtv.ShouldBe(expectedDt);
+        AssertRollback(ref er, (ref Utf8XmlReader r) => { bool ok = r.TryReadDateTimeElement(eDt, out DateTime v); v.ShouldBe(default(DateTime)); return ok; });
+        SkipElement(ref er);
+        AssertRollback(ref er, (ref Utf8XmlReader r) => { bool ok = r.TryReadDateTimeElement(eDt, out DateTime v); v.ShouldBe(default(DateTime)); return ok; });
+        SkipElement(ref er);
+
+        var eDto = new XmlScalarElement("dto");
+        var expectedDto = new DateTimeOffset(2026, 4, 5, 12, 30, 45, TimeSpan.FromHours(2));
+        er.TryReadDateTimeOffsetElement(eDto, out DateTimeOffset dtov).ShouldBeTrue(); dtov.ShouldBe(expectedDto);
+        er.TryReadDateTimeOffsetElement(eDto, out dtov).ShouldBeTrue(); dtov.ShouldBe(expectedDto);
+        AssertRollback(ref er, (ref Utf8XmlReader r) => { bool ok = r.TryReadDateTimeOffsetElement(eDto, out DateTimeOffset v); v.ShouldBe(default(DateTimeOffset)); return ok; });
+        SkipElement(ref er);
+        AssertRollback(ref er, (ref Utf8XmlReader r) => { bool ok = r.TryReadDateTimeOffsetElement(eDto, out DateTimeOffset v); v.ShouldBe(default(DateTimeOffset)); return ok; });
+        SkipElement(ref er);
+
+        static void VerifyScalarValues(Utf8XmlReader reader)
+        {
+            var expectedGuid = new Guid("01234567-89ab-cdef-0123-456789abcdef");
+            var expectedDt = new DateTime(2026, 4, 5, 12, 30, 45, DateTimeKind.Utc);
+            var expectedDto = new DateTimeOffset(2026, 4, 5, 12, 30, 45, TimeSpan.FromHours(2));
+            var expectedTs = new TimeSpan(1, 2, 3);
+            string currentElem = "";
+            while (reader.Read())
+            {
+                if (reader.TokenType == XmlTokenType.StartElement)
+                    currentElem = reader.GetName();
+                else if (reader.TokenType == XmlTokenType.Text)
+                {
+                    switch (currentElem)
+                    {
+                        case "i" or "ie" or "io" or "io512":
+                            reader.GetInt32().ShouldBe(-42);
+                            break;
+                        case "l" or "le":
+                            reader.GetInt64().ShouldBe(9876543210123L);
+                            break;
+                        case "b" or "be":
+                            reader.GetBoolean().ShouldBeTrue();
+                            break;
+                        case "d" or "de":
+                            reader.GetDouble().ShouldBe(3.5d);
+                            break;
+                        case "m" or "me":
+                            reader.GetDecimal().ShouldBe(123.45m);
+                            break;
+                        case "g" or "ge":
+                            reader.GetGuid().ShouldBe(expectedGuid);
+                            break;
+                        case "dt" or "dte":
+                            reader.GetDateTime().ShouldBe(expectedDt);
+                            break;
+                        case "dto" or "dtoe":
+                            reader.GetDateTimeOffset().ShouldBe(expectedDto);
+                            break;
+                        case "ts" or "tse" or "tso":
+                            reader.GetTimeSpan().ShouldBe(expectedTs);
+                            break;
+                    }
+                }
+            }
+        }
+
+        static void AssertRollback(ref Utf8XmlReader reader, ReaderPredicate predicate)
+        {
+            long before = reader.BytesConsumed;
+            predicate(ref reader).ShouldBeFalse();
+            reader.BytesConsumed.ShouldBe(before);
+        }
+
+        static void SkipElement(ref Utf8XmlReader reader)
+        {
+            reader.Read().ShouldBeTrue();
+            reader.TokenType.ShouldBe(XmlTokenType.StartElement);
+            reader.TrySkip().ShouldBeTrue();
+            reader.TokenType.ShouldBe(XmlTokenType.EndElement);
+        }
+    }
+
+    private delegate bool ReaderPredicate(ref Utf8XmlReader reader);
 }

@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Text;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using CoreXml.Internal;
 
 namespace CoreXml;
@@ -127,25 +128,22 @@ public ref partial struct Utf8XmlReader
         return true;
     }
 
-    private static bool TryNormalizeAndTrimScalar(ReadOnlySpan<byte> raw, bool escaped, Span<byte> scratch, out ReadOnlySpan<byte> trimmed)
+    private static bool TryNormalizeAndTrimEscapedScalar(ReadOnlySpan<byte> raw, Span<byte> scratch, out ReadOnlySpan<byte> trimmed, out int scratchWritten)
     {
-        if (!escaped)
-        {
-            trimmed = Utf8XmlPrimitives.TrimXmlSpace(raw);
-            return !trimmed.IsEmpty;
-        }
         if (raw.Length <= scratch.Length)
         {
+            scratchWritten = raw.Length;
             int written = UnescapeToUtf8(raw, XmlTokenType.Text, scratch, xml11: false);
             trimmed = Utf8XmlPrimitives.TrimXmlSpace(scratch[..written]);
             return !trimmed.IsEmpty;
         }
-        return TryNormalizeAndTrimOversizedScalar(raw, scratch, out trimmed);
+        return TryNormalizeAndTrimOversizedScalar(raw, scratch, out trimmed, out scratchWritten);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static bool TryNormalizeAndTrimOversizedScalar(ReadOnlySpan<byte> raw, Span<byte> scratch, out ReadOnlySpan<byte> trimmed)
+    private static bool TryNormalizeAndTrimOversizedScalar(ReadOnlySpan<byte> raw, Span<byte> scratch, out ReadOnlySpan<byte> trimmed, out int scratchWritten)
     {
+        scratchWritten = 0;
         byte[]? rented = null;
         int length = raw.Length;
         StackBuffer512<byte> stackStorage = default;
@@ -159,6 +157,7 @@ public ref partial struct Utf8XmlReader
                 trimmed = default;
                 return false;
             }
+            scratchWritten = slice.Length;
             trimmed = scratch[..slice.Length];
             return true;
         }
@@ -166,6 +165,8 @@ public ref partial struct Utf8XmlReader
         {
             if (rented is not null)
                 ZeroingArrayPool.Return(rented);
+            else
+                CryptographicOperations.ZeroMemory(stackStorage.AsSpan(length));
         }
     }
 
@@ -178,16 +179,42 @@ public ref partial struct Utf8XmlReader
             value = 0;
             return false;
         }
-        StackBuffer128<byte> scratchStorage = default;
-        Span<byte> scratch = scratchStorage.AsSpan();
-        if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
-            Utf8Parser.TryParse(trimmed, out value, out int consumed) && consumed == trimmed.Length)
+        if (!escaped)
+        {
+            ReadOnlySpan<byte> trimmed = Utf8XmlPrimitives.TrimXmlSpace(raw);
+            if (!trimmed.IsEmpty && Utf8Parser.TryParse(trimmed, out value, out int consumed) && consumed == trimmed.Length)
+                return true;
+        }
+        else if (TryParseEscapedInt32(raw, out value))
         {
             return true;
         }
         _consumed = savedConsumed;
         value = 0;
         return false;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryParseEscapedInt32(ReadOnlySpan<byte> raw, out int value)
+    {
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
+        int scratchWritten = 0;
+        try
+        {
+            if (TryNormalizeAndTrimEscapedScalar(raw, scratch, out ReadOnlySpan<byte> trimmed, out scratchWritten) &&
+                Utf8Parser.TryParse(trimmed, out value, out int consumed) && consumed == trimmed.Length)
+            {
+                return true;
+            }
+            value = 0;
+            return false;
+        }
+        finally
+        {
+            if (scratchWritten > 0)
+                CryptographicOperations.ZeroMemory(scratch[..scratchWritten]);
+        }
     }
 
     /// <summary>Attempts to read a complete attribute-free <see cref="long"/> child element matching <paramref name="element"/>, rolling back on mismatch or parse failure.</summary>
@@ -199,16 +226,42 @@ public ref partial struct Utf8XmlReader
             value = 0;
             return false;
         }
-        StackBuffer128<byte> scratchStorage = default;
-        Span<byte> scratch = scratchStorage.AsSpan();
-        if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
-            Utf8Parser.TryParse(trimmed, out value, out int consumed) && consumed == trimmed.Length)
+        if (!escaped)
+        {
+            ReadOnlySpan<byte> trimmed = Utf8XmlPrimitives.TrimXmlSpace(raw);
+            if (!trimmed.IsEmpty && Utf8Parser.TryParse(trimmed, out value, out int consumed) && consumed == trimmed.Length)
+                return true;
+        }
+        else if (TryParseEscapedInt64(raw, out value))
         {
             return true;
         }
         _consumed = savedConsumed;
         value = 0;
         return false;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryParseEscapedInt64(ReadOnlySpan<byte> raw, out long value)
+    {
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
+        int scratchWritten = 0;
+        try
+        {
+            if (TryNormalizeAndTrimEscapedScalar(raw, scratch, out ReadOnlySpan<byte> trimmed, out scratchWritten) &&
+                Utf8Parser.TryParse(trimmed, out value, out int consumed) && consumed == trimmed.Length)
+            {
+                return true;
+            }
+            value = 0;
+            return false;
+        }
+        finally
+        {
+            if (scratchWritten > 0)
+                CryptographicOperations.ZeroMemory(scratch[..scratchWritten]);
+        }
     }
 
     /// <summary>Attempts to read a complete attribute-free XML Schema <see cref="bool"/> child element matching <paramref name="element"/>, rolling back on mismatch or parse failure.</summary>
@@ -220,16 +273,42 @@ public ref partial struct Utf8XmlReader
             value = false;
             return false;
         }
-        StackBuffer64<byte> scratchStorage = default;
-        Span<byte> scratch = scratchStorage.AsSpan();
-        if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
-            XmlScalar.TryParseBoolean(trimmed, out value))
+        if (!escaped)
+        {
+            ReadOnlySpan<byte> trimmed = Utf8XmlPrimitives.TrimXmlSpace(raw);
+            if (!trimmed.IsEmpty && XmlScalar.TryParseBoolean(trimmed, out value))
+                return true;
+        }
+        else if (TryParseEscapedBoolean(raw, out value))
         {
             return true;
         }
         _consumed = savedConsumed;
         value = false;
         return false;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryParseEscapedBoolean(ReadOnlySpan<byte> raw, out bool value)
+    {
+        StackBuffer64<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
+        int scratchWritten = 0;
+        try
+        {
+            if (TryNormalizeAndTrimEscapedScalar(raw, scratch, out ReadOnlySpan<byte> trimmed, out scratchWritten) &&
+                XmlScalar.TryParseBoolean(trimmed, out value))
+            {
+                return true;
+            }
+            value = false;
+            return false;
+        }
+        finally
+        {
+            if (scratchWritten > 0)
+                CryptographicOperations.ZeroMemory(scratch[..scratchWritten]);
+        }
     }
 
     /// <summary>Attempts to read a complete attribute-free <see cref="decimal"/> child element matching <paramref name="element"/>, rolling back on mismatch or parse failure.</summary>
@@ -241,16 +320,42 @@ public ref partial struct Utf8XmlReader
             value = 0;
             return false;
         }
-        StackBuffer128<byte> scratchStorage = default;
-        Span<byte> scratch = scratchStorage.AsSpan();
-        if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
-            XmlScalar.TryParseDecimal(trimmed, out value))
+        if (!escaped)
+        {
+            ReadOnlySpan<byte> trimmed = Utf8XmlPrimitives.TrimXmlSpace(raw);
+            if (!trimmed.IsEmpty && XmlScalar.TryParseDecimal(trimmed, out value))
+                return true;
+        }
+        else if (TryParseEscapedDecimal(raw, out value))
         {
             return true;
         }
         _consumed = savedConsumed;
         value = 0;
         return false;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryParseEscapedDecimal(ReadOnlySpan<byte> raw, out decimal value)
+    {
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
+        int scratchWritten = 0;
+        try
+        {
+            if (TryNormalizeAndTrimEscapedScalar(raw, scratch, out ReadOnlySpan<byte> trimmed, out scratchWritten) &&
+                XmlScalar.TryParseDecimal(trimmed, out value))
+            {
+                return true;
+            }
+            value = 0;
+            return false;
+        }
+        finally
+        {
+            if (scratchWritten > 0)
+                CryptographicOperations.ZeroMemory(scratch[..scratchWritten]);
+        }
     }
 
     /// <summary>Attempts to read a complete attribute-free XML Schema <see cref="double"/> child element matching <paramref name="element"/>, rolling back on mismatch or parse failure.</summary>
@@ -262,16 +367,42 @@ public ref partial struct Utf8XmlReader
             value = 0;
             return false;
         }
-        StackBuffer128<byte> scratchStorage = default;
-        Span<byte> scratch = scratchStorage.AsSpan();
-        if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
-            XmlScalar.TryParseDouble(trimmed, out value))
+        if (!escaped)
+        {
+            ReadOnlySpan<byte> trimmed = Utf8XmlPrimitives.TrimXmlSpace(raw);
+            if (!trimmed.IsEmpty && XmlScalar.TryParseDouble(trimmed, out value))
+                return true;
+        }
+        else if (TryParseEscapedDouble(raw, out value))
         {
             return true;
         }
         _consumed = savedConsumed;
         value = 0;
         return false;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryParseEscapedDouble(ReadOnlySpan<byte> raw, out double value)
+    {
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
+        int scratchWritten = 0;
+        try
+        {
+            if (TryNormalizeAndTrimEscapedScalar(raw, scratch, out ReadOnlySpan<byte> trimmed, out scratchWritten) &&
+                XmlScalar.TryParseDouble(trimmed, out value))
+            {
+                return true;
+            }
+            value = 0;
+            return false;
+        }
+        finally
+        {
+            if (scratchWritten > 0)
+                CryptographicOperations.ZeroMemory(scratch[..scratchWritten]);
+        }
     }
 
     /// <summary>Attempts to read a complete attribute-free <see cref="Guid"/> child element matching <paramref name="element"/>, rolling back on mismatch or parse failure.</summary>
@@ -283,16 +414,42 @@ public ref partial struct Utf8XmlReader
             value = default;
             return false;
         }
-        StackBuffer128<byte> scratchStorage = default;
-        Span<byte> scratch = scratchStorage.AsSpan();
-        if (TryNormalizeAndTrimScalar(raw, escaped, scratch, out ReadOnlySpan<byte> trimmed) &&
-            Utf8Parser.TryParse(trimmed, out value, out int consumed) && consumed == trimmed.Length)
+        if (!escaped)
+        {
+            ReadOnlySpan<byte> trimmed = Utf8XmlPrimitives.TrimXmlSpace(raw);
+            if (!trimmed.IsEmpty && Utf8Parser.TryParse(trimmed, out value, out int consumed) && consumed == trimmed.Length)
+                return true;
+        }
+        else if (TryParseEscapedGuid(raw, out value))
         {
             return true;
         }
         _consumed = savedConsumed;
         value = default;
         return false;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryParseEscapedGuid(ReadOnlySpan<byte> raw, out Guid value)
+    {
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = scratchStorage.AsSpan();
+        int scratchWritten = 0;
+        try
+        {
+            if (TryNormalizeAndTrimEscapedScalar(raw, scratch, out ReadOnlySpan<byte> trimmed, out scratchWritten) &&
+                Utf8Parser.TryParse(trimmed, out value, out int consumed) && consumed == trimmed.Length)
+            {
+                return true;
+            }
+            value = default;
+            return false;
+        }
+        finally
+        {
+            if (scratchWritten > 0)
+                CryptographicOperations.ZeroMemory(scratch[..scratchWritten]);
+        }
     }
 
     /// <summary>Attempts to read a complete attribute-free <see cref="DateTime"/> child element matching <paramref name="element"/>, rolling back on mismatch or parse failure.</summary>
@@ -311,20 +468,9 @@ public ref partial struct Utf8XmlReader
         if (!TryReadScalarElement(element, out ReadOnlySpan<byte> raw, out bool escaped))
             return false;
 
-        byte[]? rented = null;
-        try
+        if (!escaped)
         {
-            StackBuffer128<byte> scratchStorage = default;
-            scoped ReadOnlySpan<byte> span = raw;
-            if (escaped)
-            {
-                Span<byte> scratch = raw.Length <= 128
-                    ? scratchStorage.AsSpan()
-                    : (rented = ArrayPool<byte>.Shared.Rent(raw.Length)).AsSpan(0, raw.Length);
-                int written = UnescapeToUtf8(raw, XmlTokenType.Text, scratch, xml11: false);
-                span = scratch[..written];
-            }
-            span = TrimUnicodeWhitespace(Utf8XmlPrimitives.TrimXmlSpace(span));
+            ReadOnlySpan<byte> span = TrimUnicodeWhitespace(Utf8XmlPrimitives.TrimXmlSpace(raw));
             if (!span.IsEmpty && (withOffset
                 ? ScalarCalendar.TryParseDateTimeOffsetUtf8(span, out offset)
                 : ScalarCalendar.TryParseDateTimeUtf8(span, out date)))
@@ -332,12 +478,43 @@ public ref partial struct Utf8XmlReader
                 return true;
             }
         }
+        else if (TryParseEscapedCalendar(raw, withOffset, out date, out offset))
+        {
+            return true;
+        }
+        _consumed = savedConsumed;
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryParseEscapedCalendar(ReadOnlySpan<byte> raw, bool withOffset, out DateTime date, out DateTimeOffset offset)
+    {
+        date = default;
+        offset = default;
+        int rawLen = raw.Length;
+        byte[]? rented = null;
+        StackBuffer128<byte> scratchStorage = default;
+        Span<byte> scratch = rawLen <= 128
+            ? scratchStorage.AsSpan(rawLen)
+            : (rented = ArrayPool<byte>.Shared.Rent(rawLen)).AsSpan(0, rawLen);
+        try
+        {
+            int written = UnescapeToUtf8(raw, XmlTokenType.Text, scratch, xml11: false);
+            ReadOnlySpan<byte> span = TrimUnicodeWhitespace(Utf8XmlPrimitives.TrimXmlSpace(scratch[..written]));
+            if (!span.IsEmpty && (withOffset
+                ? ScalarCalendar.TryParseDateTimeOffsetUtf8(span, out offset)
+                : ScalarCalendar.TryParseDateTimeUtf8(span, out date)))
+            {
+                return true;
+            }
+            return false;
+        }
         finally
         {
             if (rented is not null)
                 ZeroingArrayPool.Return(rented);
+            else
+                CryptographicOperations.ZeroMemory(scratchStorage.AsSpan(rawLen));
         }
-        _consumed = savedConsumed;
-        return false;
     }
 }

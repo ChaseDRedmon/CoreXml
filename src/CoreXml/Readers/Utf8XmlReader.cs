@@ -1838,6 +1838,21 @@ public ref partial struct Utf8XmlReader
         if (_isSingleSegment || _consumed + 2 < _buffer.Length)
         {
             ReadOnlySpan<byte> rem = _buffer[(_consumed + 2)..];
+            ReadOnlySpan<byte> expected = _elementStack.TopSpan(_buffer);
+            int expectedLen = expected.Length;
+            if (rem.Length > expectedLen && rem[expectedLen] == (byte)'>' && rem[..expectedLen].SequenceEqual(expected))
+            {
+                ReadOnlySpan<byte> matchedName = rem[..expectedLen];
+                _elementStack.Pop();
+                _depth--;
+                if (_depth == 0) _docFlags |= FlagRootClosed;
+                _tokenStartIndex = startConsumed;
+                _tokenType = XmlTokenType.EndElement;
+                _nameSpan = matchedName;
+                _nameColonIndex = matchedName.IndexOf((byte)':');
+                _consumed += 2 + expectedLen + 1;
+                return true;
+            }
             int gtIdx = rem.IndexOf((byte)'>');
             if (gtIdx < 0)
             {
