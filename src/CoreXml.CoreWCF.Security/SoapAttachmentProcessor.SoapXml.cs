@@ -440,6 +440,7 @@ public static partial class SoapAttachmentProcessor
         ReadOnlySpan<byte> soapUtf8,
         WsSecuritySoapProfile soapProfile,
         XmlSecurityLimits limits,
+        bool enforceMustUnderstand,
         CancellationToken cancellationToken)
     {
         var reader = new Utf8XmlReader(soapUtf8, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
@@ -489,7 +490,10 @@ public static partial class SoapAttachmentProcessor
                     ReadOnlySpan<byte> ns = tag.ElementNamespaceUriUtf8;
 
                     string? wsuId = null;
+                    bool hasMustUnderstand = false;
                     bool muOk = false;
+                    bool muMandatory = false;
+                    bool muInvalidValue = false;
                     bool hasRole = false;
                     ReadOnlySpan<byte> soapRoleUtf8 = default;
                     string? typeAttr = null;
@@ -536,7 +540,13 @@ public static partial class SoapAttachmentProcessor
                         else if (aNs.SequenceEqual(Soap12NamespaceUtf8))
                         {
                             if (aLocal.SequenceEqual("mustUnderstand"u8))
+                            {
+                                hasMustUnderstand = true;
                                 muOk = aVal.SequenceEqual("1"u8) || aVal.SequenceEqual("true"u8);
+                                ReadOnlySpan<byte> trimmedMu = XmlWhitespace.Trim(aVal);
+                                muMandatory = trimmedMu.SequenceEqual("1"u8) || trimmedMu.SequenceEqual("true"u8);
+                                muInvalidValue = !muMandatory && !trimmedMu.SequenceEqual("0"u8) && !trimmedMu.SequenceEqual("false"u8);
+                            }
                             else if (aLocal.SequenceEqual("role"u8))
                             {
                                 hasRole = true;
@@ -580,8 +590,10 @@ public static partial class SoapAttachmentProcessor
                     }
                     else if (depth == 3 && stackDepth > 0 && stack[stackDepth - 1].Slot == 1)
                     {
+                        bool isUnderstoodHeader = false;
                         if (ns.SequenceEqual(WsseNamespaceUtf8) && local.SequenceEqual("Security"u8))
                         {
+                            isUnderstoodHeader = true;
                             secCount++;
                             if (secCount > 1)
                                 throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_WSSEC_DUPLICATE_SECURITY_HEADER");
@@ -603,23 +615,44 @@ public static partial class SoapAttachmentProcessor
                         {
                             if (local.SequenceEqual("Action"u8))
                             {
+                                isUnderstoodHeader = true;
                                 if (++actCount > 1) throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WSSEC_DUPLICATE_ACTION");
                                 actId = wsuId;
                             }
                             else if (local.SequenceEqual("To"u8))
                             {
+                                isUnderstoodHeader = true;
                                 if (++toCount > 1) throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WSSEC_DUPLICATE_TO");
                                 toId = wsuId;
                             }
                             else if (local.SequenceEqual("MessageID"u8))
                             {
+                                isUnderstoodHeader = true;
                                 if (++midCount > 1) throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WSSEC_DUPLICATE_MESSAGE_ID");
                                 midId = wsuId;
                             }
                             else if (local.SequenceEqual("RelatesTo"u8))
                             {
+                                isUnderstoodHeader = soapProfile.RequireRelatesToHeader || soapProfile.SignRelatesToWhenPresent;
                                 if (++relCount > 1) throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WSSEC_DUPLICATE_RELATES_TO");
                                 relId = wsuId;
+                            }
+                        }
+
+                        if (enforceMustUnderstand && hasMustUnderstand)
+                        {
+                            if (muInvalidValue)
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_WSSEC_INVALID_MUST_UNDERSTAND");
+
+                            if (muMandatory &&
+                                !isUnderstoodHeader &&
+                                WsSecuritySoapProtector.IsSoapHeaderTargetedAtThisNode(
+                                    isSoap11: false,
+                                    hasSoapRole: hasRole,
+                                    soapRoleUtf8: soapRoleUtf8,
+                                    expectedSecurityHeaderRole: soapProfile.ExpectedSecurityHeaderRole))
+                            {
+                                throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, WsSecuritySoapProtector.UnrecognizedMustUnderstandFailureCode);
                             }
                         }
                     }
@@ -820,7 +853,7 @@ public static partial class SoapAttachmentProcessor
         XmlSecurityLimits limits,
         CancellationToken cancellationToken)
     {
-        SoapHeaderSummary summary = InspectSoapForAttachmentVerify(signedSoapUtf8, soapProfile, limits, cancellationToken);
+        SoapHeaderSummary summary = InspectSoapForAttachmentVerify(signedSoapUtf8, soapProfile, limits, enforceMustUnderstand: false, cancellationToken);
         int closeStart = signedSoapUtf8[..summary.SecurityEnd].LastIndexOf((byte)'<');
         return WsSecurityXmlHelpers.InsertBytesAt(signedSoapUtf8, closeStart, insertionUtf8);
     }

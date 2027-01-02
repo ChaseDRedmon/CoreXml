@@ -46,10 +46,16 @@ public static class As4GzipCodec
         try
         {
             WriteGzipHeader(outStream, compressionLevel);
-            using (var deflate = new DeflateStream(outStream, compressionLevel, leaveOpen: true))
+            if (input.IsEmpty)
             {
-                if (!input.IsEmpty)
-                    deflate.Write(input);
+                // Canonical RFC 1951 2-byte final empty deflate block (BFINAL=1, BTYPE=01, EOB).
+                // On .NET 10, disposing a DeflateStream with zero writes emits 0 bytes (invalid RFC 1952).
+                outStream.Write([0x03, 0x00]);
+            }
+            else
+            {
+                using var deflate = new DeflateStream(outStream, compressionLevel, leaveOpen: true);
+                deflate.Write(input);
             }
             WriteGzipTrailer(outStream, crc, isize);
         }
@@ -83,15 +89,23 @@ public static class As4GzipCodec
             try
             {
                 WriteGzipHeader(countingOut, compressionLevel);
+                bool wroteAny = false;
                 using (var deflate = new DeflateStream(countingOut, compressionLevel, leaveOpen: true))
                 {
                     int read;
                     while ((read = await input.ReadAsync(buffer.AsMemory(0, ChunkSize), cancellationToken).ConfigureAwait(false)) > 0)
                     {
+                        wroteAny = true;
                         crc = As4Crc32.Update(crc, buffer.AsSpan(0, read));
                         isize = unchecked(isize + (uint)read);
                         await deflate.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
                     }
+                }
+                if (!wroteAny)
+                {
+                    // Check if DeflateStream emitted nothing on empty input (.NET 10 behavior) and write canonical RFC 1951 empty block.
+                    if (writer.BytesWritten == 10)
+                        countingOut.Write([0x03, 0x00]);
                 }
                 WriteGzipTrailer(countingOut, crc, isize);
                 await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
@@ -180,7 +194,7 @@ public static class As4GzipCodec
                         throw As4Exception.Create(As4FailureKind.CompressionLimitExceeded, "AS4_GZIP_MAX_UNCOMPRESSED_BYTES");
                     totalOut += read;
 
-                    long compressedSoFar = headerBytes + tail.TotalBytesReadFromUnderlying;
+                    long compressedSoFar = headerBytes + tail.DeflateBytesFed;
                     CheckCompressionRatio(totalOut, compressedSoFar, maxCompressionRatio);
 
                     crc = As4Crc32.Update(crc, outBuf.AsSpan(0, read));
@@ -191,6 +205,9 @@ public static class As4GzipCodec
             {
                 throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_CORRUPT_DEFLATE", ex);
             }
+
+            if (tail.DeflateBytesFed < 2)
+                throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_CORRUPT_DEFLATE");
 
             // Ensure no trailing garbage or concatenated GZip member follows:
             StackBuffer8<byte> trailerStorage = default;
@@ -230,7 +247,7 @@ public static class As4GzipCodec
                         throw As4Exception.Create(As4FailureKind.CompressionLimitExceeded, "AS4_GZIP_MAX_UNCOMPRESSED_BYTES");
                     totalOut += read;
 
-                    long compressedSoFar = headerBytes + tail.TotalBytesReadFromUnderlying;
+                    long compressedSoFar = headerBytes + tail.DeflateBytesFed;
                     CheckCompressionRatio(totalOut, compressedSoFar, maxCompressionRatio);
 
                     crc = As4Crc32.Update(crc, outBuf.AsSpan(0, read));
@@ -241,6 +258,9 @@ public static class As4GzipCodec
             {
                 throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_CORRUPT_DEFLATE", ex);
             }
+
+            if (tail.DeflateBytesFed < 2)
+                throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_CORRUPT_DEFLATE");
 
             await tail.ReadAndVerifyEofTrailerAsync(outBuf.AsMemory(0, 8), crc, unchecked((uint)totalOut), cancellationToken).ConfigureAwait(false);
             return totalOut;
@@ -425,12 +445,16 @@ public static class As4GzipCodec
     }
 
     /// <summary>
-    /// Buffers the final 8 bytes of the underlying stream so <see cref="DeflateStream"/> never consumes
-    /// the RFC 1952 trailer. On completion, verifies exact 8-byte trailer (CRC32 + ISIZE) AND ensures
-    /// zero extra bytes (rejecting concatenated multi-member GZip payloads and trailing garbage).
+    /// Buffers the final 9 bytes during bulk deflation (releasing the final deflate byte only at exact EOF)
+    /// so <see cref="DeflateStream"/> never consumes the RFC 1952 trailer and never silently swallows
+    /// trailing bytes or concatenated multi-member GZip streams in its internal input buffer. On completion,
+    /// verifies the exact 8-byte trailer (CRC32 + ISIZE) AND ensures zero extra bytes remain.
     /// </summary>
     private sealed class TrailerHoldbackStream : Stream
     {
+        private const int TrailerBytes = 8;
+        private const int BulkHoldbackBytes = TrailerBytes + 1;
+
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Caller owns the underlying stream lifetime; TrailerHoldbackStream leaves _inner open.")]
         private readonly Stream _inner;
         private readonly byte[] _buf;
@@ -440,7 +464,7 @@ public static class As4GzipCodec
         private int _disposed;
         private long _deflateBytesFed;
 
-        public long TotalBytesReadFromUnderlying { get; private set; }
+        public long DeflateBytesFed => _deflateBytesFed;
 
         public TrailerHoldbackStream(Stream inner)
         {
@@ -498,16 +522,31 @@ public static class As4GzipCodec
                 return 0;
 
             int avail = _filled - _pos;
-            while (avail <= 8 && !_eof)
+            while (avail <= BulkHoldbackBytes && !_eof)
             {
-                if (!FillSync(minBytes: 9))
+                if (!FillSync(minBytes: BulkHoldbackBytes + 1))
                     break;
                 avail = _filled - _pos;
             }
 
-            int releasable = Math.Max(0, avail - 8);
-            if (releasable == 0)
+            int releasable;
+            if (avail > BulkHoldbackBytes)
+            {
+                releasable = avail - BulkHoldbackBytes;
+            }
+            else if (_eof && avail == BulkHoldbackBytes)
+            {
+                // Valid single-member stream (E == 0): bulk mode released D - 1 bytes, leaving
+                // [finalDeflateByte][8B trailer]. Release that 1 final deflate byte so DeflateStream
+                // reaches Z_STREAM_END, leaving exactly 8 bytes.
+                // Trailing data (E >= 1): bulk mode already released D + (E - 1) >= D bytes, so
+                // DeflateStream already reached Z_STREAM_END and never calls Read again, leaving >= 9 bytes.
+                releasable = 1;
+            }
+            else
+            {
                 return 0;
+            }
 
             int take = Math.Min(releasable, buffer.Length);
             _buf.AsSpan(_pos, take).CopyTo(buffer);
@@ -528,16 +567,26 @@ public static class As4GzipCodec
                 return 0;
 
             int avail = _filled - _pos;
-            while (avail <= 8 && !_eof)
+            while (avail <= BulkHoldbackBytes && !_eof)
             {
-                if (!await FillAsync(minBytes: 9, cancellationToken).ConfigureAwait(false))
+                if (!await FillAsync(minBytes: BulkHoldbackBytes + 1, cancellationToken).ConfigureAwait(false))
                     break;
                 avail = _filled - _pos;
             }
 
-            int releasable = Math.Max(0, avail - 8);
-            if (releasable == 0)
+            int releasable;
+            if (avail > BulkHoldbackBytes)
+            {
+                releasable = avail - BulkHoldbackBytes;
+            }
+            else if (_eof && avail == BulkHoldbackBytes)
+            {
+                releasable = 1;
+            }
+            else
+            {
                 return 0;
+            }
 
             int take = Math.Min(releasable, buffer.Length);
             _buf.AsMemory(_pos, take).CopyTo(buffer);
@@ -549,21 +598,21 @@ public static class As4GzipCodec
         public void ReadAndVerifyEofTrailerSync(Span<byte> trailer, uint expectedCrc, uint expectedIsize)
         {
             int remaining = _filled - _pos;
-            if (remaining > 8)
+            if (remaining > TrailerBytes)
                 throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_TRAILING_DATA");
 
-            while (remaining <= 8 && !_eof)
+            while (remaining <= TrailerBytes && !_eof)
             {
-                FillSync(minBytes: 9);
+                FillSync(minBytes: BulkHoldbackBytes);
                 remaining = _filled - _pos;
-                if (remaining > 8)
+                if (remaining > TrailerBytes)
                     throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_TRAILING_DATA");
             }
 
-            if (remaining != 8)
-                throw As4Exception.Create(As4FailureKind.InvalidGzip, remaining < 8 ? "AS4_GZIP_TRUNCATED_TRAILER" : "AS4_GZIP_TRAILING_DATA");
+            if (remaining != TrailerBytes)
+                throw As4Exception.Create(As4FailureKind.InvalidGzip, remaining < TrailerBytes ? "AS4_GZIP_TRUNCATED_TRAILER" : "AS4_GZIP_TRAILING_DATA");
 
-            _buf.AsSpan(_pos, 8).CopyTo(trailer);
+            _buf.AsSpan(_pos, TrailerBytes).CopyTo(trailer);
             _pos = _filled;
             VerifyTrailerValues(trailer, expectedCrc, expectedIsize);
         }
@@ -571,21 +620,21 @@ public static class As4GzipCodec
         public async ValueTask ReadAndVerifyEofTrailerAsync(Memory<byte> trailer, uint expectedCrc, uint expectedIsize, CancellationToken cancellationToken)
         {
             int remaining = _filled - _pos;
-            if (remaining > 8)
+            if (remaining > TrailerBytes)
                 throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_TRAILING_DATA");
 
-            while (remaining <= 8 && !_eof)
+            while (remaining <= TrailerBytes && !_eof)
             {
-                await FillAsync(minBytes: 9, cancellationToken).ConfigureAwait(false);
+                await FillAsync(minBytes: BulkHoldbackBytes, cancellationToken).ConfigureAwait(false);
                 remaining = _filled - _pos;
-                if (remaining > 8)
+                if (remaining > TrailerBytes)
                     throw As4Exception.Create(As4FailureKind.InvalidGzip, "AS4_GZIP_TRAILING_DATA");
             }
 
-            if (remaining != 8)
-                throw As4Exception.Create(As4FailureKind.InvalidGzip, remaining < 8 ? "AS4_GZIP_TRUNCATED_TRAILER" : "AS4_GZIP_TRAILING_DATA");
+            if (remaining != TrailerBytes)
+                throw As4Exception.Create(As4FailureKind.InvalidGzip, remaining < TrailerBytes ? "AS4_GZIP_TRUNCATED_TRAILER" : "AS4_GZIP_TRAILING_DATA");
 
-            _buf.AsSpan(_pos, 8).CopyTo(trailer.Span);
+            _buf.AsSpan(_pos, TrailerBytes).CopyTo(trailer.Span);
             _pos = _filled;
             VerifyTrailerValues(trailer.Span, expectedCrc, expectedIsize);
         }
@@ -623,10 +672,7 @@ public static class As4GzipCodec
                 if (n == 0)
                     _eof = true;
                 else
-                {
                     _filled += n;
-                    TotalBytesReadFromUnderlying += n;
-                }
             }
             return _filled - _pos > 0;
         }
@@ -654,10 +700,7 @@ public static class As4GzipCodec
                 if (n == 0)
                     _eof = true;
                 else
-                {
                     _filled += n;
-                    TotalBytesReadFromUnderlying += n;
-                }
             }
             return _filled - _pos > 0;
         }

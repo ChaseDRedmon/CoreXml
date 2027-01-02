@@ -488,7 +488,7 @@ public static partial class SoapAttachmentProcessor
             // Stage 4: Strict SOAP 1.2 + multi-reference XMLDSig verification over BOTH SOAP targets AND ALL cid: attachments atomically!
             // Full holdback: if ANY attachment digest fails, ValidateMultipartAsync throws and disposes/deletes ALL staged parts!
             stage = "signature";
-            SoapHeaderSummary hdrs = InspectSoapForAttachmentVerify(workingSoapBytes, options.Profile.SoapProfile, options.Limits.XmlLimits, cancellationToken);
+            SoapHeaderSummary hdrs = InspectSoapForAttachmentVerify(workingSoapBytes, options.Profile.SoapProfile, options.Limits.XmlLimits, enforceMustUnderstand: true, cancellationToken);
             if (hdrs.TotalEncryptedDataCount > 0 || hdrs.TotalEncryptedKeyCount > 0)
             {
                 throw SecurityFailures.Create(
