@@ -1317,6 +1317,141 @@ public sealed class SoapAttachmentSecurityTests
         cryptoLimits.MaxDecodedBase64Bytes.ShouldBe(int.MaxValue);
     }
 
+    [Test]
+    public async Task SoapAttachmentMiddleware_StreamsRehydratedXopViaPooledBuffer_AndCleansUpOnSuccessAndFailure()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var clock = new FixedClock(now);
+        using var senderRsa = RSA.Create(2048);
+        using X509Certificate2 senderCert = CreateSelfSigned(senderRsa, "CN=xop-stream-sender.invalid", now);
+
+        string stagingDir = Path.Combine(Path.GetTempPath(), "stx-xop-stream-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(stagingDir);
+        try
+        {
+            byte[] payload = RandomNumberGenerator.GetBytes(24 * 1024);
+            string expectedB64 = Convert.ToBase64String(payload);
+            byte[] soap = Encoding.UTF8.GetBytes(
+                "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\">" +
+                $"<s:Header><a:Action s:mustUnderstand=\"1\">{AttTestNames.ProvideAction}</a:Action><a:To s:mustUnderstand=\"1\">https://gw.invalid/docs</a:To><a:MessageID>urn:uuid:xop-stream-1</a:MessageID></s:Header>" +
+                "<s:Body><xdsb:Req xmlns:xdsb=\"urn:ihe:iti:xds-b:2007\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\">" +
+                "<xdsb:Document id=\"urn:uuid:doc-s\"><xop:Include href=\"cid:stream@example.invalid\"/></xdsb:Document>" +
+                "</xdsb:Req></s:Body></s:Envelope>");
+
+            using var wire = new MemoryStream();
+            string ct = await SoapAttachmentProcessor.WriteProtectedMultipartAsync(
+                soap,
+                [new SoapAttachmentInput { ContentId = "stream@example.invalid", PayloadBytes = payload }],
+                wire,
+                new SoapAttachmentProtectionOptions
+                {
+                    Profile = SoapAttachmentSecurityProfile.MtomXopBinarySignedV1,
+                    SigningCredentials = XmlSigningCredentials.FromCertificate(senderCert),
+                    TimeProvider = clock,
+                });
+            byte[] wireBytes = wire.ToArray();
+
+            var limits = new SoapAttachmentLimits { StagingDirectory = stagingDir, MaxInMemoryPartBytes = 4096 };
+            var valOpts = new SoapAttachmentValidationOptions
+            {
+                Profile = SoapAttachmentSecurityProfile.MtomXopBinarySignedV1,
+                SignerTrustPolicy = new PinnedCertificateTrustPolicy([senderCert], timeProvider: clock),
+                ReplayCache = new AlwaysAcceptReplayCache(),
+                TimeProvider = clock,
+                Limits = limits,
+                ReconstructXopForTextCoreWcf = true,
+            };
+
+            // 1. Async pooled helper returns null when no <xop:Include> exists and matches sync wrapper when present.
+            using (ValidatedSoapAttachmentPackage pkg = await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(wireBytes), ct, valOpts))
+            {
+                byte[] noInclude = "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Body><Ping/></s:Body></s:Envelope>"u8.ToArray();
+                using XmlPooledBufferWriter? none = await SoapAttachmentMiddleware.ReconstructVerifiedXopIncludesToPooledBufferAsync(
+                    noInclude, pkg, limits, CancellationToken.None);
+                none.ShouldBeNull();
+
+                byte[] dispatch = pkg.CreateDispatchEnvelopeUtf8(stripVerifiedSecurityHeader: true);
+                byte[] syncOut = SoapAttachmentMiddleware.ReconstructVerifiedXopIncludesForCoreWcf(dispatch, pkg, limits);
+                using XmlPooledBufferWriter? asyncOut = await SoapAttachmentMiddleware.ReconstructVerifiedXopIncludesToPooledBufferAsync(
+                    dispatch, pkg, limits, CancellationToken.None);
+                asyncOut.ShouldNotBeNull();
+                asyncOut.WrittenSpan.ToArray().ShouldBe(syncOut);
+                Encoding.UTF8.GetString(asyncOut.WrittenSpan).ShouldContain(expectedB64, Case.Sensitive);
+
+                // Amplification pre-size check preserves CXML_ATT_LIMIT_AGGREGATE_BYTES.
+                var tightLimits = new SoapAttachmentLimits
+                {
+                    StagingDirectory = stagingDir,
+                    MaxDecodedBytesPerPart = 32 * 1024,
+                    MaxAggregateDecodedBytes = 32 * 1024,
+                    XmlLimits = new XmlSecurityLimits { MaxInputBytes = 32 * 1024 },
+                };
+                string repeated = string.Concat(Enumerable.Repeat("<xdsb:Item><xop:Include href=\"cid:stream@example.invalid\"/></xdsb:Item>", 6));
+                byte[] amplified = Encoding.UTF8.GetBytes(
+                    "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Body>" +
+                    "<xdsb:Req xmlns:xdsb=\"urn:ihe:iti:xds-b:2007\" xmlns:xop=\"http://www.w3.org/2004/08/xop/include\">" +
+                    repeated + "</xdsb:Req></s:Body></s:Envelope>");
+                XmlSecurityException ampEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
+                    await SoapAttachmentMiddleware.ReconstructVerifiedXopIncludesToPooledBufferAsync(amplified, pkg, tightLimits, CancellationToken.None));
+                ampEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
+                ampEx.FailureCode.ShouldBe("CXML_ATT_LIMIT_AGGREGATE_BYTES");
+            }
+
+            // 2. Middleware dispatches rehydrated Body via pooled read stream and restores original Body afterwards.
+            string? capturedBody = null;
+            long? capturedLength = null;
+            Stream? capturedStream = null;
+            var middleware = new SoapAttachmentMiddleware(async ctx =>
+            {
+                capturedStream = ctx.Request.Body;
+                capturedLength = ctx.Request.ContentLength;
+                using var reader = new StreamReader(ctx.Request.Body, Encoding.UTF8, leaveOpen: true);
+                capturedBody = await reader.ReadToEndAsync();
+            }, valOpts);
+
+            var http = new DefaultHttpContext();
+            using var originalReqBody = new MemoryStream(wireBytes);
+            http.Request.Method = HttpMethods.Post;
+            http.Request.Path = "/xds";
+            http.Request.ContentType = ct;
+            http.Request.Body = originalReqBody;
+
+            await middleware.InvokeAsync(http);
+            capturedBody.ShouldNotBeNull();
+            capturedBody.ShouldContain(expectedB64, Case.Sensitive);
+            capturedLength.ShouldBe(Encoding.UTF8.GetByteCount(capturedBody));
+            http.Request.Body.ShouldBeSameAs(originalReqBody);
+            ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = capturedStream!.ReadByte());
+
+            // 3. Downstream exception restores original Body and disposes replay/pooled buffers.
+            Stream? failingCapturedStream = null;
+            var failingMiddleware = new SoapAttachmentMiddleware(ctx =>
+            {
+                failingCapturedStream = ctx.Request.Body;
+                throw new InvalidOperationException("downstream-boom");
+            }, valOpts);
+
+            var failHttp = new DefaultHttpContext();
+            using var failReqBody = new MemoryStream(wireBytes);
+            failHttp.Request.Method = HttpMethods.Post;
+            failHttp.Request.Path = "/xds";
+            failHttp.Request.ContentType = ct;
+            failHttp.Request.Body = failReqBody;
+
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(async () =>
+                await failingMiddleware.InvokeAsync(failHttp));
+            failHttp.Request.Body.ShouldBeSameAs(failReqBody);
+            ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = failingCapturedStream!.ReadByte());
+
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
+        }
+        finally
+        {
+            if (Directory.Exists(stagingDir))
+                Directory.Delete(stagingDir, recursive: true);
+        }
+    }
+
     private sealed class NonSeekableChunkedStream(byte[] data, int maxChunk) : Stream
     {
         private int _pos;

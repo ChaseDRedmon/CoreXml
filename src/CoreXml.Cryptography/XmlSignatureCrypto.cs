@@ -108,12 +108,29 @@ public static class XmlSignatureCrypto
         _ => -1,
     };
 
+    private static readonly string NistP256Oid = ECCurve.NamedCurves.nistP256.Oid.Value!;
+    private static readonly string NistP384Oid = ECCurve.NamedCurves.nistP384.Oid.Value!;
+    private static readonly string NistP521Oid = ECCurve.NamedCurves.nistP521.Oid.Value!;
+
+    private static ReadOnlySpan<byte> EcPublicKeyDerOid => [0x06, 0x07, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01];
+    private static ReadOnlySpan<byte> NistP256DerOid => [0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07];
+    private static ReadOnlySpan<byte> NistP384DerOid => [0x06, 0x05, 0x2B, 0x81, 0x04, 0x00, 0x22];
+    private static ReadOnlySpan<byte> NistP521DerOid => [0x06, 0x05, 0x2B, 0x81, 0x04, 0x00, 0x23];
+
     internal static string GetExpectedEcdsaCurveOid(XmlSignatureAlgorithm algorithm) => algorithm switch
     {
-        XmlSignatureAlgorithm.EcdsaSha256 => ECCurve.NamedCurves.nistP256.Oid.Value!,
-        XmlSignatureAlgorithm.EcdsaSha384 => ECCurve.NamedCurves.nistP384.Oid.Value!,
-        XmlSignatureAlgorithm.EcdsaSha512 => ECCurve.NamedCurves.nistP521.Oid.Value!,
+        XmlSignatureAlgorithm.EcdsaSha256 => NistP256Oid,
+        XmlSignatureAlgorithm.EcdsaSha384 => NistP384Oid,
+        XmlSignatureAlgorithm.EcdsaSha512 => NistP521Oid,
         _ => string.Empty,
+    };
+
+    private static ReadOnlySpan<byte> GetExpectedEcdsaCurveOidDer(XmlSignatureAlgorithm algorithm) => algorithm switch
+    {
+        XmlSignatureAlgorithm.EcdsaSha256 => NistP256DerOid,
+        XmlSignatureAlgorithm.EcdsaSha384 => NistP384DerOid,
+        XmlSignatureAlgorithm.EcdsaSha512 => NistP521DerOid,
+        _ => [],
     };
 
     /// <summary>Verifies that <paramref name="key"/> uses the exact NIST curve OID and bit size required by <paramref name="algorithm"/>.</summary>
@@ -124,9 +141,129 @@ public static class XmlSignatureCrypto
         if (key.KeySize != expectedKeySize)
             return false;
 
+        ReadOnlySpan<byte> expectedCurveDer = GetExpectedEcdsaCurveOidDer(algorithm);
+        if (TryExportNamedCurveMatchFromSpki(key, expectedCurveDer, out bool matched))
+            return matched;
+
         ECParameters parameters = key.ExportParameters(includePrivateParameters: false);
         string? curveOid = parameters.Curve.IsNamed ? parameters.Curve.Oid?.Value : null;
         return string.Equals(curveOid, GetExpectedEcdsaCurveOid(algorithm), StringComparison.Ordinal);
+    }
+
+    internal static string? TryGetEcCurveOidFromCertificate(X509Certificate2 certificate)
+    {
+        try
+        {
+            byte[]? rawParams = certificate.PublicKey.EncodedParameters?.RawData;
+            if (rawParams is { Length: > 0 } && TryMapNistCurveDerOid(rawParams, out string? curveOid))
+                return curveOid;
+        }
+        catch (CryptographicException)
+        {
+        }
+        return null;
+    }
+
+    internal static string? TryGetEcCurveOid(ECDsa key)
+    {
+        try
+        {
+            StackBuffer256<byte> spkiStorage = default;
+            Span<byte> spki = spkiStorage.AsSpan();
+            if (key.TryExportSubjectPublicKeyInfo(spki, out int written) &&
+                TryReadNamedCurveDerOidFromSpki(spki[..written], out ReadOnlySpan<byte> curveOidDer) &&
+                TryMapNistCurveDerOid(curveOidDer, out string? curveOid))
+            {
+                return curveOid;
+            }
+        }
+        catch (NotSupportedException)
+        {
+        }
+        catch (CryptographicException)
+        {
+        }
+
+        ECParameters parameters = key.ExportParameters(includePrivateParameters: false);
+        return parameters.Curve.IsNamed ? parameters.Curve.Oid?.Value : null;
+    }
+
+    private static bool TryExportNamedCurveMatchFromSpki(ECDsa key, ReadOnlySpan<byte> expectedCurveDer, out bool matched)
+    {
+        matched = false;
+        try
+        {
+            StackBuffer256<byte> spkiStorage = default;
+            Span<byte> spki = spkiStorage.AsSpan();
+            if (key.TryExportSubjectPublicKeyInfo(spki, out int written) &&
+                TryReadNamedCurveDerOidFromSpki(spki[..written], out ReadOnlySpan<byte> actualCurveDer))
+            {
+                matched = actualCurveDer.SequenceEqual(expectedCurveDer);
+                return true;
+            }
+        }
+        catch (NotSupportedException)
+        {
+        }
+        catch (CryptographicException)
+        {
+        }
+        return false;
+    }
+
+    private static bool TryReadNamedCurveDerOidFromSpki(ReadOnlySpan<byte> spki, out ReadOnlySpan<byte> curveOidDer)
+    {
+        curveOidDer = default;
+        try
+        {
+            AsnDecoder.ReadSequence(spki, AsnEncodingRules.DER, out int spkiOff, out int spkiLen, out int spkiConsumed);
+            if (spkiConsumed != spki.Length)
+                return false;
+
+            ReadOnlySpan<byte> spkiBody = spki.Slice(spkiOff, spkiLen);
+            AsnDecoder.ReadSequence(spkiBody, AsnEncodingRules.DER, out int algOff, out int algLen, out _);
+            ReadOnlySpan<byte> algBody = spkiBody.Slice(algOff, algLen);
+
+            Asn1Tag keyAlgTag = AsnDecoder.ReadEncodedValue(algBody, AsnEncodingRules.DER, out _, out _, out int keyAlgConsumed);
+            if (keyAlgTag != Asn1Tag.ObjectIdentifier || !algBody[..keyAlgConsumed].SequenceEqual(EcPublicKeyDerOid))
+                return false;
+
+            ReadOnlySpan<byte> paramSlice = algBody[keyAlgConsumed..];
+            if (paramSlice.IsEmpty)
+                return false;
+
+            Asn1Tag paramTag = AsnDecoder.ReadEncodedValue(paramSlice, AsnEncodingRules.DER, out _, out _, out int paramConsumed);
+            if (paramTag != Asn1Tag.ObjectIdentifier || paramConsumed != paramSlice.Length)
+                return false;
+
+            curveOidDer = paramSlice[..paramConsumed];
+            return true;
+        }
+        catch (AsnContentException)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryMapNistCurveDerOid(ReadOnlySpan<byte> derOid, out string? curveOid)
+    {
+        if (derOid.SequenceEqual(NistP256DerOid))
+        {
+            curveOid = NistP256Oid;
+            return true;
+        }
+        if (derOid.SequenceEqual(NistP384DerOid))
+        {
+            curveOid = NistP384Oid;
+            return true;
+        }
+        if (derOid.SequenceEqual(NistP521DerOid))
+        {
+            curveOid = NistP521Oid;
+            return true;
+        }
+        curveOid = null;
+        return false;
     }
 
     /// <summary>Validates that <paramref name="signatureLength"/> meets the exact or minimum byte length required by <paramref name="algorithm"/>.</summary>
@@ -294,7 +431,8 @@ public static class XmlSignatureCrypto
             byte[]? signature = null;
             try
             {
-                if (!IsEcdsaKeyMatchingAlgorithm(signingKey, algorithm))
+                string expectedOid = GetExpectedEcdsaCurveOid(algorithm);
+                if (!profile.KeyConstraints.IsEcCurveAllowed(expectedOid) || !IsEcdsaKeyMatchingAlgorithm(signingKey, algorithm))
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_KEY_CURVE_MISMATCH");
 
                 int expectedLen = GetExpectedEcdsaSignatureByteLength(algorithm);
@@ -397,27 +535,7 @@ public static class XmlSignatureCrypto
         }
 
         if (XmlSecurityAlgorithmUris.TryParseSignatureAlgorithm(signatureAlgorithmUri, out XmlSignatureAlgorithm builtIn))
-        {
-            if (IsEcdsaAlgorithm(builtIn))
-            {
-                ECDsa key = credentials.AcquireEcdsaHandle(out bool shouldDispose);
-                try
-                {
-                    if (!profile.KeyConstraints.IsEcCurveAllowed(key.ExportParameters(includePrivateParameters: false).Curve.Oid?.Value))
-                        throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_KEY_CURVE_MISMATCH");
-                }
-                catch (CryptographicException ex)
-                {
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_SIGN_FAILED", ex);
-                }
-                finally
-                {
-                    if (shouldDispose)
-                        key.Dispose();
-                }
-            }
             return Sign(canonicalSignedInfo, builtIn, credentials, profile, customProvider);
-        }
 
         throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_SIGNATURE_ALG");
     }
@@ -701,7 +819,7 @@ public static class XmlSignatureCrypto
             HashAlgorithmName hashName = GetHashAlgorithmName(algorithm);
             try
             {
-                if (!IsEcdsaKeyMatchingAlgorithm(ecdsa, algorithm))
+                if (!IsEcdsaCertificateKeyMatchingAlgorithm(candidateCertificate, ecdsa, algorithm))
                     return false;
                 return ecdsa.VerifyData(canonicalSignedInfo, signatureBytes, hashName, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
             }
@@ -712,5 +830,23 @@ public static class XmlSignatureCrypto
         }
 
         return false;
+    }
+
+    private static bool IsEcdsaCertificateKeyMatchingAlgorithm(X509Certificate2 certificate, ECDsa key, XmlSignatureAlgorithm algorithm)
+    {
+        if (key.KeySize != GetExpectedEcdsaKeySizeBits(algorithm))
+            return false;
+
+        try
+        {
+            byte[]? rawParams = certificate.PublicKey.EncodedParameters?.RawData;
+            if (rawParams is { Length: > 0 } && rawParams[0] == 0x06)
+                return rawParams.AsSpan().SequenceEqual(GetExpectedEcdsaCurveOidDer(algorithm));
+        }
+        catch (CryptographicException)
+        {
+        }
+
+        return IsEcdsaKeyMatchingAlgorithm(key, algorithm);
     }
 }
